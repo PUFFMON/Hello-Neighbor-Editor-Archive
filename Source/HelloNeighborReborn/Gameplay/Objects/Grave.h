@@ -1,5 +1,3 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
 #include "Gameplay/Objects/FlatActor.h"
@@ -18,21 +16,21 @@ public:
 	AGrave();
 
 	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
 
-	void Dig();
+	void SoilDown();
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Grave")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMeshComponent* StaticMeshComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Grave")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UBoxComponent* ActionBox;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Grave")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMeshComponent* Soil;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Grave")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	AMechanic* LinkMechanic;
 
-	/** How often it was dug. With the fourth time the grave is open. */
-	int32 Digs;
+	int32 m_nDigs;
 };

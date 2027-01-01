@@ -1,144 +1,169 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #include "HelloNeighborReborn.h"
 #include "HelloNeighborRebornGameMode.h"
+#include "Analytics.h"
+#include "Interfaces/IAnalyticsProvider.h"
+#include "Framework/FlatStatics.h"
+#include "Framework/GraphicSettings.h"
+#include "Gameplay/LogicVolume.h"
 #include "Gameplay/Human/Human.h"
-#include "Gameplay/Objects/Components/HelperComponent.h"
 #include "Gameplay/Objects/FlatActor.h"
-#include "Gameplay/Scenarios/Scenario.h"
-#include "Gameplay/Sosed/Tasks/SosedSearch.h"
-#include "Gameplay/Sosed/Traps.h"
+#include "Gameplay/Objects/Components/FlatComponent.h"
+#include "Gameplay/Objects/Components/HelperComponent.h"
 
-FString AHelloNeighborRebornGameMode::PendingLoad;
+FString AHelloNeighborRebornGameMode::s_LoadName;
 
 AHelloNeighborRebornGameMode::AHelloNeighborRebornGameMode()
+	: m_pGraphicSettings(nullptr)
+	, m_bInvertMouseY(false)
+	, m_fSensivityMouse(1.0f)
 {
-	PrimaryActorTick.bCanEverTick = true;
 }
 
 void AHelloNeighborRebornGameMode::BeginPlay()
 {
 	Super::BeginPlay();
-	Human = AHuman::Get();
-	DreamState = 0;
-	RoundCount = -1;
-	Time = -60.0f;
-	bCanAutoRound = true;
+	m_pGraphicSettings = NewObject<UGraphicSettings>();
+	TSharedPtr<IAnalyticsProvider> Provider = FAnalytics::Get().GetDefaultConfiguredProvider();
+	if (Provider.IsValid())
+	{
+		Provider->StartSession();
+	}
+	m_nState = 0;
+	m_nRestoreCount = -1;
+	m_fTime = -60.0f;
+	m_bAutoRestore = true;
+}
+
+float AHelloNeighborRebornGameMode::GetSensivityMouse()
+{
+	return m_fSensivityMouse;
+}
+
+void AHelloNeighborRebornGameMode::SetSensivityMouse(float Value)
+{
+	m_fSensivityMouse = FMath::Clamp(Value, 0.0f, 2.0f);
+}
+
+void AHelloNeighborRebornGameMode::InvertMouseY(bool Invert)
+{
+	m_bInvertMouseY = Invert;
+}
+
+bool AHelloNeighborRebornGameMode::IsInvertMouseY()
+{
+	return m_bInvertMouseY;
+}
+
+void AHelloNeighborRebornGameMode::LoadGame(const FString& Name)
+{
+	s_LoadName = Name;
+	GetWorld()->GetFirstPlayerController()->RestartLevel();
+}
+
+void AHelloNeighborRebornGameMode::LoadGameName(const FString& Name)
+{
+	s_LoadName = Name;
+}
+
+void AHelloNeighborRebornGameMode::RestoreLevel()
+{
+	OnRestoreLevel.Broadcast();
+	for (TGameObjectIterator<AFlatActor> It; It; ++It)
+	{
+		AFlatActor* pFlat = *It;
+		if (pFlat->IsActorInitialized() && pFlat->HasActorBegunPlay())
+		{
+			pFlat->RefreshGameData();
+			if (pFlat->GetFlatComponent()->m_bDestroyOnRestore)
+			{
+				pFlat->Destroy();
+			}
+			else if (pFlat->GetFlatComponent()->Restore == EFlatRestore::FR_Always
+				&& pFlat->GetFlatComponent()->Mode != EFlatMode::FM_Inventory
+				&& pFlat->GetFlatComponent()->Mode != EFlatMode::FM_HumanHand
+				&& pFlat->GetFlatComponent()->Mode != EFlatMode::FM_SosedHand
+				&& pFlat->GetFlatComponent()->Mode != EFlatMode::FM_SosedBelt
+				&& !ALogicVolume::Check(EVolumeType::VT_NoVisible, pFlat->GetCenter()))
+			{
+				pFlat->GetHelperComponent()->TransformSet(0, true);
+			}
+		}
+	}
+	m_nRestoreCount++;
 }
 
 void AHelloNeighborRebornGameMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-
-	if (!PendingLoad.IsEmpty())
+	if (s_LoadName.Len() > 0)
 	{
-		const FString Filename = PendingLoad;
-		PendingLoad.Empty();
-		LoadGame(Filename);
-		return;
-	}
-
-	Time += DeltaSeconds;
-	if (Human && Human->Mode == HM_Caught && Human->CaughtState == 2 && bCanAutoRound)
-	{
-		NextRound();
-	}
-}
-
-void AHelloNeighborRebornGameMode::StartDream(int32 DreamIndex)
-{
-	RoundCount = -1;
-	Time = 0.0f;
-	DreamState = DreamIndex;
-	for (AScenario* Scenario : SosedSearch::GetActors<AScenario>())
-	{
-		if (Scenario->DreamIndex == DreamIndex)
+		FString FileName = s_LoadName;
+		s_LoadName = TEXT("");
+		TArray<uint8> Data;
+		if (FFileHelper::LoadFileToArray(Data, *FileName))
 		{
-			Scenario->Start();
-			return;
-		}
-	}
-}
-
-void AHelloNeighborRebornGameMode::NextRound()
-{
-	OnResetRound.Broadcast();
-	if (ATraps* Traps = ATraps::Get())
-	{
-		Traps->NextRound();
-	}
-
-	++RoundCount;
-	if (DreamState < 1 && (RoundCount >= 2 || Time >= 300.0f))
-	{
-		StartDream(1);
-	}
-	else if (DreamState == 1 && (RoundCount >= 5 || Time >= 300.0f))
-	{
-		StartDream(2);
-	}
-}
-
-FString AHelloNeighborRebornGameMode::GetSaveFilename()
-{
-	return FPaths::GameSavedDir() + TEXT("save.dat");
-}
-
-void AHelloNeighborRebornGameMode::SaveGame(const FString& Filename)
-{
-	TArray<AFlatActor*> Items;
-	for (AFlatActor* Item : SosedSearch::GetActors<AFlatActor>())
-	{
-		if (Item->FlatComponent->Restore == EFlatRestore::FR_Never)
-		{
-			Items.Add(Item);
-		}
-	}
-
-	TArray<uint8> Data;
-	FMemoryWriter Ar(Data, true);
-	int32 Count = Items.Num();
-	Ar << Count;
-	for (AFlatActor* Item : Items)
-	{
-		FString Name = Item->GetName();
-		Ar << Name;
-		Item->HelperComponent->OnSaveGame.Broadcast(Ar);
-	}
-	FFileHelper::SaveArrayToFile(Data, *Filename);
-}
-
-void AHelloNeighborRebornGameMode::LoadGame(const FString& Filename)
-{
-	TArray<uint8> Data;
-	if (!FFileHelper::LoadFileToArray(Data, *Filename))
-	{
-		return;
-	}
-
-	FMemoryReader Ar(Data, true);
-	int32 Count = 0;
-	Ar << Count;
-	for (int32 Index = 0; Index < Count; ++Index)
-	{
-		FString Name;
-		Ar << Name;
-
-		AFlatActor* Found = nullptr;
-		for (AFlatActor* Item : SosedSearch::GetActors<AFlatActor>())
-		{
-			if (Item->GetName() == Name)
+			FMemoryReader Reader(Data, true);
+			Reader.Seek(0);
+			int32 nCount;
+			Reader << nCount;
+			TArray<FString> readNames;
+			for (int32 i = 0; i < nCount; i++)
 			{
-				Found = Item;
-				break;
+				FString name;
+				Reader << name;
+				check(readNames.Find(name) < 0);
+				readNames.Add(name);
+				AFlatActor* pObject = UFlatStatics::FindActor(name);
+
+				check(pObject != NULL);
+				pObject->GetHelperComponent()->ReadState(Reader);
 			}
+			RestoreLevel();
 		}
-		if (!Found)
-		{
-			// The sizes are not in the file, so the rest can not be read. The original does not check this.
-			break;
-		}
-		Found->HelperComponent->OnLoadGame.Broadcast(Ar);
 	}
-	NextRound();
+	else
+	{
+		m_fTime += DeltaSeconds;
+		AHuman* pHuman = AHuman::FindHuman();
+		if (pHuman && pHuman->IsDead() && m_bAutoRestore)
+		{
+			RestoreLevel();
+		}
+	}
+}
+
+void AHelloNeighborRebornGameMode::Save(const FString& Path)
+{
+	FBufferArchive Ar;
+	int32 nCount = 0;
+	for (TGameObjectIterator<AFlatActor> It; It; ++It)
+	{
+		if (It->IsActorInitialized() && !It->GetFlatComponent()->m_bDestroyOnRestore)
+		{
+			nCount++;
+		}
+	}
+	Ar << nCount;
+	for (TGameObjectIterator<AFlatActor> It; It; ++It)
+	{
+		if (It->IsActorInitialized() && !It->GetFlatComponent()->m_bDestroyOnRestore)
+		{
+			FString Name = It->GetFName().ToString();
+			Ar << Name;
+			It->GetHelperComponent()->WriteState(Ar);
+		}
+	}
+	FFileHelper::SaveArrayToFile(Ar, *Path);
+	Ar.FlushCache();
+	Ar.Empty();
+}
+
+bool AHelloNeighborRebornGameMode::IsAutoRestore()
+{
+	return m_bAutoRestore;
+}
+
+void AHelloNeighborRebornGameMode::SetAutoRestore(bool bAutoRestore)
+{
+	m_bAutoRestore = bAutoRestore;
 }

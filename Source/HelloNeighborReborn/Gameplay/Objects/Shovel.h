@@ -1,5 +1,3 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
 #include "Gameplay/Objects/FlatActor.h"
@@ -16,11 +14,15 @@ class HELLONEIGHBORREBORN_API AShovel : public AFlatActor
 public:
 	AShovel();
 
-	bool OnApply(AActor* User, AFlatActor* HitActor, UPrimitiveComponent* HitComponent);
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Shovel")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMeshComponent* StaticMeshComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Shovel")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UApplyComponent* ApplyComponent;
+
+private:
+	bool OnApply(AActor* pActor, AFlatActor* pTarget, UPrimitiveComponent* pComponent);
 };

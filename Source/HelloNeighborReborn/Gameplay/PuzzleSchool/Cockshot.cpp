@@ -1,8 +1,8 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #include "HelloNeighborReborn.h"
 #include "Gameplay/PuzzleSchool/Cockshot.h"
+#include "Components/BoxComponent.h"
 #include "Gameplay/Objects/Components/ElectricComponent.h"
+#include "Gameplay/Objects/Components/FlatComponent.h"
 #include "Gameplay/PuzzleSchool/Bullet.h"
 #include "Gameplay/PuzzleSchool/RifleButton.h"
 #include "Gameplay/PuzzleSchool/RifleScoreboard.h"
@@ -12,167 +12,144 @@ ACockshot::ACockshot()
 	SkeletalMeshComponent = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("SkeletalMeshComponent"));
 	RootComponent = SkeletalMeshComponent;
 	FlatComponent->Type = EFlatType::FT_Movable;
-	ElectricComponent->bLocalElectricity = false;
+	FlatComponent->OnFlatHit.AddUObject(this, &ACockshot::OnHit);
 	PrimaryActorTick.bCanEverTick = true;
+	m_nState = 0;
 	MoveData.Speed = 100.0f;
 	ShowTime = 1.0f;
 	HideTime = 0.5f;
 	DieTime = 0.1f;
-
-	FlatComponent->OnCollide.AddUObject(this, &ACockshot::OnCollide);
-	ElectricComponent->OnTurnOn.BindUObject(this, &ACockshot::OnTurnOn);
-	ElectricComponent->OnTurnOff.BindUObject(this, &ACockshot::OnTurnOff);
 }
 
 void ACockshot::BeginPlay()
 {
-	Super::BeginPlay();
-	Button = nullptr;
-}
-
-FVector ACockshot::GetPlace(float Percent) const
-{
-	return FVector(FMath::Lerp(Zone.Min.X, Zone.Max.X, Percent), (Zone.Min.Y + Zone.Max.Y) * 0.5f, Zone.Max.Z);
-}
-
-bool ACockshot::MoveTo(const FVector& Target, float DeltaSeconds)
-{
-	const FVector Delta = Target - GetActorLocation();
-	const float Step = DeltaSeconds * MoveData.Speed;
-	if (Delta.Size() <= Step || MoveData.Speed == 0.0f)
-	{
-		return true;
-	}
-	SetActorLocation(GetActorLocation() + Delta.GetSafeNormal() * Step);
-	return false;
-}
-
-void ACockshot::OnTurnOn()
-{
-	if (State != CS_None)
-	{
-		return;
-	}
-
-	for (AElectric* Parent : ElectricComponent->ElectricParents)
-	{
-		Button = Cast<ARifleButton>(Parent);
-		if (Button)
-		{
-			break;
-		}
-	}
-	if (!Button)
-	{
-		return;
-	}
-
-	Zone = (MoveData.BackNumber == 0 ? Button->Back1Zone : Button->Back2Zone)->Bounds.GetBox();
-	State = CS_Show;
-	Blend = 0.0f;
-
-	// Hidden: the upper edge of the target at the upper edge of the zone
-	const FBox Box = GetRootPrimitive()->Bounds.GetBox().ShiftBy(-GetActorLocation());
-	const FVector Place = GetPlace(MoveData.ShowPercent);
-	SetActorLocation(FVector(Place.X - Box.GetCenter().X, Place.Y - Box.GetCenter().Y, Place.Z - Box.Max.Z));
-	FromLocation = GetActorLocation();
-	Height = Box.Max.Z - Box.Min.Z;
-}
-
-void ACockshot::OnTurnOff()
-{
-	if (State != CS_None && State != CS_Die)
-	{
-		State = CS_Die;
-		Blend = 0.0f;
-		FromRotation = GetActorRotation();
-	}
-}
-
-void ACockshot::OnCollide(AActor* OtherActor, const FVector& Impulse, const FHitResult& Hit)
-{
-	if (State != CS_None && State != CS_Die && Cast<ABullet>(OtherActor))
-	{
-		ElectricComponent->bLocalElectricity = false;
-		ElectricComponent->Update();
-		if (Button && Button->Scoreboard)
-		{
-			Button->Scoreboard->SetScore(Button->Scoreboard->Score + 1);
-		}
-	}
+	AElectric::BeginPlay();
+	pButton = NULL;
 }
 
 void ACockshot::Tick(float DeltaSeconds)
 {
-	Super::Tick(DeltaSeconds);
-
-	switch (State)
+	AElectric::Tick(DeltaSeconds);
+	switch (m_nState)
 	{
-	case CS_Show:
-		Blend += DeltaSeconds / ShowTime;
-		if (Blend < 1.0f)
+	case 1:
+		m_fProgress += DeltaSeconds / ShowTime;
+		if (m_fProgress < 1.0f)
 		{
-			SetActorLocation(FMath::Lerp(FromLocation, GetPlace(MoveData.ShowPercent), Blend));
+			SetActorLocation(FMath::Lerp(m_vStartLocation, GetMovePoint(MoveData.ShowPercent), m_fProgress));
 		}
 		else if (MoveData.Stays.Num() > 0)
 		{
-			StayIndex = 0;
-			State = CS_Move;
+			m_nState = 2;
+			m_nStay = 0;
 		}
 		else
 		{
-			State = CS_Leave;
+			m_nState = 4;
 		}
 		break;
-
-	case CS_Move:
-		if (MoveTo(GetPlace(MoveData.Stays[StayIndex].Percent), DeltaSeconds))
+	case 2:
+	{
+		float fStep = DeltaSeconds * MoveData.Speed;
+		if ((GetActorLocation() - GetMovePoint(MoveData.Stays[m_nStay].Percent)).Size() <= fStep || MoveData.Speed == 0.0f)
 		{
-			State = CS_Stay;
-			StayTime = 0.0f;
+			m_nState = 3;
+			m_fTimer = 0.0f;
 		}
-		break;
-
-	case CS_Stay:
-		StayTime += DeltaSeconds;
-		if (StayTime >= MoveData.Stays[StayIndex].Time)
+		else
 		{
-			++StayIndex;
-			State = StayIndex >= MoveData.Stays.Num() ? CS_Leave : CS_Move;
+			FVector vDirection = (GetMovePoint(MoveData.Stays[m_nStay].Percent) - GetActorLocation()).GetSafeNormal();
+			SetActorLocation(GetActorLocation() + vDirection * fStep);
 		}
 		break;
-
-	case CS_Leave:
-		if (MoveTo(GetPlace(MoveData.HidePercent), DeltaSeconds))
+	}
+	case 3:
+		m_fTimer += DeltaSeconds;
+		if (m_fTimer >= MoveData.Stays[m_nStay].Time)
 		{
-			FromLocation = GetActorLocation();
-			State = CS_Hide;
-			Blend = 0.0f;
+			m_nStay++;
+			m_nState = m_nStay < MoveData.Stays.Num() ? 2 : 4;
 		}
 		break;
-
-	case CS_Hide:
-		Blend += DeltaSeconds / HideTime;
-		if (Blend >= 1.0f)
+	case 4:
+	{
+		float fStep = MoveData.Speed * DeltaSeconds;
+		FVector vTarget = GetMovePoint(MoveData.HidePercent);
+		if ((GetActorLocation() - vTarget).Size() <= fStep || MoveData.Speed == 0.0f)
+		{
+			m_vStartLocation = GetActorLocation();
+			m_nState = 5;
+			m_fProgress = 0.0f;
+		}
+		else
+		{
+			FVector vDirection = (vTarget - GetActorLocation()).GetSafeNormal();
+			SetActorLocation(GetActorLocation() + vDirection * fStep);
+		}
+		break;
+	}
+	case 5:
+		m_fProgress += DeltaSeconds / HideTime;
+		if (m_fProgress < 1.0f)
+		{
+			FVector vTarget = GetMovePoint(MoveData.HidePercent);
+			vTarget.Z -= m_fHeight;
+			SetActorLocation(FMath::Lerp(m_vStartLocation, vTarget, m_fProgress));
+		}
+		else
 		{
 			Destroy();
 		}
-		else
-		{
-			SetActorLocation(FMath::Lerp(FromLocation, GetPlace(MoveData.HidePercent) - FVector(0.0f, 0.0f, Height), Blend));
-		}
 		break;
-
-	case CS_Die:
-		Blend += DeltaSeconds / DieTime;
-		if (Blend >= 1.0f)
+	case 6:
+		m_fProgress += DeltaSeconds / DieTime;
+		if (m_fProgress < 1.0f)
+		{
+			SetActorRotation(FMath::Lerp(m_rStartRotation, FRotator(0.0f, 0.0f, -90.0f), m_fProgress));
+		}
+		else
 		{
 			Destroy();
 		}
-		else
-		{
-			SetActorRotation(FMath::Lerp(FromRotation, FRotator(0.0f, 0.0f, -90.0f), Blend));
-		}
 		break;
+	}
+}
+
+void ACockshot::OnHit(AActor* pOther, const FVector& NormalImpulse, const FHitResult& Hit)
+{
+	if (m_nState != 6 && m_nState != 0 && pOther && pOther->GetClass()->IsChildOf<ABullet>())
+	{
+		ElectricComponent->SetLight(false);
+		ARifleScoreboard* pScoreboard = pButton->m_pScoreboard;
+		if (pScoreboard)
+		{
+			pScoreboard->SetScore(pScoreboard->m_nScore + 1);
+		}
+	}
+}
+
+void ACockshot::Enable()
+{
+	if (m_nState == 0)
+	{
+		for (int32 i = 0; i < ElectricComponent->m_ConnectTo.Num(); i++)
+		{
+			pButton = Cast<ARifleButton>(ElectricComponent->m_ConnectTo[i]);
+			if (pButton)
+			{
+				break;
+			}
+		}
+		check(pButton != NULL);
+		UBoxComponent* pZone = MoveData.BackNumber == 0 ? pButton->Back1Zone : pButton->Back2Zone;
+		m_nState = 1;
+		m_Box = pZone->Bounds.GetBox();
+		m_fProgress = 0.0f;
+		FBox Box = GetPrimitiveComponent()->Bounds.GetBox().ShiftBy(-GetActorLocation());
+		FVector vTop = Box.GetCenter();
+		vTop.Z = Box.Max.Z;
+		SetActorLocation(GetMovePoint(MoveData.ShowPercent) - vTop);
+		m_vStartLocation = GetActorLocation();
+		m_fHeight = Box.Max.Z - Box.Min.Z;
 	}
 }

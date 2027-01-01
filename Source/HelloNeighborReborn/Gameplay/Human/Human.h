@@ -1,231 +1,336 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
-#include "Framework/Types.h"
-#include "GameFramework/Character.h"
+#include "HNTypes.h"
 #include "Human.generated.h"
 
-class AGameplayHUD;
-class AMantrap;
-class APostProcessVolume;
+class ACupboard;
 class UFlashlightComponent;
+class ADoor;
+class AFlatActor;
+class AGameplayHUD;
+class ALadder;
+class ALock;
+class ALockpick;
+class APostProcessVolume;
+class ASosed;
+class ATrap;
+class AWindow;
+class UAudioComponent;
+class UBoxComponent;
+class UCameraComponent;
 class UInventoryComponent;
 class ULeftHandleComponent;
-class UMaterial;
 class UMaterialInstanceDynamic;
 class USoundCue;
+class USpringArmComponent;
 
-enum EHumanMode
-{
-	HM_Walk,
-	HM_Mantrap,
-	HM_Cupboard,
-	HM_Bed,
-	HM_Caught,
-	HM_Banana,
-};
+DECLARE_MULTICAST_DELEGATE_OneParam(FHumanAction, bool&);
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FHumanUseLockpick, ALockpick*, ALock*, bool);
 
-enum EBedState
+struct FHumanSlip
 {
-	BS_LowerEyes,
-	BS_MoveIn,
-	BS_Lying,
-	BS_MoveOut,
-	BS_RaiseEyes,
-};
-
-struct FBananaSlip
-{
-	float Duration;
 	float Time;
+	float Elapsed;
 	FVector Direction;
-	AActor* Banana;
+	AActor* pCause;
+
+	FHumanSlip(float InTime, const FVector& InDirection, AActor* InCause)
+		: Time(InTime), Elapsed(0.0f), Direction(InDirection), pCause(InCause)
+	{
+	}
 };
 
-/** The player. */
 UCLASS()
 class HELLONEIGHBORREBORN_API AHuman : public ACharacter
 {
 	GENERATED_BODY()
 
+	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FHumanEvent, EHumanEvent, type);
+
 public:
 	AHuman();
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Human")
-	float PassiveDistance;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Human")
-	float ActiveDistance;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Human")
-	USoundCue* DieSound;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Human")
-	ULeftHandleComponent* LeftHandleComponent;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Human")
-	UInventoryComponent* InventoryComponent;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Human")
-	UFlashlightComponent* FlashlightComponent;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Human")
-	UMaterial* PostProcessMaterial;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Human")
-	FSound RunStepSound;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Human")
-	FSound CrouchStepSound;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Human")
-	FSound WalkStepSound;
-
-	// ---- Dropping and throwing
-	bool bDropPressed;
-
-	/** Always -1; left over from an older inventory. */
-	int32 Unknown_584;
-
-	/** How long the drop button is held. Less than 0.2 s puts the item down, longer throws it. */
-	float DropTime;
-
-	AGameplayHUD* GameplayHUD;
-
-	// ---- Bear trap
-	AMantrap* Mantrap;
-
-	/** Times of the last jumps, to break free. */
-	TArray<float> JumpTimes;
-
-	int32 bShake;
-	float ShakePhase;
-	float ShakeAmplitude;
-	FRotator ShakeRotation;
-
-	// ---- Hiding in a cupboard
-	int32 CupboardState;
-	float CupboardBlend;
-	AActor* Cupboard;
-	FVector CupboardFrom;
-	FVector CupboardTo;
-	FVector CupboardInput;
-	float CupboardTime;
-
-	// ---- Lying in a bed
-	EBedState BedState;
-	AActor* Bed;
-	FVector BedFrom;
-	FVector BedTo;
-	float BedEyeHeight;
-	float BedOldEyeHeight;
-	float BedBlend;
-	float BedTime;
-
-	// ---- Caught by the neighbour
-	int32 CaughtState;
-	FRotator CaughtRotation;
-	float CaughtBlend;
-	FVector CaughtLookAt;
-
-	// ---- Red, blurred view after a tomato
-	int32 bEyeEffect;
-	bool bEyeEffectReached;
-	float EyeEffectTime;
-	FVector EyeColorGamma;
-	float EyeDepthOfFieldScale;
-
-	// ---- Walking, crouching, running
-	int32 bCrouched;
-	float StandHalfHeight;
-	FVector LastStepLocation;
-	float StepDistance;
-	EHumanMode Mode;
-	bool bWantRun;
-	bool bRunning;
-	float RunPhase;
-	float RunEyeHeight;
-	float DefaultEyeHeight;
-
-	/** Only while slipping on a banana peel. */
-	FBananaSlip* BananaSlip;
-
-
-	UPROPERTY(Transient)
-	UMaterialInstanceDynamic* PostProcessMaterialDynamic;
-
-	UPROPERTY(Transient)
-	APostProcessVolume* EyePostProcessVolume;
+	~AHuman();
 
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void SetupPlayerInputComponent(UInputComponent* InputComponent) override;
 
-	/** The player of the running level, or nullptr. */
-	static AHuman* Get();
+	void Hide(AFlatActor* pPlace);
+	void CupboardHide(ACupboard* pCupboard);
+	void Unhide();
+	void StoreObject(AFlatActor* pObject);
+	FVector GetCameraLocation();
+	FRotator GetCameraRotation();
+	bool IsPlayerSee(const FVector& Location, AActor* pIgnore);
+	void SetSlipping(float Time, AActor* pCause);
+	bool IsDead();
+	int32 GetState();
+	ACupboard* GetCupboard();
+	AFlatActor* GetHidePlace();
+	void SetFear(bool bFear);
+	void Die(const FVector& Location);
+	void SetSpeed(uint8 nSpeed);
+	void Unpeek(bool bInstant);
+	void MakeTrapped(ATrap* pTrap);
+	void Reborn();
+	void SetFixRotation(bool bFix, int32 Axis, float Angle);
+	AFlatActor* GetCurrentItem();
+	APlayerController* GetPlayerController();
+	bool IsCylinderInside(const FVector& vLocation);
+	bool IsCylinderInside(AActor* pActor);
 
-	/** Back to the player start. Bound to AHelloNeighborRebornGameMode::OnResetRound. */
-	void ResetRound();
+	static TWeakObjectPtr<AHuman> m_pThis;
+	float CalcVisibility(const FVector& Location, const FVector& Direction, float Distance, float AngleH, float AngleV, const TArray<AActor*>& Ignore, bool bAround);
+	float CalcVisibility(const FVector& Location, const FVector& Direction, float Distance, float AngleH, float AngleV, const TArray<AActor*>& Ignore);
+	float CalcVisibility(const FVector& Location, float Distance, const TArray<AActor*>& Ignore);
+	static bool CalcVisible(UWorld* pWorld, const FVector& Point, const FVector& Eye, const FVector& Direction, float Distance, float AngleH, float AngleV, const TArray<AActor*>& Ignore);
+	static bool CalcVisible(UWorld* pWorld, const FVector& Point, const FVector& Eye, float Distance, const TArray<AActor*>* pIgnore);
 
-	/** What the player looks at within ActiveDistance. Returns false if it is not an AFlatActor. */
-	bool TraceView(FHitResult& OutHit, bool bIncludeHold) const;
-
-	/** How much of the player can be seen from a point, 0 to 0.96 in six steps. Always 0 in a cupboard, in bed or when caught. */
-	float IsVisibleFrom(const FVector& Start, const FVector& Direction, float Distance, float AngleWidth, float AngleHeight, AActor* IgnoredActor) const;
-
-	/** Stepped into a bear trap. */
-	void Trap(AMantrap* NewMantrap);
-
-	void HideInCupboard(AActor* NewCupboard);
-	void LieInBed(AActor* NewBed);
-	void Caught(const FVector& LookAt);
-	void SlipOnBanana(float Duration, AActor* Banana);
-
-	/** Back to normal walking. */
-	void LeaveMode();
-
-	void StandUp();
-	void CrouchDown();
-	void SelectSlot(int32 Slot);
-
+private:
 	void InputTurnX(float Value);
 	void InputTurnY(float Value);
 	void InputMoveFront(float Value);
 	void InputMoveRight(float Value);
-	void InputAction();
-	void InputTake();
-	void InputDropPressed();
-	void InputDropReleased();
-	void InputApply();
+	void InputFrontOff();
+	void InputActionOn();
+	void InputActionOff();
+	void InputDropOn();
+	void InputDropOff();
+	void InputApplyOn();
+	void InputApplyOff();
 	void InputJump();
-	void InputRunPressed();
-	void InputRunReleased();
+	void InputRunOn();
+	void InputRunOff();
 	void InputCrouch();
 	void InputSlot1();
 	void InputSlot2();
 	void InputSlot3();
 	void InputSlot4();
+	void SelectSlot(int32 Slot);
+	bool CastObject(FHitResult& OutHit, bool bHeld);
+	void PeekDoor(ADoor* pDoor);
+	void WindowClimb(AWindow* pWindow);
+	static FRotator LerpRotation(const FRotator& A, const FRotator& B, float Alpha);
+
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	float PassiveDistance;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	float ActiveDistance;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	USoundCue* DieSound;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	ULeftHandleComponent* LeftHandleComponent;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	UInventoryComponent* InventoryComponent;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	UAudioComponent* AudioComponent1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	UAudioComponent* AudioComponent2;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	UAudioComponent* AudioComponent3;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	FSound RunStepSound;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	FFearParams FearParams;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	FSound CrouchStepSound;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	FSound WalkStepSound;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	USoundCue* SosedNearSound1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	USoundCue* SosedNearSound2;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	USoundCue* SosedNearSound3;
+
+	UPROPERTY(BlueprintAssignable)
+	FHumanEvent OnHumanEvent;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	USpringArmComponent* SpringArm;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	UCameraComponent* Camera;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	UFlashlightComponent* FlashlightComponent;
+
+	bool m_bHome = false;
+	bool m_bNeighborHome = false;
+
+	UFUNCTION(BlueprintPure, Category = "Default")
+	bool IsHome() const { return m_bHome; }
+
+	UFUNCTION(BlueprintPure, Category = "Default")
+	bool IsNeighborHome() const { return m_bNeighborHome; }
+
+	UFUNCTION(BlueprintCallable, Category = "Default")
+	void SetHome(bool Home) { m_bHome = Home; }
+
+	UFUNCTION(BlueprintCallable, Category = "Default")
+	void SetNeighborHome(bool NeighborHome) { m_bNeighborHome = NeighborHome; }
+
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	float m_fWalkSpeed;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	float m_fRunSpeed;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	float m_fPowerThrow;
+
+	FHumanAction OnActionPressed;
+	FHumanAction OnActionReleased;
+	FHumanUseLockpick OnUseLockpick;
+	float m_fThrowTime;
+	AGameplayHUD* m_pHUD;
+	ATrap* m_pTrap;
+	TArray<float> m_JumpTimes;
+	int32 m_nShake;
+	float m_fShakePhase;
+	float m_fShakeAmplitude;
+	FRotator m_rTrapRotation;
+	int32 m_nCupboardState;
+	bool m_bCutsceneHidden = false;
+	float m_fApplyTime = 0.0f;
+	TArray<TWeakObjectPtr<AActor>> m_CutsceneHidden;
+	ACupboard* m_pCupboard;
+	FVector m_vCupboardLocation;
+	FVector m_vCupboardMove;
+	int32 m_nHideStep;
+	AFlatActor* m_pHidePlace;
+	FVector m_vHideStart;
+	FVector m_vHideFront;
+	FVector m_vHideUnder;
+	float m_fHideAlpha;
+	float m_fHideTime;
+	float m_fHidePitch;
+	int32 m_nCaughtState;
+	float m_fCaughtTime;
+	float m_fCaughtYawFrom;
+	float m_fCaughtYawTo;
+	float m_fCaughtAlpha;
+	float m_fCaughtPitchFrom;
+	float m_fCaughtPitchTo;
+	int32 m_nEffect;
+	bool m_bEffectStarted;
+	float m_fEffectTime;
+	FVector m_vEffectColor;
+	float m_fEffectAlpha;
+	FVector m_vStepLocation;
+	float m_fStepDistance;
+	int32 m_nLadderState;
+	ALadder* m_pLadder;
+	float m_fLadderInput;
+	FVector m_vLadderLocation;
+	FRotator m_rLadderRotation;
+	float m_fLadderAlpha;
+	bool m_bLadderTop;
+	int32 m_nPeekState;
+	bool m_bPeekFront;
+	FVector m_vPeekCameraLocation;
+	FRotator m_rPeekRotation;
+	FVector m_vPeekCamera;
+	FVector m_vPeekCameraWorld;
+	ADoor* m_pPeekDoor;
+	int32 m_nWindowState;
+	FVector m_vWindowDirection;
+	FVector m_vWindowCenter;
+	float m_fWindowRadius;
+	FVector m_vWindowStart;
+	float m_fWindowFloor;
+	FRotator m_rWindowRotation;
+	float m_fWindowDistance;
+	float m_fWindowAlpha;
+	AWindow* m_pWindow;
+	int32 m_nHideState;
+	bool m_bRun;
+	bool m_bRunning;
+	float m_fRunPhase;
+	float m_fRunEyeHeight;
+	float m_fBaseEyeHeight;
+	bool m_bFrontBlocked;
+	ASosed* m_pSosed;
+	FHumanSlip* m_pSlip;
+	EHandsState m_eHandsState;
+	AFlatActor* m_pMemDragObject;
+	int32 m_nMemSlot;
+	uint8 m_nSpeed;
+	float m_fActionTime;
+	float m_fHideStateTime;
+	FVector m_vFixAngle;
+	FVector m_vFixRotation;
+	bool m_bFixAxis[3];
 
 private:
-	void AddWalkInput(float YawOffset, float Value);
-	void TurnFlashlight();
-	void SetViewRoll(float Roll);
-	bool IsRunningForward() const;
-
-	void TickShake(float DeltaSeconds);
-	void TickRun(float DeltaSeconds);
-	void TickCupboard(float DeltaSeconds);
-	void TickBed(float DeltaSeconds);
-	void TickCaught(float DeltaSeconds);
-	void TickBanana(float DeltaSeconds);
-	void TickEyeEffect(float DeltaSeconds);
-	void TickSteps();
-	void TickSaveKeys();
-	bool IsPointVisibleFrom(const FVector& Point, const FVector& Start, const FVector& Direction, float Distance, float AngleWidth, float AngleHeight, AActor* IgnoredActor) const;
+	UPROPERTY(Transient)
+	UMaterialInstanceDynamic* PostProcessFearDynamic;
 
 public:
 
-	UFUNCTION(BlueprintImplementableEvent, Category = "Hello Neighbor")
+private:
+	UPROPERTY(Transient)
+	APostProcessVolume* EyePostProcessVolume;
+
+public:
+
+public:
+	UFUNCTION(BlueprintImplementableEvent, Category = "Default")
+	void ChangeHandsState(EHandsState OldState, EHandsState NewState);
+
+public:
+	UFUNCTION(BlueprintImplementableEvent, Category = "Default")
 	void EventSlippingOnBanana();
+
+public:
+	UFUNCTION(BlueprintCallable, Category = "Default")
+	static AHuman* FindHuman();
+	void OnBucketFall();
+	int32 m_nBucketEffect = 0;
+	bool m_bBucketEffectOn = false;
+	float m_fBucketEffectTime = 0.0f;
+	float m_fBucketEffect[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+
+public:
+	UFUNCTION(BlueprintPure, Category = "Default")
+	AFlatActor* GetDragObject() const;
+
+public:
+	UFUNCTION(BlueprintPure, Category = "Default")
+	TEnumAsByte<EHandsState> GetHandsState() const;
+
+public:
+	UFUNCTION(BlueprintImplementableEvent, Category = "Default")
+	void InTrap();
+
+public:
+
+public:
+	UFUNCTION(BlueprintImplementableEvent, Category = "Default")
+	void OutTrap();
+
+public:
+	UFUNCTION(BlueprintImplementableEvent, Category = "Default")
+	void RefreshGameData();
+
+public:
+	UFUNCTION(BlueprintCallable, Category = "Default")
+	void SetHandsState(EHandsState NewState);
 };

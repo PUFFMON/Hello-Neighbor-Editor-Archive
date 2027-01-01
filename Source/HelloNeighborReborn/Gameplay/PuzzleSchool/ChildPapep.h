@@ -1,5 +1,3 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
 #include "Gameplay/Objects/FlatActor.h"
@@ -15,9 +13,12 @@ class HELLONEIGHBORREBORN_API AChildPapep : public AFlatActor
 public:
 	AChildPapep();
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ChildPapep")
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMeshComponent* StaticMeshComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ChildPapep")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	bool bAircraft;
 };

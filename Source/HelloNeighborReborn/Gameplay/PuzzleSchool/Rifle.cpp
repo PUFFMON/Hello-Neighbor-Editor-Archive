@@ -1,12 +1,13 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #include "HelloNeighborReborn.h"
 #include "Gameplay/PuzzleSchool/Rifle.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerController.h"
+#include "Gameplay/Human/Human.h"
 #include "Gameplay/Objects/Components/ActionComponent.h"
 #include "Gameplay/Objects/Components/ApplyComponent.h"
-#include "Gameplay/Objects/Components/InteractiveComponent.h"
-#include "Gameplay/Human/Human.h"
 #include "Gameplay/Objects/Components/ElectricComponent.h"
+#include "Gameplay/Objects/Components/FlatComponent.h"
+#include "Gameplay/Objects/Components/InteractiveComponent.h"
 #include "Gameplay/PuzzleSchool/Bullet.h"
 #include "Gameplay/PuzzleSchool/RifleStand.h"
 
@@ -14,175 +15,166 @@ ARifle::ARifle()
 {
 	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticMeshComponent"));
 	StaticMeshComponent->SetCanEverAffectNavigation(false);
-	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Sosed, ECR_Ignore);
+	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Ignore);
 	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 	RootComponent = StaticMeshComponent;
-
 	ApplyComponent = CreateDefaultSubobject<UApplyComponent>(TEXT("ApplyComponent"));
-
+	ApplyComponent->OnApply.BindUObject(this, &ARifle::OnApply);
 	ActionComponent = CreateDefaultSubobject<UActionComponent>(TEXT("ActionComponent"));
-
+	ActionComponent->OnAction.BindUObject(this, &ARifle::OnAction);
 	InteractiveComponent = CreateDefaultSubobject<UInteractiveComponent>(TEXT("InteractiveComponent"));
+	InteractiveComponent->OnInteract.BindUObject(this, &ARifle::OnInteractChanged);
+	InteractiveComponent->OnInteractEnd.BindUObject(this, &ARifle::OnInteractChanged);
 	InteractiveComponent->Type = EInteractiveType::IT_Independent;
+	FlatComponent->OnModeChanged.AddUObject(this, &ARifle::OnChangeMode);
 	FlatComponent->Type = EFlatType::FT_Physic;
 	ShotDelay = 1.0f;
-
-	ApplyComponent->OnApply.BindUObject(this, &ARifle::OnApply);
-	ActionComponent->OnAction.BindUObject(this, &ARifle::OnAction);
-	InteractiveComponent->OnInteractOn.BindUObject(this, &ARifle::Shoot);
-	InteractiveComponent->OnInteractOff.BindUObject(this, &ARifle::Shoot);
-	FlatComponent->OnModeChanged.AddUObject(this, &ARifle::OnModeChanged);
 }
 
 void ARifle::BeginPlay()
 {
-	Super::BeginPlay();
-	bUsed = 0;
-	Stand = nullptr;
-	ShotTime = ShotDelay;
+	AFlatActor::BeginPlay();
+	m_nState = 0;
+	m_pStand = NULL;
+	m_fShotTime = ShotDelay;
 }
 
 void ARifle::Tick(float DeltaSeconds)
 {
-	Super::Tick(DeltaSeconds);
-	ShotTime += DeltaSeconds;
-	if (!bUsed || !Human)
+	AFlatActor::Tick(DeltaSeconds);
+	m_fShotTime += DeltaSeconds;
+	if (m_nState != 1)
 	{
 		return;
 	}
-
-	// Follows the view of the player, but not further than 30 degrees up and down
-	const FRotator View = Human->GetControlRotation();
 	FRotator Rotation = GetActorRotation();
-	Rotation.Yaw = View.Yaw;
-	Rotation.Pitch = View.Pitch < 180.0f ? FMath::Min(View.Pitch, 30.0f) : FMath::Max(View.Pitch, 330.0f);
+	Rotation.Yaw = m_pHuman->GetControlRotation().Yaw;
+	Rotation.Pitch = m_pHuman->GetControlRotation().Pitch;
+	if (Rotation.Pitch >= 180.0f)
+	{
+		if (Rotation.Pitch < 330.0f)
+		{
+			Rotation.Pitch = 330.0f;
+		}
+	}
+	else if (Rotation.Pitch > 30.0f)
+	{
+		Rotation.Pitch = 30.0f;
+	}
 	SetActorRotation(Rotation);
-
-	APlayerController* PlayerController = Cast<APlayerController>(Human->GetController());
-	if (!PlayerController)
+	if (Cast<APlayerController>(m_pHuman->Controller)->IsInputKeyDown(EKeys::LeftMouseButton))
 	{
-		return;
+		if (!m_bFire)
+		{
+			OnInteractChanged(m_pHuman);
+			m_bFire = true;
+		}
 	}
-
-	if (!PlayerController->IsInputKeyDown(EKeys::LeftMouseButton))
+	else
 	{
-		bShotKey = false;
+		m_bFire = false;
 	}
-	else if (!bShotKey)
+	if (Cast<APlayerController>(m_pHuman->Controller)->IsInputKeyDown(EKeys::E))
 	{
-		Shoot(Human);
-		bShotKey = true;
+		if (!m_bExit)
+		{
+			m_pHuman->Unhide();
+			m_pHuman->SetActorLocation(m_vHumanLocation);
+			m_nState = 0;
+		}
 	}
-
-	if (!PlayerController->IsInputKeyDown(EKeys::E))
+	else
 	{
-		bLeaveKey = false;
-	}
-	else if (!bLeaveKey)
-	{
-		Human->LeaveMode();
-		Human->SetActorLocation(OldLocation);
-		bUsed = 0;
+		m_bExit = false;
 	}
 }
 
-bool ARifle::OnApply(AActor* User, AFlatActor* HitActor, UPrimitiveComponent* HitComponent)
+bool ARifle::OnApply(AActor* pActor, AFlatActor* pTarget, UPrimitiveComponent* pComponent)
 {
-	ARifleStand* NewStand = Cast<ARifleStand>(HitActor);
-	if (!Cast<AHuman>(User) || !NewStand)
+	if (!pActor->GetClass()->IsChildOf<AHuman>())
 	{
 		return false;
 	}
-
-	SetActorLocation(NewStand->GetActorLocation() + NewStand->GetActorRotation().RotateVector(NewStand->RiffleDelta.Location));
-	SetActorRotation(NewStand->GetActorRotation() + NewStand->RiffleDelta.Rotation);
+	ARifleStand* pStand = Cast<ARifleStand>(pTarget);
+	if (!pStand)
+	{
+		return false;
+	}
+	SetActorLocation(pStand->GetActorLocation() + pStand->GetActorRotation().RotateVector(pStand->RiffleDelta.Location));
+	SetActorRotation(pStand->GetActorRotation() + pStand->RiffleDelta.Rotation);
 	FlatComponent->SetMode(EFlatMode::FM_Fixed);
-	NewStand->ElectricComponent->bLocalElectricity = true;
-	NewStand->ElectricComponent->Update();
-	Stand = NewStand;
+	pStand->GetElectricComponent()->m_bEnabled = true;
+	m_pStand = pStand;
 	return true;
 }
 
-void ARifle::OnAction(AActor* User, UPrimitiveComponent* HitComponent)
+void ARifle::OnAction(AActor* pActor, UPrimitiveComponent* pComponent)
 {
-	AHuman* NewHuman = Cast<AHuman>(User);
-	if (!NewHuman || !Stand)
+	AHuman* pHuman = Cast<AHuman>(pActor);
+	if (pHuman && m_pStand)
 	{
-		return;
-	}
-
-	OldLocation = NewHuman->GetActorLocation();
-	NewHuman->SetActorLocation(StaticMeshComponent->Bounds.Origin + HumanDelta);
-	NewHuman->GetCharacterMovement()->Deactivate();
-	Human = NewHuman;
-	bUsed = 1;
-	bShotKey = false;
-
-	// The key that started it is still down
-	bLeaveKey = true;
-}
-
-void ARifle::OnModeChanged(EFlatMode OldMode, EFlatMode NewMode)
-{
-	if (OldMode == EFlatMode::FM_Fixed && NewMode != OldMode && Stand)
-	{
-		bUsed = 0;
-		Stand->ElectricComponent->bLocalElectricity = false;
-		Stand->ElectricComponent->Update();
-		Stand = nullptr;
+		m_vHumanLocation = pHuman->GetActorLocation();
+		pHuman->SetActorLocation(StaticMeshComponent->Bounds.GetBox().GetCenter() + HumanDelta);
+		pHuman->GetCharacterMovement()->Deactivate();
+		m_pHuman = pHuman;
+		m_nState = 1;
+		m_bFire = false;
+		m_bExit = true;
 	}
 }
 
-void ARifle::Shoot(AActor* User)
+void ARifle::OnChangeMode(EFlatMode OldMode, EFlatMode NewMode)
 {
-	ACharacter* Shooter = Cast<ACharacter>(User);
-	if (!Shooter || ShotDelay > ShotTime)
+	if (OldMode == EFlatMode::FM_Fixed && NewMode != EFlatMode::FM_Fixed && m_pStand)
 	{
-		return;
+		m_nState = 0;
+		m_pStand->GetElectricComponent()->m_bEnabled = false;
+		m_pStand = NULL;
 	}
-	ShotTime = 0.0f;
+}
 
-	for (int32 Index = 0; Index < Bullets.Num() && Bullets.Num() > 5;)
+void ARifle::OnInteractChanged(AActor* pActor)
+{
+	ACharacter* pCharacter = Cast<ACharacter>(pActor);
+	if (pCharacter && ShotDelay <= m_fShotTime)
 	{
-		ABullet* OldBullet = Bullets[Index];
-		if (!OldBullet || OldBullet->IsPendingKill())
+		m_fShotTime = 0.0f;
+		if (m_Bullets.Num() > 5)
 		{
-			Bullets.RemoveAt(Index);
+			for (int32 i = 0; i < m_Bullets.Num(); i++)
+			{
+				if (m_Bullets[i]->FlatComponent->Mode == EFlatMode::FM_Free)
+				{
+					m_Bullets[i]->Destroy();
+					m_Bullets.RemoveAt(i);
+					i--;
+					if (m_Bullets.Num() < 6)
+					{
+						break;
+					}
+				}
+			}
 		}
-		else if (OldBullet->FlatComponent->Mode == EFlatMode::FM_Free)
+		FVector vEyes;
+		FRotator rEyes;
+		pCharacter->GetActorEyesViewPoint(vEyes, rEyes);
+		FVector vLocation = GetActorLocation() + GetActorRotation().RotateVector(BulletDelta);
+		FRotator rRotation = rEyes;
+		ABullet* pBullet = Cast<ABullet>(GetWorld()->SpawnActor(BulletClass, &vLocation, &rRotation));
+		m_Bullets.Add(pBullet);
+		FHitResult Hit;
+		FCollisionQueryParams Params;
+		Params.AddIgnoredActor(this);
+		Params.AddIgnoredActor(pCharacter);
+		Params.AddIgnoredActor(pBullet);
+		if (GetWorld()->LineTraceSingleByChannel(Hit, vEyes, vEyes + rEyes.Vector() * 2000.0f, ECC_PhysicsBody, Params))
 		{
-			OldBullet->Remove();
-			Bullets.RemoveAt(Index);
+			Cast<UPrimitiveComponent>(pBullet->GetRootComponent())->GetBodyInstance()->SetLinearVelocity((Hit.ImpactPoint - pBullet->GetActorLocation()).GetSafeNormal() * 1500.0f, false);
 		}
 		else
 		{
-			++Index;
+			Cast<UPrimitiveComponent>(pBullet->GetRootComponent())->GetBodyInstance()->SetLinearVelocity(pCharacter->GetControlRotation().Vector() * 1500.0f, false);
 		}
-	}
-
-	FVector Eyes;
-	FRotator View;
-	Shooter->GetActorEyesViewPoint(Eyes, View);
-	ABullet* Bullet = GetWorld()->SpawnActor<ABullet>(BulletClass, GetActorLocation() + GetActorRotation().RotateVector(BulletDelta), View);
-	if (!Bullet)
-	{
-		return;
-	}
-	Bullets.Add(Bullet);
-
-	// Flies to the point in the middle of the view, not just straight ahead
-	FCollisionQueryParams Params;
-	Params.AddIgnoredActor(this);
-	Params.AddIgnoredActor(Shooter);
-	Params.AddIgnoredActor(Bullet);
-	FHitResult Hit;
-	FVector Direction = Shooter->GetControlRotation().Vector();
-	if (GetWorld()->LineTraceSingleByChannel(Hit, Eyes, Eyes + View.Vector() * 2000.0f, ECC_PhysicsBody, Params))
-	{
-		Direction = (Hit.Location - Bullet->GetActorLocation()).GetSafeNormal();
-	}
-	if (UPrimitiveComponent* Root = Bullet->GetRootPrimitive())
-	{
-		Root->SetPhysicsLinearVelocity(Direction * 1500.0f);
+		PlaySound(ShotSound, true, true, GetCenter());
 	}
 }

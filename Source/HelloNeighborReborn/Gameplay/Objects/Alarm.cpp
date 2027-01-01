@@ -1,77 +1,78 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Alarm.h"
-#include "Gameplay/Sosed/Sosed.h"
+#include "Gameplay/Objects/Components/FlatComponent.h"
 #include "Gameplay/Objects/Components/InteractiveComponent.h"
+#include "Gameplay/Sosed/Sosed.h"
 
 AAlarm::AAlarm()
 {
 	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticMeshComponent"));
 	RootComponent = StaticMeshComponent;
 	StaticMeshComponent->SetCanEverAffectNavigation(false);
-	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Sosed, ECR_Ignore);
+	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Ignore);
 	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
-
 	AudioComponent = CreateDefaultSubobject<UAudioComponent>(TEXT("AudioComponent"));
-	AudioComponent->AttachTo(StaticMeshComponent);
-
+	AudioComponent->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
 	InteractiveComponent = CreateDefaultSubobject<UInteractiveComponent>(TEXT("InteractiveComponent"));
+	InteractiveComponent->OnInteract.BindUObject(this, &AAlarm::OnInteractChanged);
+	InteractiveComponent->OnInteractEnd.BindUObject(this, &AAlarm::OnInteractChanged);
 	InteractiveComponent->Type = EInteractiveType::IT_Independent;
 	FlatComponent->Type = EFlatType::FT_Physic;
-
-	InteractiveComponent->OnInteractOn.BindUObject(this, &AAlarm::OnInteract);
-	InteractiveComponent->OnInteractOff.BindUObject(this, &AAlarm::OnInteract);
 }
 
-void AAlarm::OnInteract(AActor* User)
+void AAlarm::BeginPlay()
 {
-	bBySosed = User && User->IsA(ASosed::StaticClass());
-	if (InteractiveComponent->bInteract)
-	{
-		AudioComponent->SetSound(TickTockSound.Sound);
-		AudioComponent->Play();
-		Time = 15.0f;
-		State = AS_Ticking;
-	}
-	else
-	{
-		State = AS_Off;
-		AudioComponent->Stop();
-	}
+	Super::BeginPlay();
+	m_nState = 0;
 }
 
 void AAlarm::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-
-	if (State == AS_Ticking)
+	if (m_nState == 1)
 	{
-		Time -= DeltaSeconds;
-		if (Time < 0.0f)
+		m_fTime -= DeltaSeconds;
+		if (m_fTime < 0.0f)
 		{
+			m_nState = 2;
 			AudioComponent->SetSound(AlarmSound.Sound);
 			AudioComponent->Play();
-			Time = 15.0f;
-			State = AS_Ringing;
-			SoundTime = FMath::FRand() * 0.5f;
+			m_fTime = 15.0f;
+			m_nState = 2;
+			m_fNoiseTimer = FMath::FRand() * 0.5f;
 		}
 	}
-	else if (State == AS_Ringing)
+	else if (m_nState == 2)
 	{
-		if (!bBySosed)
+		if (!m_bBySosed)
 		{
-			SoundTime += DeltaSeconds;
-			if (SoundTime >= 1.0f)
+			m_fNoiseTimer += DeltaSeconds;
+			if (m_fNoiseTimer >= 1.0f)
 			{
-				PlayItemSound(this, AlarmSound, false, true);
-				SoundTime = 0.0f;
+				PlaySound(AlarmSound, false, true);
+				m_fNoiseTimer = 0.0f;
 			}
 		}
-		Time -= DeltaSeconds;
-		if (Time < 0.0f)
+		m_fTime -= DeltaSeconds;
+		if (m_fTime < 0.0f && InteractiveComponent->bInteract)
 		{
-			InteractiveComponent->SetInteract(nullptr, false);
+			InteractiveComponent->bInteract = false;
+			InteractiveComponent->OnInteractEnd.ExecuteIfBound(nullptr);
 		}
 	}
+}
+
+void AAlarm::OnInteractChanged(AActor* pActor)
+{
+	m_bBySosed = pActor && pActor->GetClass()->IsChildOf<ASosed>();
+	if (!InteractiveComponent->bInteract)
+	{
+		m_nState = 0;
+		AudioComponent->Stop();
+		return;
+	}
+	AudioComponent->SetSound(TickTockSound.Sound);
+	AudioComponent->Play();
+	m_fTime = 15.0f;
+	m_nState = 1;
 }

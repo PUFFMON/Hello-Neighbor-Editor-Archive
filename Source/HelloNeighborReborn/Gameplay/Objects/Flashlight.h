@@ -1,5 +1,3 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
 #include "Gameplay/Objects/FlatActor.h"
@@ -9,8 +7,6 @@ class UInteractiveComponent;
 class USpotLightComponent;
 class UStaticMeshComponent;
 
-class AHuman;
-
 UCLASS()
 class HELLONEIGHBORREBORN_API AFlashlight : public AFlatActor
 {
@@ -19,19 +15,27 @@ class HELLONEIGHBORREBORN_API AFlashlight : public AFlatActor
 public:
 	AFlashlight();
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flashlight")
+	bool IsOn() const;
+	UInteractiveComponent* GetInteractiveComponent() const { return InteractiveComponent; }
+	FVector GetBeamLocation() const;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMeshComponent* StaticMeshComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flashlight")
-	USpotLightComponent* SpotlightComponent;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	USpotLightComponent* SpotLightComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flashlight")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UInteractiveComponent* InteractiveComponent;
 
-	AHuman* Human;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	FSound SwitchOnSound;
 
-	virtual void BeginPlay() override;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	FSound SwitchOffSound;
 
-	void OnInteract(AActor* User);
+private:
+	void OnInteractChanged(AActor* pActor);
 	void OnModeChanged(EFlatMode OldMode, EFlatMode NewMode);
+	void UpdateLights(EFlatMode Mode);
 };

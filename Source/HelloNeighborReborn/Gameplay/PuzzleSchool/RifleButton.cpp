@@ -1,145 +1,122 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #include "HelloNeighborReborn.h"
 #include "Gameplay/PuzzleSchool/RifleButton.h"
+#include "Components/BoxComponent.h"
 #include "Gameplay/Objects/Components/ElectricComponent.h"
+#include "Gameplay/Objects/Components/FlatComponent.h"
+#include "Gameplay/PuzzleSchool/Cockshot.h"
 #include "Gameplay/PuzzleSchool/RifleScoreboard.h"
 #include "Gameplay/PuzzleSchool/RifleTube.h"
 
 ARifleButton::ARifleButton()
 {
 	Back1Zone = CreateDefaultSubobject<UBoxComponent>(TEXT("Back1Zone"));
-	Back1Zone->AttachTo(RootComponent);
+	Back1Zone->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
 	Back1Zone->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-	Back1Zone->SetCollisionResponseToChannel(ECC_Human, ECR_Overlap);
+	Back1Zone->SetCollisionResponseToChannel(ECC_GameTraceChannel3, ECR_Overlap);
 	Back1Zone->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Ignore);
-
 	Back2Zone = CreateDefaultSubobject<UBoxComponent>(TEXT("Back2Zone"));
-	Back2Zone->AttachTo(RootComponent);
+	Back2Zone->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
 	Back2Zone->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-	Back2Zone->SetCollisionResponseToChannel(ECC_Human, ECR_Overlap);
+	Back2Zone->SetCollisionResponseToChannel(ECC_GameTraceChannel3, ECR_Overlap);
 	Back2Zone->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Ignore);
-	ElectricComponent->bLocalElectricity = false;
-
-	ElectricComponent->OnTurnOn.BindUObject(this, &ARifleButton::OnTurnOn);
-	ElectricComponent->OnTurnOff.BindUObject(this, &ARifleButton::OnTurnOff);
 }
 
 void ARifleButton::BeginPlay()
 {
-	Super::BeginPlay();
-	State = RBS_Idle;
-	Scoreboard = nullptr;
-	for (const AElectric* Parent : ElectricComponent->ElectricParents)
+	ASwitcher::BeginPlay();
+	m_nState = 0;
+	m_pScoreboard = NULL;
+	for (int32 i = 0; i < ElectricComponent->m_ConnectTo.Num(); i++)
 	{
-		if (!Parent)
+		for (int32 j = 0; j < ElectricComponent->m_ConnectTo[i]->ElectricComponent->m_Links.Num(); j++)
 		{
-			continue;
-		}
-		for (AElectric* Child : Parent->ElectricComponent->ElectricChilds)
-		{
-			Scoreboard = Cast<ARifleScoreboard>(Child);
-			if (Scoreboard)
+			m_pScoreboard = Cast<ARifleScoreboard>(ElectricComponent->m_ConnectTo[i]->ElectricComponent->m_Links[j]);
+			if (m_pScoreboard)
 			{
-				return;
+				break;
 			}
 		}
-	}
-}
-
-void ARifleButton::OnTurnOn()
-{
-	State = RBS_Pause;
-	SpawnIndex = 0;
-	Time = 2.0f;
-	if (Scoreboard)
-	{
-		Scoreboard->SetScore(0);
-	}
-}
-
-void ARifleButton::OnTurnOff()
-{
-	State = RBS_Idle;
-	ElectricComponent->bLocalElectricity = false;
-}
-
-void ARifleButton::GiveAward()
-{
-	ARifleTube* Tube = Scoreboard ? FindFirstActor<ARifleTube>() : nullptr;
-	if (!Tube)
-	{
-		return;
-	}
-
-	const FRoundAward* Best = nullptr;
-	for (const FRoundAward& Award : Awards)
-	{
-		if (Scoreboard->Score >= Award.MinScore && (!Best || Award.MinScore > Best->MinScore))
+		if (m_pScoreboard)
 		{
-			Best = &Award;
+			break;
 		}
-	}
-	if (Best)
-	{
-		Tube->GiveAward(Best->AwardClass);
 	}
 }
 
 void ARifleButton::Tick(float DeltaSeconds)
 {
-	Super::Tick(DeltaSeconds);
-
-	if (State == RBS_Pause)
+	ASwitcher::Tick(DeltaSeconds);
+	if (m_nState == 1)
 	{
-		// Waits until all targets of the round are gone
-		while (Cockshots.Num() > 0)
+		while (m_Cockshots.Num() > 0)
 		{
-			if (Cockshots[0] && Cockshots[0]->IsValidLowLevel() && !Cockshots[0]->IsPendingKill())
+			if (m_Cockshots[0]->IsValidLowLevel() && !m_Cockshots[0]->IsPendingKill())
 			{
 				return;
 			}
-			Cockshots.RemoveAt(0);
+			m_Cockshots.RemoveAt(0);
 		}
-
-		Time -= DeltaSeconds;
-		if (Time <= 0.0f)
+		m_fTimer -= DeltaSeconds;
+		if (m_fTimer <= 0.0f)
 		{
-			State = RBS_Spawn;
-			if (Round >= Rounds.Num())
+			m_nState = 2;
+			m_fTimer = 0.0f;
+			if (m_nRound >= Rounds.Num())
 			{
-				State = RBS_Idle;
-				ElectricComponent->bLocalElectricity = false;
-				ElectricComponent->Update();
-				GiveAward();
+				m_nState = 0;
+				ElectricComponent->SetLight(false);
+				if (m_pScoreboard)
+				{
+					ARifleTube* pTube = NULL;
+					for (TGameObjectIterator<ARifleTube> It; It; ++It)
+					{
+						if (It->IsActorInitialized())
+						{
+							pTube = *It;
+							break;
+						}
+					}
+					if (pTube)
+					{
+						FRoundAward* pAward = NULL;
+						for (int32 i = 0; i < Awards.Num(); i++)
+						{
+							if (m_pScoreboard->m_nScore >= Awards[i].MinScore && (!pAward || Awards[i].MinScore > pAward->MinScore))
+							{
+								pAward = &Awards[i];
+							}
+						}
+						if (pAward)
+						{
+							pTube->GiveAward(pAward->AwardClass);
+						}
+					}
+				}
 			}
 		}
 	}
-	else if (State == RBS_Spawn)
+	else if (m_nState == 2)
 	{
-		if (SpawnIndex >= Rounds[Round].Spawns.Num())
+		if (m_nTarget < Rounds[m_nRound].Spawns.Num())
 		{
-			Time = 2.0f;
-			++Round;
-			State = RBS_Pause;
-			return;
-		}
-
-		const FRoundSpawn& Spawn = Rounds[Round].Spawns[SpawnIndex];
-		Time += DeltaSeconds;
-		if (Time >= Spawn.PauseTime)
-		{
-			Time = 0.0f;
-			if (ACockshot* Cockshot = GetWorld()->SpawnActor<ACockshot>(Spawn.CockshotClass))
+			m_fTimer += DeltaSeconds;
+			if (Rounds[m_nRound].Spawns[m_nTarget].PauseTime <= m_fTimer)
 			{
-				Cockshot->MoveData = Spawn.MoveData;
-				Cockshot->ElectricComponent->Connect(this);
-				Cockshot->ElectricComponent->bLocalElectricity = true;
-				Cockshot->ElectricComponent->Update();
-				Cockshots.Add(Cockshot);
-				Cockshot->FlatComponent->Restore = EFlatRestore::FR_Default;
+				m_fTimer = 0.0f;
+				ACockshot* pCockshot = Cast<ACockshot>(GetWorld()->SpawnActor(Rounds[m_nRound].Spawns[m_nTarget].CockshotClass));
+				pCockshot->MoveData = Rounds[m_nRound].Spawns[m_nTarget].MoveData;
+				pCockshot->ElectricComponent->Connect(this);
+				pCockshot->ElectricComponent->SetLight(true);
+				m_Cockshots.Add(pCockshot);
+				pCockshot->GetFlatComponent()->m_bDestroyOnRestore = true;
+				m_nTarget++;
 			}
-			++SpawnIndex;
+		}
+		else
+		{
+			m_nRound++;
+			m_fTimer = 2.0f;
+			m_nState = 1;
 		}
 	}
 }

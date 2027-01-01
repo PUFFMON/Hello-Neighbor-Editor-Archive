@@ -1,5 +1,3 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
 #include "Gameplay/Objects/Electric.h"
@@ -17,26 +15,32 @@ class HELLONEIGHBORREBORN_API ARifleScoreboard : public AElectric
 
 public:
 	ARifleScoreboard();
+
+	virtual void BeginDestroy() override;
 	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
 
-	/** Power on or off: draws the number again. */
-	void Refresh();
-	void SetScore(int32 NewScore);
+	void SetScore(int32 Score);
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RifleScoreboard")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMeshComponent* StaticMeshComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RifleScoreboard")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UFont* Font;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RifleScoreboard")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	int32 MaterialIndex;
 
+private:
 	UPROPERTY()
 	UTextureRenderTarget2D* TextureRenderTarget2D;
 
+public:
+
+private:
 	UPROPERTY()
 	UMaterialInstanceDynamic* DynamicMaterial;
 
-	int32 Score;
+public:
+	int32 m_nScore;
 };

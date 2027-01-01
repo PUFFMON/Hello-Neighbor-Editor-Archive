@@ -1,5 +1,3 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
 #include "Gameplay/Objects/Electric.h"
@@ -17,20 +15,21 @@ public:
 	ACamtrol();
 
 	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
 
-	/** Remembers the materials the monitor was placed with. */
-	void SaveMaterials();
-	void OnElectric();
+	void Prepare();
+	void UpdateState();
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camtrol")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMeshComponent* StaticMeshComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camtrol")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UMaterialInterface* OffMaterial;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camtrol")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	TArray<int32> OffIndexes;
 
+private:
 	UPROPERTY(Transient)
 	TArray<UMaterialInterface*> OnMaterials;
 };

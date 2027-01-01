@@ -1,5 +1,3 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
 #include "Gameplay/Objects/FlatActor.h"
@@ -16,11 +14,15 @@ class HELLONEIGHBORREBORN_API ARemoveTV : public AFlatActor
 public:
 	ARemoveTV();
 
-	void OnInteract(AActor* User);
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RemoveTV")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMeshComponent* StaticMeshComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RemoveTV")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UInteractiveComponent* InteractiveComponent;
+
+private:
+	void OnChangeInteract(AActor* pActor);
 };

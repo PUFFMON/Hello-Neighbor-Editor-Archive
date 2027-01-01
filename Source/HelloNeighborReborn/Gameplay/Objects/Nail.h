@@ -1,5 +1,3 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
 #include "Gameplay/Objects/FlatActor.h"
@@ -17,28 +15,25 @@ public:
 	ANail();
 
 	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
 
-	/** Puts the nail into a board, or lets it fall with nullptr. */
-	void SetBoard(ABoard* NewBoard);
+	void Empty();
 
-	/** With the last nail the board falls off. */
-	void PullOut();
-
-	void SaveNailState(int32 StateSlot);
-	void LoadNailState(int32 StateSlot, bool bReset);
-	void CompareNailState(int32 StateSlot, bool& bSame);
-	void SaveNailGame(FArchive& Ar);
-	void LoadNailGame(FArchive& Ar);
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Nail")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMeshComponent* StaticMeshComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Nail")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	ABoard* Board;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Nail")
-	int32 Slot;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	FSound EjectNailSound;
 
-	/** The two remembered states, see UHelperComponent. */
-	ABoard* SavedBoard[2];
+	ABoard* trueBoard[2];
+
+private:
+	void OnTransformCheck(int32 Index, bool* pResult);
+	void OnTransformSave(int32 Index);
+	void OnTransformSet(int32 Index, bool bInstant);
+	void OnWriteState(FArchive& Ar);
+	void OnReadState(FArchive& Ar);
 };

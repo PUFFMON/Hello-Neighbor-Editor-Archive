@@ -1,145 +1,131 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Water.h"
-#include "Gameplay/Objects/Components/ElectricComponent.h"
+#include "HelloNeighborRebornGameMode.h"
+#include "UObject/ConstructorHelpers.h"
+#include "Gameplay/Objects/Components/FlatComponent.h"
 #include "Gameplay/Objects/Components/WaterComponent.h"
 
 AWater::AWater()
 {
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMesh(TEXT("StaticMesh'/Engine/EngineMeshes/cube.cube'"));
-
 	PrimaryActorTick.bCanEverTick = true;
-
 	CubeComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BoxComponent"));
 	RootComponent = CubeComponent;
-	if (CubeMesh.Succeeded())
-	{
-		CubeComponent->SetStaticMesh(CubeMesh.Object);
-	}
+	ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMesh(TEXT("StaticMesh'/Engine/EngineMeshes/cube.cube'"));
+	CubeComponent->SetStaticMesh(CubeMesh.Object);
 	CubeComponent->bGenerateOverlapEvents = true;
 	Mode = EWaterMode::WM_Liquid;
-
-	ElectricComponent->OnSetOn.BindUObject(this, &AWater::OnSetOn);
-	ElectricComponent->OnSetOff.BindUObject(this, &AWater::OnSetOff);
 }
 
 void AWater::BeginPlay()
 {
-	Super::BeginPlay();
-
-	PhysicsVolume = nullptr;
-	for (TObjectIterator<APhysicsVolume> It; It; ++It)
+	AElectric::BeginPlay();
+	pPhysicsVolume = NULL;
+	for (TGameObjectIterator<APhysicsVolume> It; It; ++It)
 	{
-		if (It->IsActorInitialized() && It->GetRootComponent()
-			&& FVector::Dist(It->GetRootComponent()->Bounds.Origin, GetRootPrimitive()->Bounds.Origin) < 50.0f)
+		if (It->IsActorInitialized())
 		{
-			PhysicsVolume = *It;
-			break;
+			FVector vOffset = It->GetRootComponent()->Bounds.GetBox().GetCenter() - GetPrimitiveComponent()->Bounds.GetBox().GetCenter();
+			if (vOffset.Size() < 50.0f)
+			{
+				pPhysicsVolume = *It;
+				break;
+			}
 		}
 	}
-	bItemsFound = 0;
+	check(pPhysicsVolume != NULL);
+	m_bTicked = false;
 	SetMode(Mode);
-}
-
-void AWater::SetMode(EWaterMode NewMode)
-{
-	Mode = NewMode;
-	if (Mode == EWaterMode::WM_Disabled)
+	AHelloNeighborRebornGameMode* pGameMode = Cast<AHelloNeighborRebornGameMode>(GetWorld()->GetAuthGameMode());
+	if (pGameMode)
 	{
-		CubeComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		CubeComponent->SetVisibility(false);
-		for (AFlatActor* Item : Items)
-		{
-			Item->WaterComponent->LeaveWater(this);
-			Item->WaterComponent->LeaveIce(this);
-		}
-	}
-	else
-	{
-		const bool bIce = Mode == EWaterMode::WM_Ice;
-		CubeComponent->SetCollisionProfileName(bIce ? TEXT("BlockAll") : TEXT("OverlapAll"));
-		CubeComponent->SetMaterial(0, bIce ? IceMaterial : WaterMaterial);
-		CubeComponent->SetVisibility(true);
-		for (AFlatActor* Item : Items)
-		{
-			if (bIce)
-			{
-				Item->WaterComponent->EnterIce(this);
-			}
-			else
-			{
-				Item->WaterComponent->EnterWater(this);
-			}
-		}
-	}
-	if (PhysicsVolume)
-	{
-		PhysicsVolume->SetActorEnableCollision(Mode != EWaterMode::WM_Disabled);
-	}
-}
-
-void AWater::OnSetOn()
-{
-	if (Mode != EWaterMode::WM_Disabled)
-	{
-		SetMode(EWaterMode::WM_Liquid);
-	}
-}
-
-void AWater::OnSetOff()
-{
-	if (Mode != EWaterMode::WM_Disabled)
-	{
-		SetMode(EWaterMode::WM_Ice);
-	}
-}
-
-void AWater::NotifyActorBeginOverlap(AActor* OtherActor)
-{
-	AFlatActor* Item = Cast<AFlatActor>(OtherActor);
-	if (Item && Item->FlatComponent->Type == EFlatType::FT_Physic && Mode == EWaterMode::WM_Liquid)
-	{
-		Items.AddUnique(Item);
-		Item->WaterComponent->EnterWater(this);
-	}
-}
-
-void AWater::NotifyActorEndOverlap(AActor* OtherActor)
-{
-	AFlatActor* Item = Cast<AFlatActor>(OtherActor);
-	if (Item && Item->FlatComponent->Type == EFlatType::FT_Physic && Mode == EWaterMode::WM_Liquid)
-	{
-		Item->WaterComponent->LeaveWater(this);
-		Items.Remove(Item);
+		pGameMode->OnRestoreLevel.AddUObject(this, &AWater::Refresh);
 	}
 }
 
 void AWater::Tick(float DeltaSeconds)
 {
-	Super::Tick(DeltaSeconds);
-
-	if (!bItemsFound)
+	AElectric::Tick(DeltaSeconds);
+	if (!m_bTicked)
 	{
-		bItemsFound = 1;
-		const FBox Box = GetRootPrimitive()->Bounds.GetBox();
-		for (TObjectIterator<AFlatActor> It; It; ++It)
+		m_bTicked = true;
+		for (TGameObjectIterator<AFlatActor> It; It; ++It)
 		{
-			AFlatActor* Item = *It;
-			if (Item->IsActorInitialized() && !Item->IsPendingKill() && Item->IsValidLowLevel()
-				&& Item->GetRootPrimitive() && Item->GetRootPrimitive()->IsSimulatingPhysics()
-				&& Box.Intersect(Item->GetRootPrimitive()->Bounds.GetBox()))
+			if (It->IsActorInitialized() && !It->IsPendingKill() && It->IsValidLowLevel() && It->GetPrimitiveComponent()->IsSimulatingPhysics() && GetPrimitiveComponent()->Bounds.GetBox().Intersect(It->GetPrimitiveComponent()->Bounds.GetBox()))
 			{
-				Items.AddUnique(Item);
+				m_Objects.AddUnique(*It);
 				if (Mode == EWaterMode::WM_Liquid)
 				{
-					Item->WaterComponent->EnterWater(this);
+					It->WaterComponent->JoinWater(this);
 				}
 				else if (Mode == EWaterMode::WM_Ice)
 				{
-					Item->WaterComponent->EnterIce(this);
+					It->WaterComponent->IceEnter(this);
 				}
 			}
 		}
 	}
+}
+
+void AWater::NotifyActorBeginOverlap(AActor* OtherActor)
+{
+	AFlatActor* pFlat = Cast<AFlatActor>(OtherActor);
+	if (pFlat && pFlat->GetFlatComponent()->Type == EFlatType::FT_Physic && Mode == EWaterMode::WM_Liquid)
+	{
+		m_Objects.AddUnique(pFlat);
+		pFlat->WaterComponent->JoinWater(this);
+	}
+}
+
+void AWater::NotifyActorEndOverlap(AActor* OtherActor)
+{
+	AFlatActor* pFlat = Cast<AFlatActor>(OtherActor);
+	if (pFlat && pFlat->GetFlatComponent()->Type == EFlatType::FT_Physic && Mode == EWaterMode::WM_Liquid)
+	{
+		pFlat->WaterComponent->LeaveWater(this);
+		m_Objects.Remove(pFlat);
+	}
+}
+
+void AWater::SetMode(EWaterMode NewMode)
+{
+	Mode = NewMode;
+	if (NewMode == EWaterMode::WM_Liquid)
+	{
+		CubeComponent->SetCollisionProfileName(TEXT("OverlapAll"));
+		CubeComponent->SetMaterial(0, WaterMaterial);
+		CubeComponent->SetVisibility(true);
+		for (int32 i = 0; i < m_Objects.Num(); i++)
+		{
+			m_Objects[i]->WaterComponent->JoinWater(this);
+		}
+	}
+	else if (NewMode == EWaterMode::WM_Ice)
+	{
+		CubeComponent->SetCollisionProfileName(TEXT("BlockAll"));
+		CubeComponent->SetMaterial(0, IceMaterial);
+		CubeComponent->SetVisibility(true);
+		for (int32 i = 0; i < m_Objects.Num(); i++)
+		{
+			m_Objects[i]->WaterComponent->IceEnter(this);
+		}
+	}
+	else
+	{
+		CubeComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		CubeComponent->SetVisibility(false);
+		for (int32 i = 0; i < m_Objects.Num(); i++)
+		{
+			m_Objects[i]->WaterComponent->LeaveWater(this);
+			m_Objects[i]->WaterComponent->IceExit(this);
+		}
+	}
+	if (pPhysicsVolume)
+	{
+		pPhysicsVolume->SetActorEnableCollision(NewMode != EWaterMode::WM_Disabled);
+	}
+}
+
+void AWater::Refresh()
+{
+	m_Objects.SetNum(0);
 }

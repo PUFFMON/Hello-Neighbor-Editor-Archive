@@ -1,5 +1,3 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
 #include "Gameplay/Objects/Electric.h"
@@ -13,5 +11,6 @@ class HELLONEIGHBORREBORN_API ADevice : public AElectric
 public:
 	ADevice();
 
-	void OnModeChanged(EFlatMode OldMode, EFlatMode NewMode);
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
 };

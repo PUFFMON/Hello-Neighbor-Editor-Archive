@@ -1,119 +1,119 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Bucket.h"
-#include "Gameplay/Objects/Components/HelperComponent.h"
+#include "Framework/FlatStatics.h"
+#include "Gameplay/Human/Human.h"
 #include "Gameplay/Objects/Door.h"
 #include "Gameplay/Objects/Components/ApplyComponent.h"
+#include "Gameplay/Objects/Components/FlatComponent.h"
+#include "Gameplay/Objects/Components/HelperComponent.h"
+#include "Gameplay/Sosed/Sosed.h"
 
 ABucket::ABucket()
+	: Door(nullptr)
 {
+	trueDoor[0] = trueDoor[1] = nullptr;
 	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticMeshComponent"));
 	RootComponent = StaticMeshComponent;
-	StaticMeshComponent->SetCanEverAffectNavigation(false);
-	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Sosed, ECR_Ignore);
-	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
-
 	ApplyComponent = CreateDefaultSubobject<UApplyComponent>(TEXT("ApplyComponent"));
-	FlatComponent->Type = EFlatType::FT_Physic;
-
 	ApplyComponent->OnApply.BindUObject(this, &ABucket::OnApply);
-	FlatComponent->OnModeChanged.AddUObject(this, &ABucket::OnModeChanged);
-	HelperComponent->OnSaveState.AddUObject(this, &ABucket::SaveBucketState);
-	HelperComponent->OnLoadState.AddUObject(this, &ABucket::LoadBucketState);
-	HelperComponent->OnCompareState.AddUObject(this, &ABucket::CompareBucketState);
-	HelperComponent->OnSaveGame.AddUObject(this, &ABucket::SaveBucketGame);
-	HelperComponent->OnLoadGame.AddUObject(this, &ABucket::LoadBucketGame);
+	HelperComponent->OnTransformSave.AddUObject(this, &ABucket::OnTransformSave);
+	HelperComponent->OnTransformSet.AddUObject(this, &ABucket::OnTransformSet);
+	HelperComponent->OnTransformCheck.AddUObject(this, &ABucket::OnTransformCheck);
+	HelperComponent->OnWriteState.AddUObject(this, &ABucket::OnWriteState);
+	HelperComponent->OnReadState.AddUObject(this, &ABucket::OnReadState);
+	FlatComponent->Type = EFlatType::FT_Physic;
 }
 
 void ABucket::BeginPlay()
 {
 	Super::BeginPlay();
-
-	SavedDoor[0] = Door;
+	trueDoor[0] = Door;
 }
 
-void ABucket::BeginDestroy()
+void ABucket::GoToInventory(AHuman* pHuman)
 {
-	Super::BeginDestroy();
-
-	ClearDoor();
+	Door = nullptr;
 }
 
-void ABucket::Destroyed()
+bool ABucket::OnApply(AActor* pActor, AFlatActor* pFlat, UPrimitiveComponent* pComponent)
 {
-	Super::Destroyed();
-
-	ClearDoor();
-}
-
-void ABucket::ClearDoor()
-{
-	if (Door && Door->IsValidLowLevel() && !Door->IsPendingKill() && Door->GetWorld())
+	ADoor* pDoor = Cast<ADoor>(pFlat);
+	if (!pDoor || pDoor->GetDoorState() != EDoorState::DS_CLOSE || !pActor)
 	{
-		Door->Chair = nullptr;
-		Door->UpdateNav();
+		return false;
+	}
+	const bool bFront = pDoor->CheckFront(pActor->GetActorLocation());
+	if (pDoor->bFrontal ? !bFront : bFront)
+	{
+		return false;
+	}
+	SetDoor(pDoor);
+	return true;
+}
+
+void ABucket::SetDoor(ADoor* pDoor)
+{
+	Door = pDoor;
+	if (!pDoor)
+	{
+		return;
+	}
+	FTransform Delta(DoorDelta.Rotation, DoorDelta.Location);
+	if (pDoor->bFrontal)
+	{
+		Delta = Delta * FTransform(FRotator(0.0f, 180.0f, 0.0f));
+	}
+	SetActorTransform(Delta * pDoor->GetActorTransform());
+	FlatComponent->SetMode(EFlatMode::FM_Fixed);
+}
+
+void ABucket::Fall(AHuman* pHuman)
+{
+	Door = nullptr;
+	FlatComponent->SetMode(EFlatMode::FM_Free);
+	if (pHuman)
+	{
+		pHuman->OnBucketFall();
 	}
 }
 
-bool ABucket::OnApply(AActor* User, AFlatActor* HitActor, UPrimitiveComponent* HitComponent)
+void ABucket::OnTransformCheck(int32 Index, bool* pResult)
 {
-	ADoor* HitDoor = Cast<ADoor>(HitActor);
-	if (HitDoor && HitDoor->AreAllClosed() && HitDoor->IsFront(User->GetActorLocation()) == HitDoor->bFrontal)
+	if (pResult)
 	{
-		SetDoor(HitDoor);
-		return true;
-	}
-	return false;
-}
-
-void ABucket::SetDoor(ADoor* NewDoor)
-{
-	Door = NewDoor;
-	if (Door)
-	{
-		const FRotator DoorRotation = Door->GetActorRotation();
-		const FRotator Delta = Door->BucketDeltaRotation;
-		SetActorLocation(Door->GetRootPrimitive()->Bounds.Origin + DoorRotation.RotateVector(Door->BucketDeltaLocation));
-		SetActorRotation(FRotator(DoorRotation.Pitch + Delta.Pitch, DoorRotation.Yaw + (Door->bFrontal ? 180.0f : 0.0f) + Delta.Yaw, DoorRotation.Roll + Delta.Roll));
-		FlatComponent->SetMode(EFlatMode::FM_Fixed);
+		*pResult = Door == trueDoor[Index];
 	}
 }
 
-void ABucket::OnModeChanged(EFlatMode OldMode, EFlatMode NewMode)
+void ABucket::OnTransformSave(int32 Index)
 {
-	if (Door && OldMode == EFlatMode::FM_Fixed && NewMode != OldMode)
+	trueDoor[Index] = Door;
+}
+
+void ABucket::OnTransformSet(int32 Index, bool bInstant)
+{
+	SetDoor(trueDoor[Index]);
+}
+
+void ABucket::OnWriteState(FArchive& Ar)
+{
+	for (int32 i = 0; i < 2; i++)
 	{
-		Door = nullptr;
+		FString Name;
+		if (trueDoor[i])
+		{
+			Name = trueDoor[i]->GetName();
+		}
+		Ar << Name;
 	}
 }
 
-void ABucket::SaveBucketState(int32 Slot)
+void ABucket::OnReadState(FArchive& Ar)
 {
-	SavedDoor[Slot] = Door;
-}
-
-void ABucket::LoadBucketState(int32 Slot, bool bReset)
-{
-	SetDoor(SavedDoor[Slot]);
-}
-
-void ABucket::CompareBucketState(int32 Slot, bool& bSame)
-{
-	if (bSame)
+	for (int32 i = 0; i < 2; i++)
 	{
-		bSame = Door == SavedDoor[Slot];
+		FString Name;
+		Ar << Name;
+		trueDoor[i] = Name.Len() > 0 ? Cast<ADoor>(UFlatStatics::FindActor(Name)) : nullptr;
 	}
-}
-
-void ABucket::SaveBucketGame(FArchive& Ar)
-{
-	SaveActorName(Ar, SavedDoor[0]);
-	SaveActorName(Ar, SavedDoor[1]);
-}
-
-void ABucket::LoadBucketGame(FArchive& Ar)
-{
-	SavedDoor[0] = Cast<ADoor>(LoadActorByName(Ar));
-	SavedDoor[1] = Cast<ADoor>(LoadActorByName(Ar));
 }

@@ -1,5 +1,3 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
 #include "Gameplay/Objects/FlatActor.h"
@@ -15,6 +13,9 @@ class HELLONEIGHBORREBORN_API ADoorPart : public AFlatActor
 public:
 	ADoorPart();
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "DoorPart")
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly)
 	UStaticMeshComponent* StaticMeshComponent;
 };

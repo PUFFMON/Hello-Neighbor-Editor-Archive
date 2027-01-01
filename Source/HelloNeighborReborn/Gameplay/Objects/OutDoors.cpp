@@ -1,125 +1,127 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/OutDoors.h"
-#include "Gameplay/Objects/NavLinks.h"
 #include "AI/Navigation/NavLinkProxy.h"
+#include "Gameplay/Objects/Components/FlatComponent.h"
 
 AOutDoors::AOutDoors()
 {
 	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticMeshComponent"));
 	RootComponent = StaticMeshComponent;
-	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Sosed, ECR_Block);
+	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Block);
 	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
-	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Flat, ECR_Block);
-
+	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel2, ECR_Block);
 	Door1Component = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Door1Component"));
-	Door1Component->SetCollisionResponseToChannel(ECC_Sosed, ECR_Block);
+	Door1Component->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Block);
 	Door1Component->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
-	Door1Component->SetCollisionResponseToChannel(ECC_Flat, ECR_Block);
-	Door1Component->AttachTo(StaticMeshComponent);
-
+	Door1Component->SetCollisionResponseToChannel(ECC_GameTraceChannel2, ECR_Block);
+	Door1Component->AttachToComponent(StaticMeshComponent, FAttachmentTransformRules::KeepRelativeTransform);
 	Door2Component = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Door2Component"));
-	Door2Component->SetCollisionResponseToChannel(ECC_Sosed, ECR_Block);
+	Door2Component->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Block);
 	Door2Component->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
-	Door2Component->SetCollisionResponseToChannel(ECC_Flat, ECR_Block);
-	Door2Component->AttachTo(StaticMeshComponent);
+	Door2Component->SetCollisionResponseToChannel(ECC_GameTraceChannel2, ECR_Block);
+	Door2Component->AttachToComponent(StaticMeshComponent, FAttachmentTransformRules::KeepRelativeTransform);
 	FlatComponent->Type = EFlatType::FT_Movable;
 }
 
 void AOutDoors::BeginPlay()
 {
 	Super::BeginPlay();
-
-	Door1Start = Door1Component->GetRelativeTransform().GetLocation();
-	Door2Start = Door2Component->GetRelativeTransform().GetLocation();
-	Blend = 1.0f;
-	State = OS_Closed;
-	NavLink = nullptr;
-	UpdateNavLink();
-}
-
-void AOutDoors::Open()
-{
-	if (State == OS_Closed || State == OS_Closing)
-	{
-		State = OS_Opening;
-	}
-}
-
-void AOutDoors::Close()
-{
-	if (State == OS_Open || State == OS_Opening)
-	{
-		State = OS_Closing;
-	}
-}
-
-void AOutDoors::MoveDoors()
-{
-	const FVector Door1Open = Door1Start + Door1OpenDelta;
-	const FVector Door2Open = Door2Start + Door2OpenDelta;
-	Door1Component->SetRelativeLocation(Door1Open + (Door1Start - Door1Open) * Blend);
-	Door2Component->SetRelativeLocation(Door2Open + (Door2Start - Door2Open) * Blend);
+	m_vDoor1Start = Door1Component->GetRelativeTransform().GetLocation();
+	m_vDoor2Start = Door2Component->GetRelativeTransform().GetLocation();
+	m_fProgress = 1.0f;
+	m_nState = 1;
+	m_pNavLink = nullptr;
+	UpdateNavigation();
 }
 
 void AOutDoors::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-
-	if (State == OS_Closing)
+	if (m_nState == 3)
 	{
-		Blend += DeltaSeconds;
-		if (Blend >= 1.0f)
+		m_fProgress += DeltaSeconds;
+		if (m_fProgress < 1.0f)
 		{
-			// The original does not remove the link here
-			Blend = 1.0f;
-			State = OS_Closed;
+			Door1Component->SetRelativeLocation(FMath::Lerp(m_vDoor1Start + Door1OpenDelta, m_vDoor1Start, m_fProgress));
+			Door2Component->SetRelativeLocation(FMath::Lerp(m_vDoor2Start + Door2OpenDelta, m_vDoor2Start, m_fProgress));
 		}
-		MoveDoors();
+		else
+		{
+			m_fProgress = 1.0f;
+			m_nState = 1;
+			Door1Component->SetRelativeLocation(m_vDoor1Start);
+			Door2Component->SetRelativeLocation(m_vDoor2Start);
+		}
 	}
-	else if (State == OS_Opening)
+	else if (m_nState == 2)
 	{
-		Blend -= DeltaSeconds;
-		if (Blend <= 0.0f)
+		m_fProgress -= DeltaSeconds;
+		if (m_fProgress > 0.0f)
 		{
-			Blend = 0.0f;
-			State = OS_Open;
-			MoveDoors();
-			UpdateNavLink();
-			return;
+			Door1Component->SetRelativeLocation(FMath::Lerp(m_vDoor1Start + Door1OpenDelta, m_vDoor1Start, m_fProgress));
+			Door2Component->SetRelativeLocation(FMath::Lerp(m_vDoor2Start + Door2OpenDelta, m_vDoor2Start, m_fProgress));
 		}
-		MoveDoors();
+		else
+		{
+			m_nState = 0;
+			m_fProgress = 0.0f;
+			Door1Component->SetRelativeLocation(m_vDoor1Start + Door1OpenDelta);
+			Door2Component->SetRelativeLocation(m_vDoor2Start + Door2OpenDelta);
+			UpdateNavigation();
+		}
 	}
 }
 
-void AOutDoors::UpdateNavLink()
+void AOutDoors::UpdateNavigation()
 {
-	if (State != OS_Open)
+	if (m_nState == 0)
 	{
-		if (NavLink)
+		if (!m_pNavLink)
 		{
-			NavLink->Destroy();
-			NavLink = nullptr;
+			FHitResult Hit;
+			FCollisionQueryParams Params;
+			if (GetWorld()->LineTraceSingleByChannel(Hit, StaticMeshComponent->Bounds.GetBox().GetCenter() + GetActorRotation().Vector() * 100.0f, StaticMeshComponent->Bounds.GetBox().GetCenter() + GetActorRotation().Vector() * 100.0f - FVector(0.0f, 0.0f, 500.0f), ECC_PhysicsBody, Params))
+			{
+				m_pNavLink = GetWorld()->SpawnActor<ANavLinkProxy>();
+				m_pNavLink->GetRootComponent()->AttachToComponent(StaticMeshComponent, FAttachmentTransformRules::KeepRelativeTransform);
+				FBox Box = StaticMeshComponent->Bounds.GetBox();
+				for (int32 i = 2; i < 3; i++)
+				{
+					Box.Min[i] = FMath::Min(Box.Min[i], Door1Component->Bounds.GetBox().Min[i]);
+					Box.Max[i] = FMath::Max(Box.Max[i], Door1Component->Bounds.GetBox().Max[i]);
+					Box.Min[i] = FMath::Min(Box.Min[i], Door2Component->Bounds.GetBox().Min[i]);
+					Box.Max[i] = FMath::Max(Box.Max[i], Door2Component->Bounds.GetBox().Max[i]);
+				}
+				FVector Center = Box.GetCenter();
+				Center.Z = Box.Min.Z;
+				m_pNavLink->SetActorRelativeLocation(StaticMeshComponent->ComponentToWorld.Inverse().TransformPosition(Center));
+				m_pNavLink->PointLinks[0].Left = FVector(0.0f, -60.0f, 15.0f);
+				m_pNavLink->PointLinks[0].Right = FVector(0.0f, 60.0f, 15.0f);
+			}
 		}
-		return;
 	}
-	if (NavLink)
+	else if (m_pNavLink)
 	{
-		return;
+		m_pNavLink->Destroy();
+		m_pNavLink = NULL;
 	}
+}
+bool AOutDoors::IsClosed()
+{
+	return m_nState == 1;
+}
 
-	// Only if there is a floor in front of the doors
-	const FVector Start = StaticMeshComponent->Bounds.Origin + GetActorRotation().Vector() * 100.0f;
-	FHitResult Hit;
-	if (!GetWorld()->LineTraceSingleByChannel(Hit, Start, Start - FVector(0.0f, 0.0f, 500.0f), ECC_PhysicsBody))
-	{
-		return;
-	}
+bool AOutDoors::IsClosing()
+{
+	return m_nState == 3;
+}
 
-	const FBox Box = StaticMeshComponent->Bounds.GetBox() + Door1Component->Bounds.GetBox() + Door2Component->Bounds.GetBox();
-	const FVector Center = Box.GetCenter();
-	NavLink = NavLinks::Spawn(this, StaticMeshComponent, FVector(Center.X, Center.Y, Box.Min.Z));
-	NavLink->PointLinks[0].Left = FVector(0.0f, -60.0f, 15.0f);
-	NavLink->PointLinks[0].Right = FVector(0.0f, 60.0f, 15.0f);
+bool AOutDoors::IsOpen()
+{
+	return m_nState == 0;
+}
+
+bool AOutDoors::IsOpening()
+{
+	return m_nState == 2;
 }

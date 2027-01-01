@@ -1,49 +1,52 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Bed.h"
-#include "Gameplay/Human/Human.h"
 #include "HelloNeighborRebornGameMode.h"
+#include "Gameplay/Human/Human.h"
 #include "Gameplay/Objects/Components/ActionComponent.h"
+#include "Gameplay/Objects/Components/FlatComponent.h"
+#include "Gameplay/Human/HideHumanComponent.h"
 
 ABed::ABed()
 {
 	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticMeshComponent"));
 	RootComponent = StaticMeshComponent;
-	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Sosed, ECR_Ignore);
+	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Ignore);
 	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
-
 	ActionComponent = CreateDefaultSubobject<UActionComponent>(TEXT("ActionComponent"));
-	bPlayerBed = false;
-	FlatComponent->Type = EFlatType::FT_Static;
-
 	ActionComponent->OnAction.BindUObject(this, &ABed::OnAction);
+	HideHumanComponent = CreateDefaultSubobject<UHideHumanComponent>(TEXT("HideHumanComponent"));
+	FlatComponent->Type = EFlatType::FT_Static;
+	bPlayerBed = false;
 }
 
-void ABed::OnAction(AActor* User, UPrimitiveComponent* HitComponent)
+void ABed::BeginPlay()
 {
-	AHuman* Human = Cast<AHuman>(User);
-	if (!Human || Human->Mode != HM_Walk)
-	{
-		return;
-	}
+	Super::BeginPlay();
+}
 
-	if (bPlayerBed)
+void ABed::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+}
+
+bool ABed::CheckHuman(AHuman* pHuman)
+{
+	return pHuman->GetActorLocation().Z - pHuman->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() < GetActorLocation().Z + 20.0f;
+}
+
+void ABed::OnAction(AActor* pActor, UPrimitiveComponent* pComponent)
+{
+	AHuman* pHuman = Cast<AHuman>(pActor);
+	if (pHuman && pHuman->m_nHideState == 0)
 	{
-		AHelloNeighborRebornGameMode* GameMode = Cast<AHelloNeighborRebornGameMode>(GetWorld()->GetAuthGameMode());
-		if (GameMode)
+		if (bPlayerBed)
 		{
-			GameMode->NextRound();
+			Cast<AHelloNeighborRebornGameMode>(GetWorld()->GetAuthGameMode())->RestoreLevel();
+			return;
+		}
+		if (CheckHuman(pHuman) && GetHideHumanComponent()->bActual)
+		{
+			pHuman->Hide(this);
 		}
 	}
-	else if (CanLieDown(Human))
-	{
-		Human->LieInBed(this);
-	}
-}
-
-bool ABed::CanLieDown(const AHuman* Human) const
-{
-	const float Feet = Human->GetActorLocation().Z - Human->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-	return GetActorLocation().Z + 20.0f > Feet;
 }

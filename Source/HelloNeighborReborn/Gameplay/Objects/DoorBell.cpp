@@ -1,28 +1,25 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/DoorBell.h"
-#include "Gameplay/Sosed/Sosed.h"
 #include "Gameplay/Objects/Components/ActionComponent.h"
+#include "Gameplay/Objects/Components/FlatComponent.h"
 
 ADoorBell::ADoorBell()
 {
 	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticMeshComponent"));
 	RootComponent = StaticMeshComponent;
+	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Ignore);
+	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel3, ECR_Ignore);
+	StaticMeshComponent->SetCanEverAffectNavigation(false);
 	FlatComponent->Type = EFlatType::FT_Static;
-
 	ActionComponent = CreateDefaultSubobject<UActionComponent>(TEXT("ActionComponent"));
-
-	// The original also binds two empty functions to the power events
 	ActionComponent->OnAction.BindUObject(this, &ADoorBell::OnAction);
 }
 
-void ADoorBell::OnAction(AActor* User, UPrimitiveComponent* HitComponent)
+void ADoorBell::OnAction(AActor* pActor, UPrimitiveComponent* pComponent)
 {
-	// Silent while the neighbour hunts, and in levels without him
-	const ASosed* Neighbour = ASosed::Get();
-	if (Neighbour && !Neighbour->IsHunting())
+	if (HasElectricity())
 	{
-		PlayItemSound(this, Sound, true, true);
+		PlaySound(Sound, true, true, GetCenter());
 	}
 }

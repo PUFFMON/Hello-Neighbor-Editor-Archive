@@ -1,5 +1,3 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
 #include "Gameplay/Objects/FlatActor.h"
@@ -16,14 +14,13 @@ class HELLONEIGHBORREBORN_API ASimpleStatic : public AFlatActor, public INavRele
 public:
 	ASimpleStatic();
 
-	// INavRelevantInterface
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+
 	virtual void GetNavigationData(FNavigationRelevantData& Data) const override;
 	virtual FBox GetNavigationBounds() const override;
+	virtual bool IsNavigationRelevant() const override;
 
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "SimpleStatic")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly)
 	UStaticMeshComponent* StaticMeshComponent;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "SimpleStatic")
-	TSubclassOf<class AFlatActor> Class;
 };

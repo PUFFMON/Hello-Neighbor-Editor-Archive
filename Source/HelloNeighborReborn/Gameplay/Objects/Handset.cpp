@@ -1,10 +1,9 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Handset.h"
-#include "Gameplay/Objects/Phone.h"
 #include "Gameplay/Human/Human.h"
+#include "Gameplay/Objects/Phone.h"
 #include "Gameplay/Objects/Components/ApplyComponent.h"
+#include "Gameplay/Objects/Components/FlatComponent.h"
 #include "Gameplay/Objects/Components/InteractiveComponent.h"
 
 AHandset::AHandset()
@@ -12,137 +11,131 @@ AHandset::AHandset()
 	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticMeshComponent"));
 	RootComponent = StaticMeshComponent;
 	StaticMeshComponent->SetCanEverAffectNavigation(false);
-	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Sosed, ECR_Ignore);
+	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Ignore);
 	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
-	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Human, ECR_Ignore);
-
+	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel3, ECR_Ignore);
 	AudioComponent = CreateDefaultSubobject<UAudioComponent>(TEXT("AudioComponent"));
-	AudioComponent->AttachTo(StaticMeshComponent);
-
+	AudioComponent->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
 	ApplyComponent = CreateDefaultSubobject<UApplyComponent>(TEXT("ApplyComponent"));
-
-	InteractiveComponent = CreateDefaultSubobject<UInteractiveComponent>(TEXT("InteractiveComponent"));
-	InteractiveComponent->Type = EInteractiveType::IT_Independent;
-	FlatComponent->Type = EFlatType::FT_Physic;
-
 	ApplyComponent->OnApply.BindUObject(this, &AHandset::OnApply);
-	InteractiveComponent->OnInteractOn.BindUObject(this, &AHandset::OnInteractOn);
-	InteractiveComponent->OnInteractOff.BindUObject(this, &AHandset::OnInteractOff);
-	FlatComponent->OnModeChanged.AddUObject(this, &AHandset::OnModeChanged);
+	InteractiveComponent = CreateDefaultSubobject<UInteractiveComponent>(TEXT("InteractiveComponent"));
+	InteractiveComponent->OnInteract.BindUObject(this, &AHandset::OnInteract);
+	InteractiveComponent->OnInteractEnd.BindUObject(this, &AHandset::OnInteractEnd);
+	InteractiveComponent->Type = EInteractiveType::IT_Independent;
+	FlatComponent->OnModeChanged.AddUObject(this, &AHandset::OnChangeMode);
+	FlatComponent->Type = EFlatType::FT_Physic;
 }
 
 void AHandset::BeginPlay()
 {
 	Super::BeginPlay();
-
-	State = HS_Idle;
+	m_nState = 0;
 	if (Phone)
 	{
-		HangUp();
-	}
-}
-
-AHandset* AHandset::GetOtherHandset() const
-{
-	return Phone && Phone->RelationPhone ? Phone->RelationPhone->Handset : nullptr;
-}
-
-void AHandset::HangUp()
-{
-	FlatComponent->SetMode(EFlatMode::FM_Fixed);
-	PlaceOn(Phone, Phone->HandsetDeltaLocation, Phone->HandsetDeltaRotation, true);
-	InteractiveComponent->SetInteract(nullptr, false);
-	State = HS_Idle;
-}
-
-bool AHandset::OnApply(AActor* User, AFlatActor* HitActor, UPrimitiveComponent* HitComponent)
-{
-	if (User && User->IsA(AHuman::StaticClass()) && HitActor && HitActor->IsA(APhone::StaticClass()) && HitActor == Phone)
-	{
-		HangUp();
-		return true;
-	}
-	return false;
-}
-
-void AHandset::OnInteractOn(AActor* User)
-{
-	AHandset* Other = GetOtherHandset();
-	if (Other && Other->State == HS_Idle)
-	{
-		AudioComponent->SetSound(CallSound);
-		State = HS_Calling;
-		Other->AudioComponent->SetSound(Other->BellSound.Sound);
-		Other->AudioComponent->Play();
-		Other->State = HS_Ringing;
-		Other->SoundTime = FMath::FRand() * 0.5f;
-	}
-	else
-	{
-		AudioComponent->SetSound(BusySound);
-		State = HS_Busy;
-	}
-	AudioComponent->Play();
-}
-
-void AHandset::OnInteractOff(AActor* User)
-{
-	AHandset* Other = GetOtherHandset();
-	switch (State)
-	{
-	case HS_Calling:
-		AudioComponent->Stop();
-		State = HS_Idle;
-		if (Other)
-		{
-			Other->AudioComponent->Stop();
-			Other->State = HS_Idle;
-		}
-		break;
-	case HS_Busy:
-		AudioComponent->Stop();
-		State = HS_Idle;
-		break;
-	case HS_Talking:
-		State = HS_Idle;
-		if (Other)
-		{
-			Other->InteractiveComponent->bInteract = false;
-			Other->State = HS_Idle;
-		}
-		break;
+		AttachToPhone();
 	}
 }
 
 void AHandset::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-
-	if (State == HS_Ringing)
+	if (m_nState == 2)
 	{
-		SoundTime -= DeltaSeconds;
-		if (SoundTime <= 0.0f)
+		m_fTimer -= DeltaSeconds;
+		if (m_fTimer <= 0.0f)
 		{
-			SoundTime = 0.5f;
-			PlayItemSound(this, BellSound, false, true);
+			m_fTimer = 0.5f;
+			PlaySound(BellSound, false, true, GetCenter());
 		}
 	}
 }
 
-void AHandset::OnModeChanged(EFlatMode OldMode, EFlatMode NewMode)
+void AHandset::AttachToPhone()
 {
-	// Picked up while it rings
-	if ((NewMode == EFlatMode::FM_HandleHuman || NewMode == EFlatMode::FM_HandleSosed) && State == HS_Ringing)
+	if (Phone)
 	{
-		State = HS_Talking;
-		AudioComponent->Stop();
-		InteractiveComponent->bInteract = true;
-		AHandset* Other = GetOtherHandset();
-		if (Other)
+		FlatComponent->SetMode(EFlatMode::FM_Fixed);
+		SetActorLocation(Phone->GetActorLocation() + Phone->GetActorRotation().RotateVector(Phone->HandsetDeltaLocation));
+		SetActorRotation(Phone->GetActorRotation() + Phone->HandsetDeltaRotation);
+		if (InteractiveComponent->bInteract)
 		{
-			Other->AudioComponent->Stop();
-			Other->State = HS_Talking;
-			Other->InteractiveComponent->bInteract = true;
+			InteractiveComponent->bInteract = false;
+			InteractiveComponent->OnInteractEnd.ExecuteIfBound(nullptr);
 		}
+		m_nState = 0;
+	}
+}
+
+bool AHandset::OnApply(AActor* pActor, AFlatActor* pTarget, UPrimitiveComponent* pComponent)
+{
+	if (!pActor->GetClass()->IsChildOf<AHuman>())
+	{
+		return false;
+	}
+	APhone* pPhone = Cast<APhone>(pTarget);
+	if (!pPhone)
+	{
+		return false;
+	}
+	if (pPhone != Phone)
+	{
+		return false;
+	}
+	AttachToPhone();
+	return true;
+}
+
+void AHandset::OnInteract(AActor* pActor)
+{
+	if (!Phone || !Phone->RelationPhone || !Phone->RelationPhone->Handset || Phone->RelationPhone->Handset->m_nState != 0)
+	{
+		AudioComponent->SetSound(BusySound);
+		m_nState = 4;
+	}
+	else
+	{
+		AudioComponent->SetSound(CallSound);
+		m_nState = 1;
+		Phone->RelationPhone->Handset->AudioComponent->SetSound(Phone->RelationPhone->Handset->BellSound.Sound);
+		Phone->RelationPhone->Handset->AudioComponent->Play();
+		Phone->RelationPhone->Handset->m_nState = 2;
+		m_fTimer = FMath::FRand() * 0.5f;
+	}
+	AudioComponent->Play();
+}
+
+void AHandset::OnInteractEnd(AActor* pActor)
+{
+	if (m_nState == 1)
+	{
+		AudioComponent->Stop();
+		Phone->RelationPhone->Handset->AudioComponent->Stop();
+		Phone->RelationPhone->Handset->m_nState = 0;
+		m_nState = 0;
+		return;
+	}
+	if (m_nState == 4)
+	{
+		AudioComponent->Stop();
+		m_nState = 0;
+		return;
+	}
+	if (m_nState == 3)
+	{
+		m_nState = 0;
+		Phone->RelationPhone->Handset->InteractiveComponent->bInteract = false;
+		Phone->RelationPhone->Handset->m_nState = 0;
+	}
+}
+
+void AHandset::OnChangeMode(EFlatMode OldMode, EFlatMode NewMode)
+{
+	if ((NewMode == EFlatMode::FM_HumanHand || NewMode == EFlatMode::FM_SosedHand) && m_nState == 2)
+	{
+		m_nState = 3;
+		AudioComponent->Stop();
+		Phone->RelationPhone->Handset->AudioComponent->Stop();
+		Phone->RelationPhone->Handset->m_nState = 3;
+		Phone->RelationPhone->Handset->InteractiveComponent->bInteract = true;
 	}
 }

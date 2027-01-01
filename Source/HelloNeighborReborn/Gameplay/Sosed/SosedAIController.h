@@ -1,8 +1,6 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
-#include "AIController.h"
+#include "HNTypes.h"
 #include "SosedAIController.generated.h"
 
 UCLASS()

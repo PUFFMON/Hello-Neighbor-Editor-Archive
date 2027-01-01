@@ -1,5 +1,3 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #include "HelloNeighborReborn.h"
 #include "Framework/GestMgr.h"
 
@@ -8,74 +6,65 @@ AGestMgr::AGestMgr()
 	PrimaryActorTick.bCanEverTick = true;
 }
 
-void AGestMgr::BeginDestroy()
-{
-	Super::BeginDestroy();
-	ClearEvents();
-}
-
-AGestMgr* AGestMgr::Get()
-{
-	return FindFirstActor<AGestMgr>();
-}
-
-void AGestMgr::ClearEvents()
-{
-	for (FGestButton& Button : Buttons)
-	{
-		FGestEvent** Events[] = { &Button.Pressed, &Button.Released, &Button.Moved, &Button.Clicked };
-		for (FGestEvent** Event : Events)
-		{
-			delete *Event;
-			*Event = nullptr;
-		}
-	}
-}
-
-static FGestEvent* NewGestEvent(const FVector2D& Position, int32 Type)
-{
-	FGestEvent* Event = new FGestEvent();
-	Event->Position = Position;
-	Event->Unknown_08 = FVector2D::ZeroVector;
-	Event->Type = Type;
-	return Event;
-}
-
 void AGestMgr::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	ClearEvents();
+	Empty();
 
-	APlayerController* PlayerController = GetWorld()->GetFirstPlayerController();
-	ULocalPlayer* LocalPlayer = GetWorld()->GetFirstLocalPlayerFromController();
-	FVector2D Mouse;
-	if (!PlayerController || !LocalPlayer || !LocalPlayer->ViewportClient || !LocalPlayer->ViewportClient->GetMousePosition(Mouse))
+	FKey Keys[2];
+	Keys[0] = FKey("LeftMouseButton");
+	Keys[1] = FKey("RightMouseButton");
+	APlayerController* pController = GetWorld()->GetFirstPlayerController();
+	FVector2D MousePosition;
+	if (GetWorld()->GetFirstLocalPlayerFromController()->ViewportClient->GetMousePosition(MousePosition))
 	{
-		return;
-	}
-
-	const FKey Keys[2] = { EKeys::LeftMouseButton, EKeys::RightMouseButton };
-	for (int32 Index = 0; Index < 2; ++Index)
-	{
-		FGestButton& Button = Buttons[Index];
-		if (PlayerController->IsInputKeyDown(Keys[Index]))
+		for (int32 i = 0; i < 2; i++)
 		{
-			if (!Button.bDown)
+			FGestState& State = m_States[i];
+			if (pController->IsInputKeyDown(Keys[i]))
 			{
-				Button.bDown = 1;
-				Button.DownPosition = Mouse;
-				Button.Pressed = NewGestEvent(Mouse, 0);
+				if (!State.bPressed)
+				{
+					State.StartPosition = MousePosition;
+					State.bPressed = true;
+					State.Events[0] = new FGestEvent(MousePosition, 0);
+				}
+				State.Events[2] = new FGestEvent(MousePosition, 2);
 			}
-			Button.Moved = NewGestEvent(Mouse, 2);
-		}
-		else if (Button.bDown)
-		{
-			Button.bDown = 0;
-			Button.Released = NewGestEvent(Mouse, 1);
-			Button.Moved = NewGestEvent(Mouse, 2);
-			if ((Button.DownPosition - Mouse).Size() < 5.0f)
+			else if (State.bPressed)
 			{
-				Button.Clicked = NewGestEvent(Mouse, 3);
+				State.bPressed = false;
+				State.Events[1] = new FGestEvent(MousePosition, 1);
+				State.Events[2] = new FGestEvent(MousePosition, 2);
+				if (FVector2D::Distance(MousePosition, State.StartPosition) < 5.0f)
+				{
+					State.Events[3] = new FGestEvent(MousePosition, 3);
+				}
+			}
+		}
+	}
+}
+
+AGestMgr* AGestMgr::FindGestMgr()
+{
+	AGestMgr* pGestMgr = nullptr;
+	for (TGameObjectIterator<AGestMgr> It; It; ++It)
+	{
+		pGestMgr = *It;
+	}
+	return pGestMgr;
+}
+
+void AGestMgr::Empty()
+{
+	for (int32 i = 0; i < 2; i++)
+	{
+		for (int32 j = 0; j < 4; j++)
+		{
+			if (m_States[i].Events[j])
+			{
+				delete m_States[i].Events[j];
+				m_States[i].Events[j] = nullptr;
 			}
 		}
 	}

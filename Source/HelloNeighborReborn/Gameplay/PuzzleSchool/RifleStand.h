@@ -1,27 +1,19 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
-#include "Framework/Types.h"
 #include "Gameplay/Objects/Electric.h"
 #include "RifleStand.generated.h"
 
+class AFlatActor;
 class UStaticMeshComponent;
 
-/** A lamp or the scoreboard of the shooting range, flickering when it is switched on. */
-struct FRifleStandItem
+struct FStandBlink
 {
-	AElectric* Item;
-
-	/** 1 = on for a moment, 2 = waits for the next time, 0 = done. */
-	int32 State;
-
-	/** How often it still flickers. */
-	int32 Count;
-	float Time;
+	AFlatActor* pActor;
+	int32 nState;
+	int32 nCount;
+	float fTime;
 };
 
-/** Switches the shooting range on as long as the rifle lies on it. */
 UCLASS()
 class HELLONEIGHBORREBORN_API ARifleStand : public AElectric
 {
@@ -29,16 +21,15 @@ class HELLONEIGHBORREBORN_API ARifleStand : public AElectric
 
 public:
 	ARifleStand();
+
+	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 
-	void OnTurnOn();
-	void OnTurnOff();
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RifleStand")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMeshComponent* StaticMeshComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RifleStand")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	FLocrot RiffleDelta;
 
-	TArray<FRifleStandItem> Items;
+	TArray<FStandBlink> m_Blinks;
 };

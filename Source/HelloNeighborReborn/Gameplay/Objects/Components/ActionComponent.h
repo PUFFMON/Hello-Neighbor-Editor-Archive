@@ -1,11 +1,7 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
-#include "Components/ActorComponent.h"
+#include "HNTypes.h"
 #include "ActionComponent.generated.h"
-
-class UPrimitiveComponent;
 
 DECLARE_DELEGATE_TwoParams(FOnAction, AActor*, UPrimitiveComponent*);
 
@@ -17,9 +13,7 @@ class HELLONEIGHBORREBORN_API UActionComponent : public UActorComponent
 public:
 	UActionComponent();
 
-	/** Set by the item that owns this component. */
-	FOnAction OnAction;
+	void MakeAction(AActor* pActor, UPrimitiveComponent* pComponent);
 
-	/** The player pressed the action key (E) on the item, or the neighbour uses it. */
-	void Execute(AActor* User, UPrimitiveComponent* HitComponent);
+	FOnAction OnAction;
 };

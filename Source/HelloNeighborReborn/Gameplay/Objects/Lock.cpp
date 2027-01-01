@@ -1,91 +1,110 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Lock.h"
-#include "Gameplay/Objects/Components/HelperComponent.h"
+#include "Framework/FlatStatics.h"
 #include "Gameplay/Objects/Door.h"
+#include "Gameplay/Objects/Components/AttacherComponent.h"
+#include "Gameplay/Objects/Components/FlatComponent.h"
+#include "Gameplay/Objects/Components/HelperComponent.h"
 
 ALock::ALock()
 {
+	PrimaryActorTick.bCanEverTick = false;
+	Door = nullptr;
+	m_SavedDoors[0] = m_SavedDoors[1] = nullptr;
 	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticMeshComponent"));
-	RootComponent = StaticMeshComponent;
 	StaticMeshComponent->SetCanEverAffectNavigation(false);
-	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Sosed, ECR_Ignore);
-	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
-	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Human, ECR_Ignore);
+	RootComponent = StaticMeshComponent;
+	HelperComponent->OnTransformSave.AddUObject(this, &ALock::OnTransformSave);
+	HelperComponent->OnTransformSet.AddUObject(this, &ALock::OnTransformSet);
+	HelperComponent->OnTransformCheck.AddUObject(this, &ALock::OnTransformCheck);
+	HelperComponent->OnWriteState.AddUObject(this, &ALock::OnWriteState);
+	HelperComponent->OnReadState.AddUObject(this, &ALock::OnReadState);
 	FlatComponent->Type = EFlatType::FT_Physic;
-
-	HelperComponent->OnSaveState.AddUObject(this, &ALock::SaveLockState);
-	HelperComponent->OnLoadState.AddUObject(this, &ALock::LoadLockState);
-	HelperComponent->OnCompareState.AddUObject(this, &ALock::CompareLockState);
-	HelperComponent->OnSaveGame.AddUObject(this, &ALock::SaveLockGame);
-	HelperComponent->OnLoadGame.AddUObject(this, &ALock::LoadLockGame);
+	FlatComponent->bIgnorePawns = true;
 }
 
 void ALock::BeginPlay()
 {
 	Super::BeginPlay();
-
-	SavedDoor[0] = Door;
-	if (Door)
+	NormalMaterials.Empty();
+	for (const FSwapMaterial& Swap : OpenMaterials)
 	{
-		SetDoor(Door);
+		NormalMaterials.Add(StaticMeshComponent->GetMaterial(Swap.Index));
+	}
+	m_SavedDoors[0] = Door;
+	SetDoor(Door);
+}
+
+void ALock::UpdateMaterials()
+{
+	for (int32 i = 0; i < OpenMaterials.Num(); i++)
+	{
+		StaticMeshComponent->SetMaterial(OpenMaterials[i].Index, Door ? (NormalMaterials.IsValidIndex(i) ? NormalMaterials[i] : nullptr) : OpenMaterials[i].Material);
 	}
 }
 
-void ALock::SetDoor(ADoor* NewDoor)
+void ALock::SetDoor(ADoor* pDoor)
 {
-	Door = NewDoor;
-	if (Door)
+	if (pDoor)
 	{
-		StaticMeshComponent->DetachFromParent();
-		PlaceOn(Door, Door->LockDelta.Location, Door->LockDelta.Rotation, false);
+		AttacherComponent->AttachTo(pDoor);
 		FlatComponent->SetMode(EFlatMode::FM_Hold);
-		StaticMeshComponent->AttachTo(Door->Part1StaticMeshComponent, NAME_None, EAttachLocation::KeepWorldPosition);
 	}
 	else
 	{
+		AttacherComponent->AttachTo(nullptr);
 		FlatComponent->SetMode(EFlatMode::FM_Free);
 	}
+	Door = pDoor;
+	UpdateMaterials();
 }
 
-void ALock::Unlock()
+void ALock::Open()
 {
-	ADoor* OldDoor = Door;
-	Door = nullptr;
-	FlatComponent->SetMode(EFlatMode::FM_Free);
-	if (OldDoor)
+	SetDoor(nullptr);
+	PlaySound(OpenSound, true, true, GetCenter());
+}
+
+void ALock::OnTransformCheck(int32 Index, bool* pResult)
+{
+	if (pResult)
 	{
-		OldDoor->UpdateLocked();
+		*pResult = Door == m_SavedDoors[Index];
 	}
 }
 
-void ALock::SaveLockState(int32 Slot)
+void ALock::OnTransformSave(int32 Index)
 {
-	SavedDoor[Slot] = Door;
+	m_SavedDoors[Index] = Door;
 }
 
-void ALock::LoadLockState(int32 Slot, bool bReset)
+void ALock::OnTransformSet(int32 Index, bool bInstant)
 {
-	SetDoor(SavedDoor[Slot]);
+	SetDoor(m_SavedDoors[Index]);
 }
 
-void ALock::CompareLockState(int32 Slot, bool& bSame)
+void ALock::OnWriteState(FArchive& Ar)
 {
-	if (bSame)
+	for (int32 i = 0; i < 2; i++)
 	{
-		bSame = Door == SavedDoor[Slot];
+		FString Name;
+		if (m_SavedDoors[i])
+		{
+			Name = m_SavedDoors[i]->GetName();
+		}
+		Ar << Name;
 	}
 }
 
-void ALock::SaveLockGame(FArchive& Ar)
+void ALock::OnReadState(FArchive& Ar)
 {
-	SaveActorName(Ar, SavedDoor[0]);
-	SaveActorName(Ar, SavedDoor[1]);
-}
-
-void ALock::LoadLockGame(FArchive& Ar)
-{
-	SavedDoor[0] = Cast<ADoor>(LoadActorByName(Ar));
-	SavedDoor[1] = Cast<ADoor>(LoadActorByName(Ar));
+	for (int32 i = 0; i < 2; i++)
+	{
+		FString Name;
+		Ar << Name;
+		if (Name.Len() > 0)
+		{
+			m_SavedDoors[i] = Cast<ADoor>(UFlatStatics::FindActor(Name));
+		}
+	}
 }

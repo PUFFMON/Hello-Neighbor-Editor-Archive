@@ -1,33 +1,36 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
-#include "GameFramework/Actor.h"
+#include "HNTypes.h"
 #include "GestMgr.generated.h"
 
 struct FGestEvent
 {
-	/** Mouse position in the window. */
 	FVector2D Position;
-	FVector2D Unknown_08;
+	FVector2D Delta;
+	uint8 Type;
 
-	/** 0 = pressed, 1 = released, 2 = moved or held, 3 = clicked. */
-	int32 Type;
+	FGestEvent(const FVector2D& InPosition, uint8 InType)
+		: Position(InPosition), Delta(FVector2D::ZeroVector), Type(InType)
+	{
+	}
 };
 
-struct FGestButton
+struct FGestState
 {
-	int32 bDown;
-	FVector2D DownPosition;
+	bool bPressed;
+	FVector2D StartPosition;
+	FGestEvent* Events[4];
 
-	// What happened in this frame, or nullptr
-	FGestEvent* Pressed;
-	FGestEvent* Released;
-	FGestEvent* Moved;
-	FGestEvent* Clicked;
+	FGestState()
+		: bPressed(false)
+	{
+		Events[0] = nullptr;
+		Events[1] = nullptr;
+		Events[2] = nullptr;
+		Events[3] = nullptr;
+	}
 };
 
-/** Mouse clicks for the pages of the main menu. Spawned by AMainmenuHUD. */
 UCLASS()
 class HELLONEIGHBORREBORN_API AGestMgr : public AActor
 {
@@ -35,14 +38,11 @@ class HELLONEIGHBORREBORN_API AGestMgr : public AActor
 
 public:
 	AGestMgr();
-	virtual void BeginDestroy() override;
+
 	virtual void Tick(float DeltaSeconds) override;
 
-	static AGestMgr* Get();
+	static AGestMgr* FindGestMgr();
+	void Empty();
 
-	/** Whoever reacted to the mouse calls this, so nobody else does. */
-	void ClearEvents();
-
-	/** Left and right mouse button. */
-	FGestButton Buttons[2];
+	FGestState m_States[2];
 };

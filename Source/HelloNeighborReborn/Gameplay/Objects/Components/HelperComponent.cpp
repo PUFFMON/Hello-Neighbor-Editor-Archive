@@ -1,5 +1,3 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Components/HelperComponent.h"
 
@@ -9,11 +7,32 @@ UHelperComponent::UHelperComponent()
 	PrimaryComponentTick.bCanEverTick = true;
 }
 
-void UHelperComponent::SaveState(int32 Slot)
+bool UHelperComponent::TransformPossible(int32 Index)
 {
-	// The original passes the same slot every time round, so SaveState(0) does not fill slot 1.
-	for (int32 Index = Slot; Index < 2; ++Index)
+	bool bResult = true;
+	OnTransformCheck.Broadcast(Index, &bResult);
+	return bResult;
+}
+
+void UHelperComponent::TransformSave(int32 Index)
+{
+	for (; Index < 2; Index++)
 	{
-		OnSaveState.Broadcast(Slot);
+		OnTransformSave.Broadcast(Index);
 	}
+}
+
+void UHelperComponent::TransformSet(int32 Index, bool bInstant)
+{
+	OnTransformSet.Broadcast(Index, bInstant);
+}
+
+void UHelperComponent::ReadState(FArchive& Ar)
+{
+	OnReadState.Broadcast(Ar);
+}
+
+void UHelperComponent::WriteState(FArchive& Ar)
+{
+	OnWriteState.Broadcast(Ar);
 }

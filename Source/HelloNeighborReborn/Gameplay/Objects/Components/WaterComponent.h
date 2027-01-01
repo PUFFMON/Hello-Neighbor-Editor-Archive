@@ -1,33 +1,13 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
-#include "Components/ActorComponent.h"
+#include "HNTypes.h"
 #include "WaterComponent.generated.h"
 
+class AFlatActor;
 class AWater;
-enum class EFlatMode : uint8;
-enum class EWaterMode : uint8;
 
-UENUM(BlueprintType)
-enum class EWaterReaction : uint8
-{
-	WR_Heavy,
-	WR_Floating,
-	WR_Drifting,
-	WR_Ignore,
-};
+DECLARE_MULTICAST_DELEGATE_OneParam(FWaterEvent, AWater*);
 
-enum EWaterState
-{
-	WAS_Dry,
-	WAS_Frozen,
-	WAS_Swimming,
-};
-
-DECLARE_MULTICAST_DELEGATE_OneParam(FOnWater, AWater*);
-
-/** How an item behaves in water and ice. */
 UCLASS()
 class HELLONEIGHBORREBORN_API UWaterComponent : public UActorComponent
 {
@@ -39,26 +19,26 @@ public:
 	virtual void BeginPlay() override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
-	// Called by AWater
-	void EnterWater(AWater* Water);
-	void LeaveWater(AWater* Water);
-	void EnterIce(AWater* Water);
-	void LeaveIce(AWater* Water);
+	AFlatActor* GetFlatActor();
+	void JoinWater(AWater* pWater);
+	void LeaveWater(AWater* pWater);
+	void IceEnter(AWater* pWater);
+	void IceExit(AWater* pWater);
+	void Update(EFlatMode FlatMode, EWaterMode WaterMode);
 
-	void React(EFlatMode FlatMode, EWaterMode WaterMode);
-	void RemoveWater(AWater* Water);
+	FWaterEvent OnWaterIn;
+	FWaterEvent OnWaterOut;
+	FWaterEvent OnIceIn;
+	FWaterEvent OnIceOut;
 
-	FOnWater OnEnterWater;
-	FOnWater OnLeaveWater;
-	/** The water turned into ice. */
-	FOnWater OnEnterIce;
-	/** The ice is gone. */
-	FOnWater OnLeaveIce;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "WaterComponent")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	EWaterReaction Reaction;
 
-	EWaterState State;
-	/** The waters the item is in. */
-	TArray<AWater*> Waters;
+	int32 m_nState;
+	TArray<AWater*> m_Waters;
+
+	uint8 Pad_2A8[0x8];
+
+private:
+	void OnChangeMode(EFlatMode OldMode, EFlatMode NewMode);
 };

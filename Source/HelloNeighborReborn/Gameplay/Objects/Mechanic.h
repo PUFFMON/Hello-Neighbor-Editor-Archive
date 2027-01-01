@@ -1,5 +1,3 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
 #include "Gameplay/Objects/Electric.h"
@@ -8,16 +6,6 @@
 
 class UStaticMeshComponent;
 
-enum EMechanicState
-{
-	MS_None,
-	MS_Forward,
-	MS_Backward,
-	MS_AtStart,
-	MS_AtEnd,
-};
-
-/** Something that moves when it gets power, like the gate or the grave. */
 UCLASS()
 class HELLONEIGHBORREBORN_API AMechanic : public AElectric, public INavRelevantInterface
 {
@@ -29,33 +17,35 @@ public:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 
-	// INavRelevantInterface
 	virtual void GetNavigationData(FNavigationRelevantData& Data) const override;
 	virtual FBox GetNavigationBounds() const override;
+	virtual bool IsNavigationRelevant() const override;
 
-	void Init();
-	void OnTurnOn();
-	void OnTurnOff();
-	void OnSetOn();
-	void OnSetOff();
+	void CloseInstantly();
+	void OpenInstantly();
+	void Prepare();
+	bool IsClosed();
+	bool IsClosing();
+	bool IsOpen();
 
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mechanic")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMeshComponent* StaticMeshComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mechanic")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	FVector DeltaLocation;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mechanic")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	FRotator DeltaRotation;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mechanic")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	float ActionTime;
 
-	EMechanicState State;
-	/** Where it was placed. */
-	FVector StartLocation;
-	FRotator StartRotation;
-	/** 0 = start, 1 = moved by DeltaLocation and DeltaRotation. */
-	float Blend;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	bool bAffectNavigation;
+
+	int32 m_nState;
+	FVector m_vStartLocation;
+	FRotator m_StartRotation;
+	float m_fProgress;
+	uint8 Pad_530[0x10];
 };

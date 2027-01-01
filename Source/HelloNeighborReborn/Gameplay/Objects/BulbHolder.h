@@ -1,5 +1,3 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
 #include "Gameplay/Objects/Electric.h"
@@ -15,12 +13,15 @@ class HELLONEIGHBORREBORN_API ABulbHolder : public AElectric
 public:
 	ABulbHolder();
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BulbHolder")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMeshComponent* StaticMeshComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BulbHolder")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	FVector BulbDeltaLocation;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BulbHolder")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	FRotator BulbDeltaRotation;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	bool BulbCastShadow;
 };

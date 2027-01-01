@@ -1,8 +1,5 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
-#include "Framework/Types.h"
 #include "Gameplay/Objects/Electric.h"
 #include "Switcher.generated.h"
 
@@ -11,10 +8,10 @@ class UStaticMeshComponent;
 
 enum ESwitcherState
 {
-	SS_On,
-	SS_TurningOn,
-	SS_Off,
-	SS_TurningOff,
+	SWS_ON,
+	SWS_TURNING_ON,
+	SWS_OFF,
+	SWS_TURNING_OFF,
 };
 
 UCLASS()
@@ -28,44 +25,47 @@ public:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 
-	void OnAction(AActor* User, UPrimitiveComponent* HitComponent);
-	void OnCollide(AActor* OtherActor, const FVector& Impulse, const FHitResult& Hit);
+	bool IsOnOrTurningOn() const { return m_eState == SWS_ON || m_eState == SWS_TURNING_ON; }
+	bool IsOn();
+	bool IsOff();
+	bool IsOffOrTurningOff();
+	void SwitchOn() { if (m_eState == SWS_OFF || m_eState == SWS_TURNING_OFF) m_eState = SWS_TURNING_ON; }
+	void SwitchOff() { if (m_eState == SWS_ON || m_eState == SWS_TURNING_ON) m_eState = SWS_TURNING_OFF; }
+	void OnLight();
+	void OffLight();
 
-	void SaveSwitcherState(int32 Slot);
-	void LoadSwitcherState(int32 Slot, bool bReset);
-	void CompareSwitcherState(int32 Slot, bool& bSame);
-	void SerializeSwitcher(FArchive& Ar);
+	void OnTransformCheck(int32 Index, bool* pResult);
+	void OnTransformSave(int32 Index);
+	void OnTransformSet(int32 Index, bool bInstant);
 
-	void SetOn();
-	void SetOff();
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Switcher")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMeshComponent* StaticMeshComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Switcher")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMeshComponent* PartComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Switcher")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UActionComponent* ActionComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Switcher")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	FLocrot Delta;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Switcher")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	float Time;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Switcher")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	FSound OffSound;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Switcher")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	FSound OnSound;
 
-	ESwitcherState State;
-	/** The two remembered states, see UHelperComponent. */
-	bool bSavedOff[2];
-	/** Where the moving part was placed. This is the position for "off". */
-	FVector StartLocation;
-	FRotator StartRotation;
-	/** 0 = off, 1 = on. */
-	float Blend;
+	ESwitcherState m_eState;
+	bool m_bSavedOff[2];
+	FVector m_vStartLocation;
+	FRotator m_rStartRotation;
+	float m_fProgress;
+
+private:
+	void OnAction(AActor* pActor, UPrimitiveComponent* pComponent);
+	void OnHit(AActor* pOtherActor, const FVector& NormalImpulse, const FHitResult& Hit);
 };

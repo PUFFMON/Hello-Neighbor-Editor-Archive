@@ -1,8 +1,5 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
-#include "Framework/Types.h"
 #include "Gameplay/Objects/FlatActor.h"
 #include "Alarm.generated.h"
 
@@ -10,14 +7,6 @@ class UAudioComponent;
 class UInteractiveComponent;
 class UStaticMeshComponent;
 
-enum EAlarmState
-{
-	AS_Off,
-	AS_Ticking,
-	AS_Ringing,
-};
-
-/** Alarm clock: ticks for 15 seconds, then rings for 15 seconds. */
 UCLASS()
 class HELLONEIGHBORREBORN_API AAlarm : public AFlatActor
 {
@@ -26,29 +15,29 @@ class HELLONEIGHBORREBORN_API AAlarm : public AFlatActor
 public:
 	AAlarm();
 
+	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 
-	void OnInteract(AActor* User);
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Alarm")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMeshComponent* StaticMeshComponent;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Alarm")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly)
 	UAudioComponent* AudioComponent;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Alarm")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly)
 	FSound TickTockSound;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Alarm")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly)
 	FSound AlarmSound;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Alarm")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UInteractiveComponent* InteractiveComponent;
 
-	EAlarmState State;
-	/** Time until the neighbour hears the ringing again. */
-	float SoundTime;
-	/** The neighbour wound it up; then he does not react to it. */
-	int32 bBySosed;
-	float Time;
+	int32 m_nState;
+	float m_fNoiseTimer;
+	bool m_bBySosed;
+	float m_fTime;
+
+private:
+	void OnInteractChanged(AActor* pActor);
 };

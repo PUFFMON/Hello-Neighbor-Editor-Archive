@@ -1,71 +1,104 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Binoculars.h"
+#include "HelloNeighborRebornGameMode.h"
 #include "Gameplay/Human/Human.h"
+#include "Gameplay/Objects/Components/FlatComponent.h"
 #include "Gameplay/Objects/Components/InteractiveComponent.h"
+#include "UMG/Cursor.h"
 
 ABinoculars::ABinoculars()
 {
-	DefaultFOV = 90.0f;
-
+	m_fDefaultFOV = 90.0f;
+	m_nState = 0;
+	m_pHuman = nullptr;
 	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticMeshComponent"));
 	StaticMeshComponent->SetCanEverAffectNavigation(false);
-	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Sosed, ECR_Ignore);
-	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Human, ECR_Ignore);
+	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Ignore);
+	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel3, ECR_Ignore);
 	RootComponent = StaticMeshComponent;
-
 	InteractiveComponent = CreateDefaultSubobject<UInteractiveComponent>(TEXT("InteractiveComponent"));
+	InteractiveComponent->OnInteract.BindUObject(this, &ABinoculars::OnInteractChanged);
+	InteractiveComponent->OnInteractEnd.BindUObject(this, &ABinoculars::OnInteractChanged);
 	InteractiveComponent->Type = EInteractiveType::IT_Independent;
+	FlatComponent->OnModeChanged.AddUObject(this, &ABinoculars::OnChangeMode);
 	FlatComponent->Type = EFlatType::FT_Physic;
-
-
-	InteractiveComponent->OnInteractOn.BindUObject(this, &ABinoculars::OnInteract);
-	InteractiveComponent->OnInteractOff.BindUObject(this, &ABinoculars::OnInteract);
-	FlatComponent->OnModeChanged.AddUObject(this, &ABinoculars::OnModeChanged);
 }
 
 void ABinoculars::BeginPlay()
 {
 	Super::BeginPlay();
-
-	Human = AHuman::Get();
-	APlayerController* PlayerController = Human ? Cast<APlayerController>(Human->GetController()) : nullptr;
-	if (PlayerController)
+	AHelloNeighborRebornGameMode* pGameMode = Cast<AHelloNeighborRebornGameMode>(GetWorld()->GetAuthGameMode());
+	if (pGameMode)
 	{
-		DefaultFOV = PlayerController->PlayerCameraManager->GetFOVAngle();
+		pGameMode->OnRestoreLevel.AddUObject(this, &ABinoculars::RefreshGameData);
 	}
 }
 
-void ABinoculars::SetZoom(bool bZoom)
+void ABinoculars::Tick(float DeltaSeconds)
 {
-	if (bZoom)
+	Super::Tick(DeltaSeconds);
+	if (m_pHuman)
+	{
+		return;
+	}
+	m_pHuman = AHuman::FindHuman();
+	if (m_pHuman)
+	{
+		APlayerController* pController = Cast<APlayerController>(m_pHuman->Controller);
+		if (!pController || !pController->PlayerCameraManager)
+		{
+			m_pHuman = nullptr;
+			return;
+		}
+		m_fDefaultFOV = pController->PlayerCameraManager->GetFOVAngle();
+	}
+}
+
+void ABinoculars::OnInteractChanged(AActor* pActor)
+{
+	if (m_nState == 0)
 	{
 		Zooming();
+		m_nState = 1;
+		Cast<APlayerController>(m_pHuman->Controller)->PlayerCameraManager->SetFOV(BinocularsFOV);
+		UCursor* pCursor = UCursor::GetInstance();
+		if (pCursor) pCursor->Hide();
+		return;
 	}
-	else
+
+	if (m_nState == 1)
 	{
 		NotZooming();
-	}
-	bZooming = bZoom;
-
-	APlayerController* PlayerController = Human ? Cast<APlayerController>(Human->GetController()) : nullptr;
-	if (PlayerController)
-	{
-		PlayerController->PlayerCameraManager->SetFOV(bZoom ? BinocularsFOV : DefaultFOV);
+		m_nState = 0;
+		Cast<APlayerController>(m_pHuman->Controller)->PlayerCameraManager->SetFOV(m_fDefaultFOV);
+		UCursor* pCursor = UCursor::GetInstance();
+		if (pCursor) pCursor->Show();
 	}
 }
 
-void ABinoculars::OnInteract(AActor* User)
+void ABinoculars::OnChangeMode(EFlatMode OldMode, EFlatMode NewMode)
 {
-	SetZoom(!bZooming);
+	if (OldMode == EFlatMode::FM_HumanHand && m_nState == 1)
+	{
+		NotZooming();
+		m_nState = 0;
+		Cast<APlayerController>(m_pHuman->Controller)->PlayerCameraManager->SetFOV(m_fDefaultFOV);
+		UCursor* pCursor = UCursor::GetInstance();
+		if (pCursor) pCursor->Show();
+	}
 }
 
-void ABinoculars::OnModeChanged(EFlatMode OldMode, EFlatMode NewMode)
+void ABinoculars::RefreshGameData()
 {
-	// Let go while looking through them
-	if (OldMode == EFlatMode::FM_HandleHuman && bZooming)
+	if (!IsActorInitialized() || m_nState != 1)
 	{
-		SetZoom(false);
+		m_pHuman = nullptr;
+		return;
 	}
+	NotZooming();
+	m_nState = 0;
+	Cast<APlayerController>(m_pHuman->Controller)->PlayerCameraManager->SetFOV(m_fDefaultFOV);
+	UCursor* pCursor = UCursor::GetInstance();
+	if (pCursor) pCursor->Show();
+	m_pHuman = nullptr;
 }

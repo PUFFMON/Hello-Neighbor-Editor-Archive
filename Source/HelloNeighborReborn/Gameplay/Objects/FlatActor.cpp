@@ -1,318 +1,448 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/FlatActor.h"
-#include "HelloNeighborRebornGameMode.h"
-#include "Gameplay/Objects/Handset.h"
+#include "Framework/FlatStatics.h"
+#include "Gameplay/LocationPoint.h"
+#include "Gameplay/Objects/Bulb.h"
+#include "Gameplay/Objects/Door.h"
+#include "Gameplay/Objects/Flashlight.h"
+#include "Gameplay/Objects/Radio.h"
+#include "Gameplay/Objects/Stand.h"
+#include "Gameplay/Objects/Switcher.h"
+#include "Gameplay/Objects/Trap.h"
+#include "Gameplay/Objects/TV.h"
+#include "Gameplay/Objects/VideoCamera.h"
 #include "Gameplay/Objects/Window.h"
+#include "Gameplay/Human/HideHumanComponent.h"
+#include "Gameplay/Objects/Components/ActionComponent.h"
 #include "Gameplay/Objects/Components/ApplyComponent.h"
+#include "Gameplay/Objects/Components/AttacherComponent.h"
+#include "Gameplay/Objects/Components/ElectricComponent.h"
 #include "Gameplay/Objects/Components/FlatComponent.h"
 #include "Gameplay/Objects/Components/HelperComponent.h"
 #include "Gameplay/Objects/Components/InteractiveComponent.h"
 #include "Gameplay/Objects/Components/WaterComponent.h"
 #include "Gameplay/Sosed/Sosed.h"
-#include "Gameplay/Sosed/Traps.h"
-#include "Gameplay/World/LogicVolume.h"
+#include "Gameplay/Sosed/Behaviors/Base/Behavior.h"
 
 AFlatActor::AFlatActor()
+	: m_fNoise(1.0f)
+	, m_pLocationPoint(nullptr)
+	, m_bInSosedHand(false)
+	, m_bInspected(false)
+	, m_bPostBeginPlay(false)
+	, m_nChangeStates(0)
+	, m_nHeardCount(0)
+	, m_nIdleUsed(0)
+	, m_fNoiseDelay(0.0f)
+	, m_nNoiseTicks(0)
 {
 	PrimaryActorTick.bCanEverTick = true;
-
+	bReplicates = true;
+	bReplicateMovement = true;
 	FlatComponent = CreateDefaultSubobject<UFlatComponent>(TEXT("FlatComponent"));
-
 	WaterComponent = CreateDefaultSubobject<UWaterComponent>(TEXT("WaterComponent"));
-
+	AttacherComponent = CreateDefaultSubobject<UAttacherComponent>(TEXT("AttacherComponent"));
 	HelperComponent = CreateDefaultSubobject<UHelperComponent>(TEXT("HelperComponent"));
-
+	HelperComponent->OnTransformSave.AddUObject(this, &AFlatActor::OnTransformSave);
+	HelperComponent->OnTransformSet.AddUObject(this, &AFlatActor::OnTransformSet);
+	HelperComponent->OnTransformCheck.AddUObject(this, &AFlatActor::OnTransformCheck);
+	HelperComponent->OnWriteState.AddUObject(this, &AFlatActor::OnWriteState);
+	HelperComponent->OnReadState.AddUObject(this, &AFlatActor::OnReadState);
 	OnActorHit.AddDynamic(this, &AFlatActor::OnHit);
-
-
-	HelperComponent->OnSaveState.AddUObject(this, &AFlatActor::SaveFlatState);
-	HelperComponent->OnLoadState.AddUObject(this, &AFlatActor::LoadFlatState);
-	HelperComponent->OnCompareState.AddUObject(this, &AFlatActor::CompareFlatState);
-	HelperComponent->OnSaveGame.AddUObject(this, &AFlatActor::SaveFlatGame);
-	HelperComponent->OnLoadGame.AddUObject(this, &AFlatActor::LoadFlatGame);
 }
 
 void AFlatActor::BeginPlay()
 {
 	Super::BeginPlay();
 
-	TArray<UPrimitiveComponent*> Primitives;
-	GetComponents(Primitives);
-	for (UPrimitiveComponent* Primitive : Primitives)
+	m_StartTransform = GetTransform();
+	for (int32 i = 0; i < GetComponents().Num(); i++)
 	{
-		Primitive->SetCollisionResponseToChannel(ECC_Flat, ECR_Block);
-		Primitive->bGenerateOverlapEvents = true;
-
-		// A skeletal mesh component without a model has none
-		if (FBodyInstance* Body = Primitive->GetBodyInstance())
+		UPrimitiveComponent* pPC = Cast<UPrimitiveComponent>(GetComponents()[FSetElementId::FromInteger(i)]);
+		if (pPC)
 		{
-			Body->SetInstanceNotifyRBCollision(true);
-			Body->SetMassScale(10.0f);
+			pPC->bGenerateOverlapEvents = true;
+			if (pPC->GetBodyInstance())
+			{
+				pPC->GetBodyInstance()->SetInstanceNotifyRBCollision(true);
+				pPC->GetBodyInstance()->SetMassScale(10.0f);
+			}
+			pPC->SetCollisionResponseToChannel(ECC_GameTraceChannel2, ECR_Block);
+			if (FlatComponent->bIgnorePawns)
+			{
+				pPC->SetCollisionObjectType(ECC_GameTraceChannel5);
+				pPC->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Ignore);
+				pPC->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+				pPC->SetCollisionResponseToChannel(ECC_GameTraceChannel3, ECR_Ignore);
+			}
 		}
 	}
-
-	SaveFlatState(0);
-
-	Sosed = nullptr;
-	bSeenBySosed = false;
-	CollideSoundTime = 10.0f;
-	SosedCheckTime = FMath::FRand() * 0.3f;
-
-	AHelloNeighborRebornGameMode* GameMode = Cast<AHelloNeighborRebornGameMode>(GetWorld()->GetAuthGameMode());
-	if (GameMode)
+	m_vStartLocation = GetActorLocation();
+	for (int32 i = 0; i < 2; i++)
 	{
-		GameMode->OnResetRound.AddUObject(this, &AFlatActor::ResetRound);
+		OnTransformSave(i);
 	}
-}
-
-void AFlatActor::BeginDestroy()
-{
-	Super::BeginDestroy();
-
-	if (ATraps* Traps = ATraps::Get())
+	m_fSightTimer = FMath::FRand() * 0.33f;
+	m_pSosed = ASosed::FindSosed();
+	m_bSeen = false;
+	m_fCollideTime = 10.0f;
+	if (!m_pLocationPoint)
 	{
-		Traps->OnActorDestroyed(this);
+		m_pLocationPoint = GetWorld()->SpawnActor<ALocationPoint>();
+		m_pLocationPoint->m_pFlatActor = this;
+		ResetLocationPoint();
 	}
 }
 
 void AFlatActor::Tick(float DeltaSeconds)
 {
+	if (!m_bPostBeginPlay)
+	{
+		m_bPostBeginPlay = true;
+		PostBeginPlay();
+		return;
+	}
 	Super::Tick(DeltaSeconds);
 
-	if (!Sosed)
+	m_nNoiseTicks++;
+	m_fNoise = FMath::Max(m_fNoise - DeltaSeconds * 0.01f, 0.1f);
+	m_fCollideTime += DeltaSeconds;
+	m_fNoiseDelay -= DeltaSeconds;
+	if (IsFlying() && m_fNoiseDelay < 0.0f && m_nNoiseTicks > 5 && m_pSosed && m_pSosed->IsVisibleActor(this))
 	{
-		Sosed = ASosed::Get();
-	}
-
-	if (Sosed)
-	{
-		SosedCheckTime -= DeltaSeconds;
-		if (SosedCheckTime <= 0.0f)
+		if (m_pSosed->m_fFlyingDelay > 0.0f)
 		{
-			SosedCheckTime = FMath::Fmod(SosedCheckTime, 0.33f);
-			if (!Sosed->CanSee(this))
-			{
-				bSeenBySosed = false;
-			}
-			else if (!bSeenBySosed)
-			{
-				bSeenBySosed = true;
-				Sosed->SeeItem(this);
-			}
+			m_fNoiseDelay = 1.0f;
+		}
+		else if (m_pSosed->GetBehavior())
+		{
+			m_pSosed->GetBehavior()->NotifyObjectMoved(this);
 		}
 	}
-
-	CollideSoundTime += DeltaSeconds;
 }
 
-void AFlatActor::Remove()
+void AFlatActor::PostNetReceiveLocationAndRotation()
+{
+	if (RootComponent && RootComponent->GetAttachParent())
+	{
+		return;
+	}
+	Super::PostNetReceiveLocationAndRotation();
+}
+
+void AFlatActor::Destroyed()
 {
 	FlatComponent->WakeNeighbours();
-	Destroy();
+	OnFlatDestroyed.Broadcast();
+	ASosed* pSosed = ASosed::FindSosed();
+	if (pSosed)
+	{
+		pSosed->RemoveScanTasks(this);
+	}
+	Super::Destroyed();
+	if (m_pLocationPoint)
+	{
+		m_pLocationPoint->m_pFlatActor = nullptr;
+		m_pLocationPoint->ConditionalBeginDestroy();
+		m_pLocationPoint = nullptr;
+	}
 }
 
-bool AFlatActor::CanTake() const
+bool AFlatActor::ScanNoise(FScanResult& Noise, ASosed* pSosed)
+{
+	const FVector Location = GetActorLocation();
+	const FVector PointLocation = m_pLocationPoint->GetActorLocation();
+	ResetLocationPoint();
+	bool bResult = false;
+	if (!m_bInSosedHand)
+	{
+		if (FVector::Dist(PointLocation, Location) > 75.0f && m_nNoiseTicks > 5 && m_fNoiseDelay < 0.0f && IsInHome(pSosed))
+		{
+			Noise.m_fLoudness = m_fNoise;
+			Noise.m_pObject = this;
+			bResult = true;
+		}
+		else if (m_nChangeStates != 0)
+		{
+			if (IsInHome(pSosed))
+			{
+				if (IsA(ADoor::StaticClass()))
+				{
+					Noise.m_fLoudness = FMath::Max(pSosed->m_fParamOpenCloseDoor, m_fNoise);
+					Noise.m_nType = 1;
+				}
+				else if (IsA(ATrap::StaticClass()))
+				{
+					Noise.m_fLoudness = FMath::Max(pSosed->m_fParamOpenCloseTrap, m_fNoise);
+					Noise.m_nType = 6;
+				}
+				else if (IsA(ATV::StaticClass()))
+				{
+					Noise.m_fLoudness = FMath::Max(pSosed->m_fParamOnOffTV, m_fNoise);
+					Noise.m_nType = 7;
+				}
+				else if (IsA(AStand::StaticClass()))
+				{
+					Noise.m_fLoudness = FMath::Max(pSosed->m_fParamInOutStand, m_fNoise);
+				}
+				else if (IsA(ASwitcher::StaticClass()))
+				{
+					Noise.m_fLoudness = FMath::Max(pSosed->m_fParamOnOffLight, m_fNoise);
+					Noise.m_nType = 7;
+				}
+				else if (IsA(ABulb::StaticClass()))
+				{
+					Noise.m_fLoudness = FMath::Max(pSosed->m_fParamOnOffLight, m_fNoise);
+				}
+				else if (IsA(AVideoCamera::StaticClass()))
+				{
+					Noise.m_fLoudness = m_fNoise;
+					Noise.m_nType = 5;
+				}
+				else
+				{
+					if (IsA(ARadio::StaticClass()))
+					{
+						Noise.m_nType = 7;
+					}
+					Noise.m_fLoudness = m_fNoise;
+				}
+				Noise.m_pObject = this;
+				bResult = true;
+			}
+			m_nChangeStates = 0;
+		}
+		else if (IsA(AFlashlight::StaticClass()) && ((AFlashlight*)this)->IsOn() && FlatComponent->Mode == EFlatMode::FM_HumanHand)
+		{
+			if (IsInHome(pSosed))
+			{
+				Noise.m_fLoudness = 1.2f;
+				Noise.m_nType = 9;
+				Noise.m_pObject = this;
+				bResult = true;
+			}
+			m_nChangeStates = 0;
+		}
+	}
+	m_nNoiseTicks = 0;
+	m_fNoise = 1.2f;
+	return bResult;
+}
+
+bool AFlatActor::IsActionComponent(UPrimitiveComponent* pComponent)
 {
 	return true;
 }
 
-UPrimitiveComponent* AFlatActor::GetRootPrimitive() const
+bool AFlatActor::IsInHome(ASosed* pSosed)
+{
+	AHuman* pHuman = AHuman::FindHuman();
+	return pHuman && pHuman->IsNeighborHome();
+}
+
+void AFlatActor::RefreshGameData()
+{
+	EventRefreshGameData();
+	m_nChangeStates = 0;
+	ResetLocationPoint();
+}
+
+void AFlatActor::PostBeginPlay()
+{
+}
+
+bool AFlatActor::IsTakeable()
+{
+	return true;
+}
+
+void AFlatActor::GoToInventory(AHuman* pHuman)
+{
+}
+
+UFlatComponent* AFlatActor::GetFlatComponent()
+{
+	return FlatComponent;
+}
+
+UPrimitiveComponent* AFlatActor::GetPrimitiveComponent()
 {
 	return Cast<UPrimitiveComponent>(RootComponent);
 }
 
-UApplyComponent* AFlatActor::GetApplyComponent() const
+UApplyComponent* AFlatActor::GetApplyComponent()
 {
-	return FindComponentByClass<UApplyComponent>();
+	return Cast<UApplyComponent>(FindComponentByClass(UApplyComponent::StaticClass()));
 }
 
-UInteractiveComponent* AFlatActor::GetInteractiveComponent() const
+UElectricComponent* AFlatActor::GetElectricComponent()
 {
-	return FindComponentByClass<UInteractiveComponent>();
+	return Cast<UElectricComponent>(FindComponentByClass(UElectricComponent::StaticClass()));
 }
 
-void AFlatActor::PlayItemSound(AActor* Source, const FSound& Sound, bool bPlay, bool bNotifySosed)
+UHelperComponent* AFlatActor::GetHelperComponent()
 {
-	const FVector Location = CastChecked<UPrimitiveComponent>(Source->GetRootComponent())->Bounds.Origin;
+	return Cast<UHelperComponent>(FindComponentByClass(UHelperComponent::StaticClass()));
+}
 
-	if (bPlay)
+UHideHumanComponent* AFlatActor::GetHideHumanComponent()
+{
+	return Cast<UHideHumanComponent>(FindComponentByClass(UHideHumanComponent::StaticClass()));
+}
+
+UInteractiveComponent* AFlatActor::GetInteractiveComponent()
+{
+	return Cast<UInteractiveComponent>(FindComponentByClass(UInteractiveComponent::StaticClass()));
+}
+
+FVector AFlatActor::GetCenter()
+{
+	return GetPrimitiveComponent()->Bounds.GetBox().GetCenter();
+}
+
+void AFlatActor::ResetLocationPoint()
+{
+	if (m_pLocationPoint)
 	{
-		UGameplayStatics::PlaySoundAtLocation(Source, Sound.Sound, Location);
-	}
-
-	if (bNotifySosed)
-	{
-		ASosed* Neighbour = ASosed::Get();
-		if (Neighbour)
-		{
-			float Radius = 999999.0f;
-			switch (Sound.Category)
-			{
-			case ESoundCategory::FSC_Silent: Radius = 250.0f; break;
-			case ESoundCategory::FSC_Medium: Radius = 500.0f; break;
-			case ESoundCategory::FSC_Loud: Radius = 1000.0f; break;
-			}
-
-			if (FVector::Dist(Neighbour->GetActorLocation(), Location) <= Radius && !ALogicVolume::IsInside(EVolumeType::VT_NoVisible, Location))
-			{
-				Neighbour->HearSound(Sound, Location, Source);
-			}
-		}
+		m_pLocationPoint->SetActorLocation(GetActorLocation());
 	}
 }
 
-void AFlatActor::OnHit(AActor* pSelfActor, AActor* pOtherActor, FVector normalImpulse, const FHitResult& hit)
+void AFlatActor::PlaySound(const FSound& Sound, bool bPlay, bool bNotifySosed)
 {
-	if (GetVelocity().Size() > 100.0f && normalImpulse.Size() > 4000.0f && CollideSoundTime > 0.1f)
-	{
-		CollideSoundTime = 0.0f;
-		PlayItemSound(this, FlatComponent->CollideSound, true, false);
-	}
-
-	AWindow* Window = Cast<AWindow>(pOtherActor);
-	if (Window)
-	{
-		Window->HitByItem(this, normalImpulse, hit.GetComponent());
-	}
-
-
-	FlatComponent->OnCollide.Broadcast(pOtherActor, normalImpulse, hit);
+	PlaySound(Sound, bPlay, bNotifySosed, GetCenter());
 }
 
-void AFlatActor::ResetRound()
+void AFlatActor::PlaySound(const FSound& Sound, bool bPlay, bool bNotifySosed, const FVector& NoiseLocation)
 {
-	if (IsActorInitialized() && !IsPendingKill() && IsValidLowLevel()
-		&& FlatComponent->Restore == EFlatRestore::FR_Default
-		&& FlatComponent->Mode != EFlatMode::FM_HandleHuman
-		&& FlatComponent->Mode != EFlatMode::FM_HandleSosed
-		&& FlatComponent->Mode != EFlatMode::FM_Inventory)
-	{
-		if (FlatComponent->bRemoveOnReset)
-		{
-			Destroy();
-		}
-		else if (!IsA(AWindow::StaticClass())
-			&& (IsA(AHandset::StaticClass()) || !ALogicVolume::IsInside(EVolumeType::VT_NoVisible, GetActorLocation())))
-		{
-			HelperComponent->OnLoadState.Broadcast(0, true);
-		}
-	}
-
-	EventRefreshGameData();
+	UFlatStatics::PlaySound(GetWorld(), Sound, this, bPlay, GetCenter(), bNotifySosed, NoiseLocation);
 }
 
-void AFlatActor::SaveFlatState(int32 Slot)
+void AFlatActor::ClearChangeStates()
 {
-	SavedLocation[Slot] = GetActorLocation();
-	SavedRotation[Slot] = GetActorRotation();
-	SavedMode[Slot] = FlatComponent->Mode;
-	SavedAttachParent[Slot] = RootComponent->AttachParent;
-
-	const FTransform Relative = RootComponent->GetRelativeTransform();
-	SavedRelativeLocation[Slot] = Relative.GetLocation();
-	SavedRelativeRotation[Slot] = Relative.GetRotation().Rotator();
+	m_nChangeStates = 0;
 }
 
-void AFlatActor::LoadFlatState(int32 Slot, bool bReset)
+void AFlatActor::SetIdleUsed(int32 nUsed)
 {
-	if (FlatComponent->Type == EFlatType::FT_Static)
-	{
-		return;
-	}
+	m_nIdleUsed = nUsed;
+}
 
-	FlatComponent->SetMode(SavedMode[Slot]);
-	SetActorLocation(SavedLocation[Slot]);
-	SetActorRotation(SavedRotation[Slot]);
+void AFlatActor::SetInspected(bool bInspected)
+{
+	m_bInspected = bInspected;
+}
 
-	if (FlatComponent->Mode == EFlatMode::FM_Attached)
+void AFlatActor::SetIsInSosedHand(bool bInHand)
+{
+	m_bInSosedHand = bInHand;
+	if (!bInHand)
 	{
-		RootComponent->DetachFromParent();
-		RootComponent->SetRelativeLocation(SavedRelativeLocation[Slot]);
-		RootComponent->SetRelativeRotation(SavedRelativeRotation[Slot]);
-		RootComponent->AttachTo(SavedAttachParent[Slot]);
+		ResetLocationPoint();
 	}
 }
 
-void AFlatActor::CompareFlatState(int32 Slot, bool& bSame)
+void AFlatActor::OnTransformCheck(int32 Index, bool* pResult)
 {
-	if (bSame && FlatComponent->Type != EFlatType::FT_Static)
+	if (*pResult && FlatComponent->Type != EFlatType::FT_Static)
 	{
-		bSame = FVector::Dist(GetActorLocation(), SavedLocation[Slot]) < 100.0f && FlatComponent->Mode == SavedMode[Slot];
+		*pResult = (GetActorLocation() - m_vSavedLocation[Index]).Size() < 100.0f && FlatComponent->Mode == m_eSavedMode[Index];
 	}
 }
 
-static void SerializeRotator(FArchive& Ar, FRotator& Rotation)
+void AFlatActor::OnTransformSave(int32 Index)
 {
-	Ar << Rotation.Pitch << Rotation.Yaw << Rotation.Roll;
+	m_vSavedLocation[Index] = GetActorLocation();
+	m_rSavedRotation[Index] = GetActorRotation();
+	m_eSavedMode[Index] = FlatComponent->Mode;
 }
 
-void AFlatActor::SaveFlatGame(FArchive& Ar)
+void AFlatActor::OnTransformSet(int32 Index, bool bInstant)
 {
-	for (int32 Slot = 0; Slot < 2; ++Slot)
+	if (FlatComponent->Type != EFlatType::FT_Static)
 	{
-		Ar << SavedLocation[Slot];
-		SerializeRotator(Ar, SavedRotation[Slot]);
-		int32 ModeValue = (int32)SavedMode[Slot];
-		Ar << ModeValue;
+		FlatComponent->SetMode(m_eSavedMode[Index]);
+		SetActorLocation(m_vSavedLocation[Index]);
+		SetActorRotation(m_rSavedRotation[Index]);
+		ResetLocationPoint();
 	}
+}
 
+void AFlatActor::OnWriteState(FArchive& Ar)
+{
+	for (int32 i = 0; i < 2; i++)
+	{
+		Ar << m_vSavedLocation[i];
+		Ar << m_rSavedRotation[i];
+		int32 Mode = (int32)m_eSavedMode[i];
+		Ar << Mode;
+	}
 	FVector Location = GetActorLocation();
 	FRotator Rotation = GetActorRotation();
 	FVector Scale = GetActorScale3D();
-	Ar << Location;
-	SerializeRotator(Ar, Rotation);
-	Ar << Scale;
+	Ar << Location.X << Location.Y << Location.Z;
+	Ar << Rotation.Pitch << Rotation.Yaw << Rotation.Roll;
+	Ar << Scale.X << Scale.Y << Scale.Z;
 }
 
-void AFlatActor::LoadFlatGame(FArchive& Ar)
+void AFlatActor::OnReadState(FArchive& Ar)
 {
-	for (int32 Slot = 0; Slot < 2; ++Slot)
+	for (int32 i = 0; i < 2; i++)
 	{
-		Ar << SavedLocation[Slot];
-		SerializeRotator(Ar, SavedRotation[Slot]);
-		int32 ModeValue = 0;
-		Ar << ModeValue;
-		SavedMode[Slot] = (EFlatMode)ModeValue;
+		Ar << m_vSavedLocation[i];
+		Ar << m_rSavedRotation[i];
+		int32 Mode;
+		Ar << Mode;
+		m_eSavedMode[i] = (EFlatMode)Mode;
 	}
-
 	FVector Location;
 	FRotator Rotation;
 	FVector Scale;
-	Ar << Location;
-	SerializeRotator(Ar, Rotation);
-	Ar << Scale;
+	Ar << Location.X << Location.Y << Location.Z;
+	Ar << Rotation.Pitch << Rotation.Yaw << Rotation.Roll;
+	Ar << Scale.X << Scale.Y << Scale.Z;
 	SetActorLocation(Location);
 	SetActorRotation(Rotation);
 	SetActorScale3D(Scale);
 }
 
-void AFlatActor::PlaceOn(const AActor* Base, const FVector& DeltaLocation, const FRotator& DeltaRotation, bool bTurnOffset)
+void AFlatActor::ChangeState(EChangeState State)
 {
-	// The angles are added one by one, like in the exe
-	const FRotator BaseRotation = Base->GetActorRotation();
-	const FRotator Rotation(BaseRotation.Pitch + DeltaRotation.Pitch, BaseRotation.Yaw + DeltaRotation.Yaw, BaseRotation.Roll + DeltaRotation.Roll);
-	SetActorLocation(Base->GetActorLocation() + (bTurnOffset ? Rotation : BaseRotation).RotateVector(DeltaLocation));
-	SetActorRotation(Rotation);
+	m_nChangeStates ^= 1 << State;
 }
 
-void AFlatActor::SaveActorName(FArchive& Ar, const AActor* Actor)
+void AFlatActor::OnHit(AActor* pSelfActor, AActor* pOtherActor, FVector normalImpulse, const FHitResult& hit)
 {
-	FString Name = Actor ? Actor->GetName() : FString();
-	Ar << Name;
-}
-
-AFlatActor* AFlatActor::LoadActorByName(FArchive& Ar)
-{
-	FString Name;
-	Ar << Name;
-	for (TObjectIterator<AFlatActor> It; It; ++It)
+	if (GetVelocity().Size() > 100.0f && normalImpulse.Size() > 4000.0f && m_fCollideTime > 0.1f)
 	{
-		if (It->IsActorInitialized() && It->GetName() == Name)
-		{
-			return *It;
-		}
+		m_fCollideTime = 0.0f;
+		PlaySound(FlatComponent->CollideSound, true, false, GetCenter());
 	}
-	return nullptr;
+	if (AWindow* pWindow = Cast<AWindow>(pOtherActor))
+	{
+		pWindow->OnCrash(this, normalImpulse, hit.GetComponent());
+	}
+	FlatComponent->OnFlatHit.Broadcast(pOtherActor, normalImpulse, hit);
+}
+
+bool AFlatActor::IsFlying()
+{
+	return FlatComponent->Mode == EFlatMode::FM_Free && GetVelocity().Size() > 50.0f && FlatComponent->Type == EFlatType::FT_Physic;
+}
+
+UActionComponent* AFlatActor::GetActionComponent()
+{
+	return Cast<UActionComponent>(GetComponentByClass(UActionComponent::StaticClass()));
+}
+
+FVector AFlatActor::GetVariantLocation(int32 Index)
+{
+	return m_vSavedLocation[Index];
+}
+
+bool AFlatActor::TransformReady(int32 Index)
+{
+	bool bResult = true;
+	OnTransformCheck(Index, &bResult);
+	return bResult;
 }

@@ -1,12 +1,13 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
 #include "Gameplay/Objects/FlatActor.h"
 #include "Bed.generated.h"
 
-class AHuman;
 class UActionComponent;
+class UAnimationAsset;
+class AHuman;
+class UHideHumanComponent;
+class UPrimitiveComponent;
 class UStaticMeshComponent;
 
 UCLASS()
@@ -17,17 +18,38 @@ class HELLONEIGHBORREBORN_API ABed : public AFlatActor
 public:
 	ABed();
 
-	void OnAction(AActor* User, UPrimitiveComponent* HitComponent);
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
 
-	/** Are the feet of the player no higher than 20 above the bed? */
-	bool CanLieDown(const AHuman* Human) const;
+	bool CheckHuman(AHuman* pHuman);
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bed")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMeshComponent* StaticMeshComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bed")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UActionComponent* ActionComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bed")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	UHideHumanComponent* HideHumanComponent;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	bool bPlayerBed;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	UAnimationAsset* AnimSitDown;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	UAnimationAsset* AnimStandUp;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	UAnimationAsset* AnimSleep;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	UAnimationAsset* AnimLayDown;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	UAnimationAsset* AnimWeakUp;
+
+private:
+	void OnAction(AActor* pActor, UPrimitiveComponent* pComponent);
 };

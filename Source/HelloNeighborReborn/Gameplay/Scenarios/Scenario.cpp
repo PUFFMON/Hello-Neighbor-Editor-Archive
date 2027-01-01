@@ -1,13 +1,8 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Scenarios/Scenario.h"
+#include "HelloNeighborRebornGameMode.h"
 #include "Gameplay/Human/Human.h"
 #include "Gameplay/Sosed/Sosed.h"
-#include "Gameplay/Sosed/Tasks/BasicTasks.h"
-#include "Gameplay/World/Weather.h"
-#include "HUD/GameplayHUD.h"
-#include "HUD/HudWidgets.h"
 
 AScenario::AScenario()
 {
@@ -18,55 +13,64 @@ AScenario::AScenario()
 void AScenario::BeginPlay()
 {
 	Super::BeginPlay();
-	Human = AHuman::Get();
-	Sosed = ASosed::Get();
+
+	FindActors();
 }
 
-void AScenario::MatineFinished(const FString& Tag)
+void AScenario::FindActors()
 {
+	if (!IsValid(m_pHuman) || m_pHuman->GetWorld() != GetWorld())
+	{
+		m_pHuman = nullptr;
+		for (TActorIterator<AHuman> It(GetWorld()); It; ++It)
+		{
+			m_pHuman = *It;
+			break;
+		}
+		if (!m_pHuman) m_pHuman = AHuman::FindHuman();
+	}
+	if (!IsValid(m_pSosed) || m_pSosed->GetWorld() != GetWorld())
+	{
+		m_pSosed = nullptr;
+		for (TActorIterator<ASosed> It(GetWorld()); It; ++It)
+		{
+			m_pSosed = *It;
+			break;
+		}
+		if (!m_pSosed) m_pSosed = ASosed::FindSosed();
+	}
 }
 
-void AScenario::StartScenario()
+void AScenario::Tick(float DeltaSeconds)
 {
-}
-
-void AScenario::OnFinishMatine(FString tag)
-{
-	MatineFinished(tag);
+	Super::Tick(DeltaSeconds);
 }
 
 void AScenario::Start()
 {
-	StartScenario();
+	FindActors();
+	m_bStarted = true;
+	NotifyStart();
 }
 
-APlayerController* AScenario::GetPlayerController() const
+void AScenario::OnFinishMatine(const FString& tag)
 {
-	return Human ? Cast<APlayerController>(Human->GetController()) : nullptr;
+	NotifyFinish(tag);
 }
 
-void AScenario::ShowCross(bool bShow) const
+void AScenario::Skip()
 {
-	APlayerController* PlayerController = GetPlayerController();
-	AGameplayHUD* HUD = PlayerController ? Cast<AGameplayHUD>(PlayerController->GetHUD()) : nullptr;
-	if (HUD)
-	{
-		HUD->Cross->bVisible = bShow;
-	}
 }
 
-void AScenario::StopSosed(float Time) const
+void AScenario::NotifyFinish(const FString& tag)
 {
-	if (Sosed)
-	{
-		Sosed->RootTask->Set(new FWaitTask(Sosed, Time));
-	}
 }
 
-void AScenario::SetWeather(int32 Number)
+void AScenario::NotifyStart()
 {
-	if (AWeather* Weather = FindFirstActor<AWeather>())
-	{
-		Weather->Set(Number);
-	}
+}
+
+AHelloNeighborRebornGameMode* AScenario::GetGameMode()
+{
+	return Cast<AHelloNeighborRebornGameMode>(GetWorld()->GetAuthGameMode());
 }

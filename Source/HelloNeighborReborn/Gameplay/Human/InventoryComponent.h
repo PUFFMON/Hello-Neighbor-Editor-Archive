@@ -1,8 +1,6 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
-#include "Components/ActorComponent.h"
+#include "HNTypes.h"
 #include "InventoryComponent.generated.h"
 
 class AFlatActor;
@@ -15,8 +13,9 @@ class HELLONEIGHBORREBORN_API UInventoryComponent : public UActorComponent
 public:
 	UInventoryComponent();
 
-	/** Four slots of an older inventory; the player uses the UInventory widget. */
-	TArray<AFlatActor*> Items;
-
 	virtual void InitializeComponent() override;
+
+	void Add(AFlatActor* item, int32 index);
+
+	TArray<AFlatActor*> items;
 };

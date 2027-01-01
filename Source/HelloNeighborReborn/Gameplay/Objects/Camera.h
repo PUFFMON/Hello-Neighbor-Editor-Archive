@@ -1,24 +1,20 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
-#include "Framework/Types.h"
 #include "Gameplay/Objects/Electric.h"
 #include "Camera.generated.h"
 
-class AHuman;
 class UMaterialInterface;
 class UParticleSystemComponent;
 class UStaticMeshComponent;
+class AHuman;
 
 enum ECameraState
 {
-	CS_Active,
-	CS_NotPlaced,
+	CS_Hung,
+	CS_Idle,
 	CS_Broken,
 };
 
-/** Camera that tells the neighbour when it sees the player. */
 UCLASS()
 class HELLONEIGHBORREBORN_API ACamera : public AElectric
 {
@@ -30,46 +26,43 @@ public:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 
-	/** Fixes the camera where it is and switches it on. */
-	void Place(const FVector& NewDirection);
+	void Hang(const FVector& Direction);
+	void HangTo(const FVector& Point);
+	void UpdateState();
 
-	/** Shows the "on" or "off" material. */
-	void UpdateMaterial();
-
-	void OnCollide(AActor* OtherActor, const FVector& Impulse, const FHitResult& Hit);
-
-	void SaveCameraState(int32 Slot);
-	void LoadCameraState(int32 Slot, bool bReset);
-	void CompareCameraState(int32 Slot, bool& bSame);
-	void SerializeCamera(FArchive& Ar);
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMeshComponent* StaticMeshComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UParticleSystemComponent* SmokeComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UMaterialInterface* MaterialOff;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	FSound Sound;
 
+private:
 	UPROPERTY(Transient)
 	UMaterialInterface* MaterialOn;
 
-	AHuman* Human;
-	ECameraState State;
-	/** Where it looks. */
-	FVector Direction;
-	/** Time since the last look for the player. */
-	float LookTime;
-	bool bSeesHuman;
+public:
+	AHuman* m_pHuman;
+	ECameraState m_eState;
+	FVector m_vDirection;
+	float m_fTimer;
+	bool m_bSeeHuman;
+	bool m_bPowered;
+	bool m_bForcePower = false;
+	ECameraState m_eSavedState[2];
+	FVector m_vSavedDirection[2];
 
-	/** The camera monitor (ACamtrol) is on. */
-	bool bCamtrolOn;
-
-	/** The two remembered states, see UHelperComponent. */
-	int32 SavedState[2];
-	FVector SavedDirection[2];
+private:
+	void OnHit(AActor* pOther, const FVector& NormalImpulse, const FHitResult& Hit);
+	void OnChangeMode(EFlatMode OldMode, EFlatMode NewMode);
+	void OnTransformCheck(int32 Index, bool* pResult);
+	void OnTransformSave(int32 Index);
+	void OnTransformSet(int32 Index, bool bInstant);
+	void OnWriteState(FArchive& Ar);
+	void OnReadState(FArchive& Ar);
 };

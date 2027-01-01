@@ -1,5 +1,3 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
 #include "Gameplay/Scenarios/Scenario.h"
@@ -7,7 +5,6 @@
 
 class AActor;
 
-/** Behind the last door (AExit): the view glides to the start of the cutscene, then back to the main menu. */
 UCLASS()
 class HELLONEIGHBORREBORN_API AScenarioEnding : public AScenario
 {
@@ -15,19 +12,21 @@ class HELLONEIGHBORREBORN_API AScenarioEnding : public AScenario
 
 public:
 	AScenarioEnding();
+
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
-	virtual void StartScenario() override;
-	virtual void MatineFinished(const FString& Tag) override;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ScenarioEnding")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	TArray<AActor*> RemoveObjects;
 
-	/** 1 = the view moves, 2 = cutscene. */
-	int32 State;
-	float Blend;
-	FVector FromLocation;
-	FVector ToLocation;
-	FRotator FromRotation;
-	FRotator ToRotation;
+	int32 m_nState;
+	float m_fAlpha;
+	FVector m_vStartLocation;
+	FVector m_vTargetLocation;
+	FRotator m_rStartRotation;
+	FRotator m_rTargetRotation;
+
+protected:
+	virtual void NotifyFinish(const FString& tag) override;
+	virtual void NotifyStart() override;
 };

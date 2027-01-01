@@ -1,12 +1,10 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
-#include "Framework/Types.h"
 #include "Gameplay/Objects/FlatActor.h"
 #include "Radio.generated.h"
 
 class UActionComponent;
+class UAnimationAsset;
 class UAudioComponent;
 class UInteractiveComponent;
 class UStaticMeshComponent;
@@ -22,26 +20,41 @@ public:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 
-	void OnAction(AActor* User, UPrimitiveComponent* HitComponent);
-	void OnInteract(AActor* User);
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Radio")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMeshComponent* StaticMeshComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Radio")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UActionComponent* ActionComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Radio")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	FSound Sound;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Radio")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UAudioComponent* AudioComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Radio")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UInteractiveComponent* InteractiveComponent;
 
-	/** Time since the neighbour last heard it. */
-	float SoundTime;
-	/** The neighbour switched it; then he does not react to it. */
-	int32 bBySosed;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	UAnimationAsset* AnimOnOff;
+
+	ERadioState m_eState;
+	float m_fTimer;
+	bool m_bBySosed;
+
+private:
+	void OnAction(AActor* pActor, UPrimitiveComponent* pComponent);
+	void OnInteractChanged(AActor* pActor);
+
+public:
+	UFUNCTION(BlueprintPure, Category = "Default")
+	TEnumAsByte<ERadioState> GetRadioState() const { return m_eState; }
+
+public:
+	UFUNCTION(BlueprintImplementableEvent, Category = "Default")
+	void OnChangeRadioState(ERadioState NewState);
+
+public:
+	UFUNCTION(BlueprintCallable, Category = "Default")
+	void SetRadioState(ERadioState NewState);
 };

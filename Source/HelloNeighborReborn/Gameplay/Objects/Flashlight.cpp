@@ -1,55 +1,70 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Flashlight.h"
-#include "Gameplay/Human/FlashlightComponent.h"
 #include "Gameplay/Human/Human.h"
+#include "Gameplay/Sosed/Sosed.h"
+#include "Gameplay/Objects/Components/FlashlightComponent.h"
+#include "Gameplay/Objects/Components/FlatComponent.h"
 #include "Gameplay/Objects/Components/InteractiveComponent.h"
+#include "Components/SpotLightComponent.h"
 
 AFlashlight::AFlashlight()
 {
 	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticMeshComponent"));
 	RootComponent = StaticMeshComponent;
-	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Sosed, ECR_Ignore);
+	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Ignore);
 	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
-	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Human, ECR_Ignore);
+	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel3, ECR_Ignore);
 	StaticMeshComponent->SetCanEverAffectNavigation(false);
-
-	SpotlightComponent = CreateDefaultSubobject<USpotLightComponent>(TEXT("SpotlightComponent"));
-	SpotlightComponent->AttachTo(StaticMeshComponent);
-	SpotlightComponent->SetVisibility(false);
-
+	SpotLightComponent = CreateDefaultSubobject<USpotLightComponent>(TEXT("SpotLightComponent"));
+	SpotLightComponent->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
+	SpotLightComponent->SetVisibility(false);
 	InteractiveComponent = CreateDefaultSubobject<UInteractiveComponent>(TEXT("InteractiveComponent"));
+	InteractiveComponent->OnInteract.BindUObject(this, &AFlashlight::OnInteractChanged);
+	InteractiveComponent->OnInteractEnd.BindUObject(this, &AFlashlight::OnInteractChanged);
 	InteractiveComponent->Type = EInteractiveType::IT_Independent;
-	FlatComponent->Type = EFlatType::FT_Physic;
-
-
-	InteractiveComponent->OnInteractOn.BindUObject(this, &AFlashlight::OnInteract);
-	InteractiveComponent->OnInteractOff.BindUObject(this, &AFlashlight::OnInteract);
 	FlatComponent->OnModeChanged.AddUObject(this, &AFlashlight::OnModeChanged);
 }
 
-void AFlashlight::BeginPlay()
+bool AFlashlight::IsOn() const
 {
-	Super::BeginPlay();
-	Human = AHuman::Get();
+	return InteractiveComponent && InteractiveComponent->bInteract;
 }
 
-void AFlashlight::OnInteract(AActor* User)
+FVector AFlashlight::GetBeamLocation() const
 {
-	OnModeChanged(FlatComponent->Mode, FlatComponent->Mode);
+	return SpotLightComponent->GetComponentLocation();
+}
+
+void AFlashlight::OnInteractChanged(AActor* pActor)
+{
+	const bool bBySosed = pActor && pActor->IsA(ASosed::StaticClass());
+	PlaySound(IsOn() ? SwitchOnSound : SwitchOffSound, true, !bBySosed, GetActorLocation());
+	UpdateLights(FlatComponent->Mode);
 }
 
 void AFlashlight::OnModeChanged(EFlatMode OldMode, EFlatMode NewMode)
 {
-	// In the hand, the light comes from the player instead of from the flashlight
-	const bool bOn = InteractiveComponent->bInteract;
-	const bool bInHand = NewMode == EFlatMode::FM_HandleHuman;
+	UpdateLights(NewMode);
+}
 
-	if (Human)
+void AFlashlight::UpdateLights(EFlatMode Mode)
+{
+	AHuman* pHuman = AHuman::FindHuman();
+	UFlashlightComponent* pHand = pHuman ? pHuman->FlashlightComponent : nullptr;
+	if (IsOn() && Mode == EFlatMode::FM_HumanHand)
 	{
-		Human->FlashlightComponent->SetVisibility(bOn && bInHand);
+		if (pHand)
+		{
+			pHand->SetVisibility(true);
+		}
+		SpotLightComponent->SetVisibility(false);
+		StaticMeshComponent->SetHiddenInGame(true);
+		return;
 	}
-	SpotlightComponent->SetVisibility(bOn && !bInHand);
-	StaticMeshComponent->SetCastShadow(!(bOn && bInHand));
+	if (pHand)
+	{
+		pHand->SetVisibility(false);
+	}
+	SpotLightComponent->SetVisibility(IsOn());
+	StaticMeshComponent->SetHiddenInGame(false);
 }

@@ -1,289 +1,263 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Human/LeftHandleComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Gameplay/Human/Human.h"
 #include "Gameplay/Human/InventoryComponent.h"
 #include "Gameplay/Objects/Components/FlatComponent.h"
-#include "Gameplay/Objects/FlatActor.h"
 
 ULeftHandleComponent::ULeftHandleComponent()
 {
 	bWantsInitializeComponent = true;
 	PrimaryComponentTick.bCanEverTick = true;
+	m_pTarget = NULL;
+	m_nState = 0;
 	KeepHeight = -20.0f;
 }
 
 void ULeftHandleComponent::InitializeComponent()
 {
 	Super::InitializeComponent();
-	Human = Cast<AHuman>(GetOwner());
-}
-
-void ULeftHandleComponent::Take(AFlatActor* NewItem, bool bInstant)
-{
-	Release();
-	Item = NewItem;
-
-	for (auto* Node = Released.GetHead(); Node; Node = Node->GetNextNode())
-	{
-		if (Node->GetValue().Item == NewItem)
-		{
-			Released.RemoveNode(Node);
-			break;
-		}
-	}
-
-	Item->FlatComponent->SetMode(EFlatMode::FM_HandleHuman);
-	Human->GetCapsuleComponent()->GetMoveIgnoreActors().AddUnique(Item);
-
-	if (bInstant)
-	{
-		State = LHS_Hold;
-	}
-	else
-	{
-		State = LHS_Fly;
-		SwayPhase = 0.0f;
-	}
-
-	Item->OnTakeLeftHandle();
-}
-
-void ULeftHandleComponent::Release(bool bToInventory, int32 Slot)
-{
-	if (!Item)
-	{
-		return;
-	}
-
-	if (bToInventory)
-	{
-		State = LHS_Lower;
-		RiseOffset = 5.0f;
-		HeightOffset = 5.0f;
-		InventorySlot = Slot;
-		return;
-	}
-
-	// Stand it upright
-	UPrimitiveComponent* Root = Item->GetRootPrimitive();
-	Item->SetActorRotation(FRotator(0.0f, Item->GetActorRotation().Yaw, 0.0f));
-	Root->UpdateBounds();
-	Root->SetPhysicsLinearVelocity(FVector::ZeroVector);
-
-	FVector EyeLocation;
-	FRotator EyeRotation;
-	Human->GetController()->GetActorEyesViewPoint(EyeLocation, EyeRotation);
-	if (EyeRotation.Pitch > 180.0f && EyeRotation.Pitch < 300.0f)
-	{
-		// Not closer to the player's feet than 60 degrees down
-		EyeRotation.Pitch = 300.0f;
-	}
-	const FVector Look = EyeRotation.Vector();
-
-	FVector Center;
-	FVector Extent;
-	Item->GetActorBounds(true, Center, Extent);
-	Center -= Item->GetTargetLocation();
-
-	FCollisionQueryParams Params;
-	Params.AddIgnoredActor(Item);
-	Params.AddIgnoredActor(Human);
-
-	FHitResult Hit;
-	FVector Location = EyeLocation + Look * Human->PassiveDistance;
-	bool bPlaced = false;
-
-	if (GetWorld()->LineTraceSingleByChannel(Hit, EyeLocation, EyeLocation + Look * Human->ActiveDistance, ECC_PhysicsBody, Params))
-	{
-		const FVector Normal = Hit.ImpactNormal;
-		const FVector OnSurface = Hit.ImpactPoint - Center + FVector(0.0f, 0.0f, 1.0f);
-		bPlaced = true;
-
-		// The original has no Abs() here: a ceiling is not used as a surface
-		if (Normal.Z > 0.75f)
-		{
-			Location = OnSurface + FVector(0.0f, 0.0f, Extent.Z);
-		}
-		else if (FMath::Abs(Normal.Y) > 0.75f)
-		{
-			Location = OnSurface + FVector(0.0f, Normal.Y > 0.0f ? Extent.Y : -Extent.Y, 0.0f);
-		}
-		else if (FMath::Abs(Normal.X) > 0.75f)
-		{
-			Location = OnSurface + FVector(Normal.X > 0.0f ? Extent.X : -Extent.X, 0.0f, 0.0f);
-		}
-		else
-		{
-			bPlaced = false;
-		}
-	}
-
-	if (!bPlaced && GetWorld()->SweepSingleByChannel(Hit, EyeLocation, EyeLocation + Look * Human->PassiveDistance,
-		Item->GetActorRotation().Quaternion(), ECC_PhysicsBody, Root->GetCollisionShape(), Params))
-	{
-		Location = Hit.Location;
-	}
-
-	Item->SetActorLocation(Location);
-	Item->FlatComponent->PendingMode = EFlatMode::FM_Free;
-	Item->FlatComponent->PendingTime = 0.05f;
-	State = LHS_Idle;
-
-	bool bListed = false;
-	for (auto* Node = Released.GetHead(); Node; Node = Node->GetNextNode())
-	{
-		if (Node->GetValue().Item == Item)
-		{
-			Node->GetValue().Time = 0.05f;
-			bListed = true;
-			break;
-		}
-	}
-	if (!bListed)
-	{
-		FReleasedItem NewReleased;
-		NewReleased.Item = Item;
-		NewReleased.Time = 0.05f;
-		Released.AddTail(NewReleased);
-	}
-
-	Item = nullptr;
+	pHuman = Cast<AHuman>(GetOwner());
+	check(pHuman != NULL);
 }
 
 void ULeftHandleComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
-
-	for (auto* Node = Released.GetHead(); Node;)
-	{
-		auto* Next = Node->GetNextNode();
-		Node->GetValue().Time -= DeltaTime;
-		if (Node->GetValue().Time <= 0.0f)
-		{
-			Human->GetCapsuleComponent()->GetMoveIgnoreActors().Remove(Node->GetValue().Item);
-			Released.RemoveNode(Node);
-		}
-		Node = Next;
-	}
-
-	if (State == LHS_Idle)
+	if (!pHuman || !pHuman->Controller)
 	{
 		return;
 	}
-
-	FVector EyeLocation;
-	FRotator EyeRotation;
-	Human->GetController()->GetActorEyesViewPoint(EyeLocation, EyeRotation);
-	const FVector Up = Human->GetController()->GetActorUpVector();
-	const float PassiveDistance = Human->PassiveDistance;
-
-	if (State == LHS_Fly)
+	TArray<TDoubleLinkedList<FLeftHandleIgnore>::TDoubleLinkedListNode*> Removed;
+	for (TDoubleLinkedList<FLeftHandleIgnore>::TDoubleLinkedListNode* pNode = m_IgnoreActors.GetHead(); pNode; pNode = pNode->GetNextNode())
 	{
-		// From where it lies to a point below the eyes
-		const FVector CenterOffset = Item->GetRootPrimitive()->Bounds.Origin - Item->GetActorLocation();
-		const FVector Target = EyeLocation - Up * PassiveDistance * 0.64f - CenterOffset;
-		const FVector ToTarget = Target - Item->GetActorLocation();
-		const float Step = DeltaTime * 2000.0f;
-
-		if (ToTarget.Size() <= Step)
+		pNode->GetValue().fTime -= DeltaTime;
+		if (pNode->GetValue().fTime <= 0.0f)
 		{
-			Item->SetActorLocation(Target);
-			HeightOffset = 0.0f;
-			State = LHS_Rise;
-			RiseOffset = PassiveDistance * 0.32f;
-		}
-		else
-		{
-			Item->SetActorLocation(Item->GetActorLocation() + ToTarget.GetSafeNormal() * Step);
-		}
-		return;
-	}
-
-	// More than 30 degrees up or down, the item follows the view less and less
-	if (EyeRotation.Pitch <= 180.0f)
-	{
-		if (EyeRotation.Pitch > 30.0f)
-		{
-			EyeRotation.Pitch = 30.0f + FMath::Pow(EyeRotation.Pitch - 30.0f, 0.85f);
+			Removed.Add(pNode);
+			pHuman->GetCapsuleComponent()->MoveIgnoreActors.Remove(pNode->GetValue().pActor);
 		}
 	}
-	else if (EyeRotation.Pitch < 330.0f)
+	for (int32 i = 0; i < Removed.Num(); i++)
 	{
-		EyeRotation.Pitch = 330.0f - FMath::Pow(330.0f - EyeRotation.Pitch, 0.85f);
+		m_IgnoreActors.RemoveNode(Removed[i]);
 	}
-
-	const FFlatHandleData& Handle = Item->FlatComponent->Handle;
-	Item->SetActorRotation((EyeRotation.Quaternion() * Handle.Rotation.Quaternion()).Rotator());
-
-	const FBoxSphereBounds& Bounds = Item->GetRootPrimitive()->Bounds;
-	const float TopOffset = Bounds.Origin.Z + Bounds.BoxExtent.Z - Item->GetActorLocation().Z;
-	const float Height = FMath::Sin(SwayPhase) * 2.0f + KeepHeight - TopOffset + FMath::Sin(WobblePhase) * WobbleAmplitude + HeightOffset;
-	const FVector Location = EyeLocation + EyeRotation.Vector() * PassiveDistance + EyeRotation.RotateVector(Handle.Location) + Up * Height;
-
-	switch (State)
+	pHuman->GetMovementComponent()->IsFalling();
+	if (m_nState == 1)
 	{
-	case LHS_Rise:
-		if (RiseOffset <= DeltaTime * 800.0f)
+		FBox Box = Cast<UPrimitiveComponent>(m_pTarget->GetRootComponent())->Bounds.GetBox();
+		FBox LocalBox(Box.GetCenter() - Box.GetExtent() - m_pTarget->GetActorLocation(), Box.GetCenter() + Box.GetExtent() - m_pTarget->GetActorLocation());
+		FVector vEyes;
+		FRotator rEyes;
+		pHuman->Controller->GetActorEyesViewPoint(vEyes, rEyes);
+		FVector vTarget = vEyes - pHuman->Controller->GetActorUpVector() * pHuman->PassiveDistance * 0.64f - LocalBox.GetCenter();
+		float fStep = DeltaTime * 2000.0f;
+		FVector vDelta = vTarget - m_pTarget->GetActorLocation();
+		if (vDelta.Size() <= fStep)
 		{
-			Item->SetActorLocation(Location);
-			WobblePhase = 0.0f;
-			WobbleAmplitude = 20.0f;
-			State = LHS_Wobble;
+			m_pTarget->SetActorLocation(vTarget);
+			m_fHeight = 0.0f;
+			m_nState = 2;
+			m_fDown = pHuman->PassiveDistance * 0.32f;
+			return;
 		}
-		else
-		{
-			RiseOffset -= DeltaTime * 800.0f;
-			Item->SetActorLocation(Location - Up * RiseOffset);
-		}
-		break;
-
-	case LHS_Wobble:
-		WobblePhase += DeltaTime * PI * 6.0f;
-		if (WobbleAmplitude <= DeltaTime * 80.0f)
-		{
-			WobblePhase = 0.0f;
-			State = LHS_Hold;
-		}
-		else
-		{
-			WobbleAmplitude -= DeltaTime * 80.0f;
-		}
-		Item->SetActorLocation(Location);
-		break;
-
-	case LHS_Hold:
-		Item->SetActorLocation(Location);
-		break;
-
-	case LHS_Lower:
-	case LHS_ToInventory:
+		m_pTarget->SetActorLocation(m_pTarget->GetActorLocation() + vDelta.GetSafeNormal() * fStep);
+	}
+	else if (m_nState >= 2 && m_nState <= 6)
 	{
-		const float Step = (State == LHS_Lower ? 200.0f : 400.0f) * DeltaTime;
-		if (FMath::Abs(RiseOffset) > Step)
+		FVector vEyes;
+		FRotator rEyes;
+		pHuman->Controller->GetActorEyesViewPoint(vEyes, rEyes);
+		if (rEyes.Pitch > 180.0f)
 		{
-			RiseOffset += RiseOffset < 0.0f ? Step : -Step;
-			Item->SetActorLocation(Location - Up * RiseOffset);
-		}
-		else
-		{
-			Item->SetActorLocation(Location);
-			if (State == LHS_Lower)
+			if (rEyes.Pitch < 330.0f)
 			{
-				RiseOffset = PassiveDistance * -0.64f - HeightOffset;
-				HeightOffset = PassiveDistance * -0.64f;
-				State = LHS_ToInventory;
+				rEyes.Pitch = 330.0f - FMath::Pow(330.0f - rEyes.Pitch, 0.85f);
+			}
+		}
+		else if (rEyes.Pitch > 30.0f)
+		{
+			rEyes.Pitch = FMath::Pow(rEyes.Pitch - 30.0f, 0.85f) + 30.0f;
+		}
+		m_pTarget->SetActorRotation((rEyes.Quaternion() * m_pTarget->FlatComponent->Handle.Rotation.Quaternion()).Rotator());
+		FBox Box = Cast<UPrimitiveComponent>(m_pTarget->GetRootComponent())->Bounds.GetBox();
+		FBox LocalBox(Box.GetCenter() - Box.GetExtent() - m_pTarget->GetActorLocation(), Box.GetCenter() + Box.GetExtent() - m_pTarget->GetActorLocation());
+		float fHeight = FMath::Sin(m_fSway) * 2.0f + (KeepHeight - LocalBox.Max.Z) + FMath::Sin(m_fBouncePhase) * m_fBounceHeight + m_fHeight;
+		FVector vHold = vEyes + rEyes.Vector() * pHuman->PassiveDistance + rEyes.RotateVector(m_pTarget->FlatComponent->Handle.Location) + pHuman->Controller->GetActorUpVector() * fHeight;
+		if (m_nState == 2)
+		{
+			if (m_fDown <= DeltaTime * 800.0f)
+			{
+				m_pTarget->SetActorLocation(vHold);
+				m_fBouncePhase = 0.0f;
+				m_fBounceHeight = 20.0f;
+				m_nState = 3;
+				return;
+			}
+			m_fDown -= DeltaTime * 800.0f;
+			m_pTarget->SetActorLocation(vHold - pHuman->Controller->GetActorUpVector() * m_fDown);
+		}
+		else if (m_nState == 3)
+		{
+			float fStep = DeltaTime * 80.0f;
+			m_fBouncePhase += DeltaTime * 18.849556f;
+			if (m_fBounceHeight > fStep)
+			{
+				m_fBounceHeight -= fStep;
 			}
 			else
 			{
-				Human->InventoryComponent->Items[InventorySlot] = Item;
-				Item->FlatComponent->SetMode(EFlatMode::FM_Inventory);
-				Item = nullptr;
-				State = LHS_Idle;
+				m_fBouncePhase = 0.0f;
+				m_fBounceHeight = 0.0f;
+				m_nState = 4;
 			}
+			m_pTarget->SetActorLocation(vHold);
 		}
-		break;
+		else if (m_nState == 4)
+		{
+			m_pTarget->SetActorLocation(vHold);
+		}
+		else
+		{
+			float fStep = (m_nState == 5 ? 200.0f : 400.0f) * DeltaTime;
+			if (FMath::Abs(m_fDown) <= fStep)
+			{
+				m_pTarget->SetActorLocation(vHold);
+				if (m_nState == 5)
+				{
+					m_fDown = pHuman->PassiveDistance * -0.64f - m_fHeight;
+					m_nState = 6;
+					m_fHeight = pHuman->PassiveDistance * -0.64f;
+				}
+				else
+				{
+					pHuman->InventoryComponent->Add(m_pTarget, m_nSlot);
+					m_pTarget = NULL;
+					m_nState = 0;
+				}
+				return;
+			}
+			if (m_fDown >= 0.0f)
+			{
+				fStep = -fStep;
+			}
+			m_fDown += fStep;
+			m_pTarget->SetActorLocation(vHold - pHuman->Controller->GetActorUpVector() * m_fDown);
+		}
 	}
+}
+
+void ULeftHandleComponent::HangTo(AFlatActor* pActor, bool bInstant)
+{
+	Drop(false, -1);
+	m_pTarget = pActor;
+	for (TDoubleLinkedList<FLeftHandleIgnore>::TDoubleLinkedListNode* pNode = m_IgnoreActors.GetHead(); pNode; pNode = pNode->GetNextNode())
+	{
+		if (pNode->GetValue().pActor == pActor)
+		{
+			m_IgnoreActors.RemoveNode(pNode);
+			break;
+		}
 	}
+	m_pTarget->FlatComponent->SetMode(EFlatMode::FM_HumanHand);
+	pHuman->GetCapsuleComponent()->MoveIgnoreActors.AddUnique(m_pTarget);
+	if (!bInstant)
+	{
+		m_nState = 1;
+		m_fSway = 0.0f;
+	}
+	else
+	{
+		m_nState = 4;
+	}
+	m_pTarget->OnTakeLeftHandle();
+}
+
+void ULeftHandleComponent::Drop(bool bInventory, int32 Slot)
+{
+	if (!m_pTarget)
+	{
+		return;
+	}
+	if (bInventory)
+	{
+		m_nState = 5;
+		m_fHeight = 5.0f;
+		m_fDown = 5.0f;
+		m_nSlot = Slot;
+		return;
+	}
+	m_pTarget->SetActorRotation(FRotator(0.0f, m_pTarget->GetActorRotation().Yaw, 0.0f));
+	m_pTarget->GetPrimitiveComponent()->UpdateBounds();
+	m_pTarget->GetPrimitiveComponent()->SetPhysicsLinearVelocity(FVector::ZeroVector);
+	FVector vEyes;
+	FRotator rEyes;
+	pHuman->Controller->GetActorEyesViewPoint(vEyes, rEyes);
+	if (rEyes.Pitch > 180.0f && rEyes.Pitch < 300.0f)
+	{
+		rEyes.Pitch = 300.0f;
+	}
+	FHitResult Hit;
+	FVector vOrigin, vExtent;
+	m_pTarget->GetActorBounds(true, vOrigin, vExtent);
+	vOrigin -= m_pTarget->GetTargetLocation();
+	FCollisionQueryParams Params;
+	Params.AddIgnoredActor(m_pTarget);
+	Params.AddIgnoredActor(pHuman);
+	FVector vLocation;
+	bool bHit = GetWorld()->LineTraceSingleByChannel(Hit, vEyes, vEyes + rEyes.Vector() * pHuman->ActiveDistance, ECC_PhysicsBody, Params);
+	if (bHit && (Hit.ImpactNormal | FVector(0.0f, 0.0f, 1.0f)) > 0.75f)
+	{
+		vLocation = Hit.ImpactPoint - vOrigin;
+		vLocation.Z += (Hit.ImpactNormal.Z > 0.0f ? 1.0f : -1.0f) * vExtent.Z;
+		vLocation.Z += 1.0f;
+	}
+	else if (bHit && FMath::Abs(Hit.ImpactNormal | FVector(0.0f, 1.0f, 0.0f)) > 0.75f)
+	{
+		vLocation = Hit.ImpactPoint - vOrigin;
+		vLocation.Y += (Hit.ImpactNormal.Y > 0.0f ? 1.0f : -1.0f) * vExtent.Y;
+		vLocation.Z += 1.0f;
+	}
+	else if (bHit && FMath::Abs(Hit.ImpactNormal | FVector(1.0f, 0.0f, 0.0f)) > 0.75f)
+	{
+		vLocation = Hit.ImpactPoint - vOrigin;
+		vLocation.X += (Hit.ImpactNormal.X > 0.0f ? 1.0f : -1.0f) * vExtent.X;
+		vLocation.Z += 1.0f;
+	}
+	else if (GetWorld()->LineTraceSingleByChannel(Hit, vEyes, vEyes + rEyes.Vector() * pHuman->PassiveDistance, ECC_PhysicsBody, Params))
+	{
+		float fRadius = m_pTarget->GetPrimitiveComponent()->Bounds.GetBox().GetExtent().Size2D();
+		vLocation = Hit.Location - rEyes.Vector() - fRadius;
+	}
+	else
+	{
+		vLocation = vEyes + rEyes.Vector() * pHuman->PassiveDistance;
+	}
+	m_pTarget->SetActorLocation(vLocation);
+	m_pTarget->FlatComponent->m_ePendingMode = EFlatMode::FM_Free;
+	m_pTarget->FlatComponent->m_fPendingModeTime = 0.05f;
+	m_nState = 0;
+	bool bIgnored = false;
+	for (TDoubleLinkedList<FLeftHandleIgnore>::TDoubleLinkedListNode* pNode = m_IgnoreActors.GetHead(); pNode; pNode = pNode->GetNextNode())
+	{
+		if (pNode->GetValue().pActor == m_pTarget)
+		{
+			pNode->GetValue().fTime = 0.05f;
+			bIgnored = true;
+			break;
+		}
+	}
+	if (!bIgnored)
+	{
+		FLeftHandleIgnore Ignore;
+		Ignore.pActor = m_pTarget;
+		Ignore.fTime = 0.05f;
+		m_IgnoreActors.AddTail(Ignore);
+	}
+	m_pTarget = NULL;
+}
+
+AFlatActor* ULeftHandleComponent::GetTarget()
+{
+	return m_pTarget;
 }

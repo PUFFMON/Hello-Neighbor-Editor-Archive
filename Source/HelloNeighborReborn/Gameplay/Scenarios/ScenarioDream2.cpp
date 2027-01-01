@@ -1,29 +1,29 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Scenarios/ScenarioDream2.h"
 #include "HelloNeighborRebornGameMode.h"
+#include "Gameplay/Human/Human.h"
+#include "Gameplay/Weather.h"
+#include "UMG/Cursor.h"
 
-void AScenarioDream2::StartScenario()
+void AScenarioDream2::NotifyStart()
 {
-	SetWeather(3);
-	StopSosed(99999.0f);
-	StartMatine(TEXT("DreamCity"));
-	ShowCross(false);
-	if (APlayerController* PlayerController = GetPlayerController())
+	AWeather* pWeather = AWeather::FindWeather();
+	if (pWeather)
 	{
-		PlayerController->PlayerCameraManager->UnlockFOV();
+		pWeather->ApplyLighting(3);
 	}
+	StartMatine(TEXT("DreamCity"));
+	m_pHuman->GetPlayerController()->PlayerCameraManager->UnlockFOV();
+	UCursor* pCursor = UCursor::GetInstance();
+	if (pCursor) pCursor->Hide();
 }
 
-void AScenarioDream2::MatineFinished(const FString& Tag)
+void AScenarioDream2::NotifyFinish(const FString& tag)
 {
-	if (Tag == TEXT("DreamCity"))
+	if (tag == TEXT("DreamCity"))
 	{
-		ShowCross(true);
-		if (AHelloNeighborRebornGameMode* GameMode = GetWorld()->GetAuthGameMode<AHelloNeighborRebornGameMode>())
-		{
-			GameMode->NextRound();
-		}
+		UCursor* pCursor = UCursor::GetInstance();
+		if (pCursor) pCursor->Show();
+		GetGameMode()->RestoreLevel();
 	}
 }

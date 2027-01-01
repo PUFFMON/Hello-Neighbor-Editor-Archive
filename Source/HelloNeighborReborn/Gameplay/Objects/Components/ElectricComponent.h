@@ -1,13 +1,9 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
-#include "Components/ActorComponent.h"
+#include "HNTypes.h"
 #include "ElectricComponent.generated.h"
 
 class AElectric;
-
-DECLARE_DELEGATE(FOnElectric);
 
 UCLASS()
 class HELLONEIGHBORREBORN_API UElectricComponent : public UActorComponent
@@ -19,45 +15,32 @@ public:
 
 	virtual void BeginPlay() override;
 
-	/** Is there a chain of switched-on parents up to a generator? Does not look at the switch of this item. */
-	bool HasPower() const;
+	void UpdateElectricity();
+	bool IsGenerator();
+	bool IsElectricity();
+	void Connect(AElectric* pElectric);
+	void Disconnect(AElectric* pElectric);
+	void SetLight(bool bOn);
+	void SetLightOn(bool bOn);
 
-	/** Switched on and has power. */
-	bool IsPowered() const;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	TArray<AElectric*> m_ConnectTo;
 
-	/** Tells this item and everything behind it whether there is power. */
-	void Update();
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	TArray<AElectric*> m_Links;
 
-	/** Like Update, but without the animated change. */
-	void Restore();
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	bool m_bGenerator;
 
-	void Connect(AElectric* Parent);
-	void Disconnect(AElectric* Parent);
+	bool m_bEnabled;
+	bool m_bSavedEnabled[2];
+	bool m_bElectricity;
+	bool m_bBlocked;
 
-	static UElectricComponent* Find(const AActor* Actor);
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ElectricComponent")
-	TArray<AElectric*> ElectricParents;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ElectricComponent")
-	TArray<AElectric*> ElectricChilds;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ElectricComponent")
-	bool bGenerator;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ElectricComponent")
-	bool bLocalElectricity;
-
-	// Set by the item that owns this component
-	/** Power comes on while playing. If it is not set, OnSetOn is used. */
-	FOnElectric OnTurnOn;
-	/** Power goes off while playing. If it is not set, OnSetOff is used. */
-	FOnElectric OnTurnOff;
-	/** Switch to the powered state at once. */
-	FOnElectric OnSetOn;
-	/** Switch to the state without power at once. */
-	FOnElectric OnSetOff;
-
-	/** The value the item was placed with. */
-	bool bDefaultLocalElectricity;
+private:
+	void OnTransformCheck(int32 Index, bool* pResult);
+	void OnTransformSave(int32 Index);
+	void OnTransformSet(int32 Index, bool bInstant);
+	void OnWriteState(FArchive& Ar);
+	void OnReadState(FArchive& Ar);
 };

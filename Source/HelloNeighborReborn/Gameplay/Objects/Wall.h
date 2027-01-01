@@ -1,5 +1,3 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
 #include "Gameplay/Objects/FlatActor.h"
@@ -7,14 +5,6 @@
 
 class UStaticMeshComponent;
 
-enum EWallState
-{
-	WS_Whole,
-	WS_Pushed,
-	WS_Loose,
-};
-
-/** Piece of a wall that can be knocked out with the drill. */
 UCLASS()
 class HELLONEIGHBORREBORN_API AWall : public AFlatActor
 {
@@ -25,19 +15,15 @@ public:
 
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
+	virtual bool IsTakeable() override;
 
-	/** Pushes the piece out of the wall. */
-	void Push(const FVector& NewDirection);
+	void Drill(const FVector& Direction);
 
-	virtual bool CanTake() const override;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wall")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMeshComponent* StaticMeshComponent;
 
-	EWallState State;
-	FVector Direction;
-	/** How far it was pushed out. */
-	float Distance;
-	/** Time until the loose piece disappears. */
-	float Time;
+	int32 m_nState;
+	FVector m_vDirection;
+	float m_fDistance;
+	float m_fTimer;
 };

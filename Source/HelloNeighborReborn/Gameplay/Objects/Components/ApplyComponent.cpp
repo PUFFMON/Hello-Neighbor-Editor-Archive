@@ -1,5 +1,3 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Components/ApplyComponent.h"
 
@@ -9,7 +7,11 @@ UApplyComponent::UApplyComponent()
 	PrimaryComponentTick.bCanEverTick = false;
 }
 
-bool UApplyComponent::Execute(AActor* User, AFlatActor* HitActor, UPrimitiveComponent* HitComponent)
+bool UApplyComponent::MakeApply(AActor* pActor, AFlatActor* pTarget, UPrimitiveComponent* pComponent)
 {
-	return OnApply.IsBound() ? OnApply.Execute(User, HitActor, HitComponent) : false;
+	if (OnApply.IsBound())
+	{
+		return OnApply.Execute(pActor, pTarget, pComponent);
+	}
+	return false;
 }

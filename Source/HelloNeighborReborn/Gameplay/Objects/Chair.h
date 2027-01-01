@@ -1,13 +1,13 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
-#include "Framework/Types.h"
 #include "Gameplay/Objects/FlatActor.h"
 #include "Chair.generated.h"
 
 class ADoor;
+class UAnimationAsset;
+class AFlatActor;
 class UApplyComponent;
+class UPrimitiveComponent;
 class UStaticMeshComponent;
 
 UCLASS()
@@ -19,34 +19,38 @@ public:
 	AChair();
 
 	virtual void BeginPlay() override;
-	virtual void BeginDestroy() override;
-	virtual void Destroyed() override;
+	virtual void GoToInventory(AHuman* pHuman) override;
 
-	/** Puts the chair under the handle of a door. */
-	void SetDoor(ADoor* NewDoor);
-	void ClearDoor();
+	void SetDoor(ADoor* pDoor);
 
-	bool OnApply(AActor* User, AFlatActor* HitActor, UPrimitiveComponent* HitComponent);
-	void OnModeChanged(EFlatMode OldMode, EFlatMode NewMode);
-
-	void SaveChairState(int32 Slot);
-	void LoadChairState(int32 Slot, bool bReset);
-	void CompareChairState(int32 Slot, bool& bSame);
-	void SaveChairGame(FArchive& Ar);
-	void LoadChairGame(FArchive& Ar);
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chair")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMeshComponent* StaticMeshComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chair")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UApplyComponent* ApplyComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chair")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	ADoor* Door;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chair")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	FLocrot LockDoorDelta;
 
-	/** The two remembered states, see UHelperComponent. */
-	ADoor* SavedDoor[2];
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	FTransform m_TransformAboutDoor;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	UAnimationAsset* AnimSitDown;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	UAnimationAsset* AnimStandUp;
+
+	ADoor* trueDoor[2];
+
+private:
+	bool OnApply(AActor* pActor, AFlatActor* pFlat, UPrimitiveComponent* pComponent);
+	void OnTransformCheck(int32 Index, bool* pResult);
+	void OnTransformSave(int32 Index);
+	void OnTransformSet(int32 Index, bool bInstant);
+	void OnWriteState(FArchive& Ar);
+	void OnReadState(FArchive& Ar);
 };

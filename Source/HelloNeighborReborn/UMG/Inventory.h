@@ -1,12 +1,17 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
-#include "Blueprint/UserWidget.h"
+#include "HNTypes.h"
 #include "Inventory.generated.h"
 
 class AFlatActor;
+class AHuman;
 class UImage;
+
+struct FInventoryIgnore
+{
+	AFlatActor* pActor;
+	float fTime;
+};
 
 UCLASS()
 class HELLONEIGHBORREBORN_API UInventory : public UUserWidget
@@ -14,40 +19,39 @@ class HELLONEIGHBORREBORN_API UInventory : public UUserWidget
 	GENERATED_BODY()
 
 public:
-	/** The widget that is on screen. Set by AddSlot. */
-	static UInventory* Instance;
-
-	// The four slots and what is in them
-	TArray<UImage*> Slots;
-	TArray<AFlatActor*> Items;
-
-	/** Selected slot, -1 at the start. */
-	int32 Selected;
-
 	UInventory(const FObjectInitializer& ObjectInitializer);
 
-	/** First slot without a picture, or -1. */
-	int32 FindFreeSlot() const;
+	virtual void PostInitProperties() override;
+	virtual void NativeConstruct() override;
+	virtual void NativeDestruct() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
-	/** Puts the item into the first free slot and selects that slot. */
-	void AddItem(AFlatActor* Item);
+	bool Add(AFlatActor* pItem);
+	void SelectSlot(int32 NumSlot);
+	AFlatActor* Retrieve(int32* pNextSlot);
+	AFlatActor* GetCurrentItem();
+	int32 GetFreeSlot();
+	static UInventory* GetInventory(AHuman* pHuman);
+	AFlatActor* GetItem(int32 Index);
+	bool RestoreSlot(AFlatActor* pItem);
 
-	/** Empties the slot of this item. */
-	bool RemoveItem(AFlatActor* Item);
+	void TickIgnore(float DeltaTime);
 
-	/** Empties the selected slot. NextSlot: the next slot that has an item, or -1. */
-	bool RemoveSelected(int32& NextSlot);
-
-
-	friend class AHuman;
+	TArray<UImage*> m_Slots;
+	TArray<AFlatActor*> m_Items;
+	int32 m_nSelected;
+	TDoubleLinkedList<FInventoryIgnore> m_IgnoreItems;
+	AHuman* m_pHuman;
 
 protected:
-	UFUNCTION(BlueprintCallable, Category = "Hello Neighbor")
+	UFUNCTION(BlueprintCallable, Category = "Default")
 	void AddSlot(UImage* Image);
 
-	UFUNCTION(BlueprintImplementableEvent, Category = "Hello Neighbor")
+protected:
+	UFUNCTION(BlueprintImplementableEvent, Category = "Default")
 	void HideInventory();
 
-	UFUNCTION(BlueprintImplementableEvent, Category = "Hello Neighbor")
+protected:
+	UFUNCTION(BlueprintImplementableEvent, Category = "Default")
 	void ShowInventory(int32 SelectSlot);
 };

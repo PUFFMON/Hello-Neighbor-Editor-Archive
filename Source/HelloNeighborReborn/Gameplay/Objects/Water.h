@@ -1,20 +1,12 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
 #include "Gameplay/Objects/Electric.h"
 #include "Water.generated.h"
 
+class AFlatActor;
+class APhysicsVolume;
 class UMaterialInterface;
 class UStaticMeshComponent;
-
-UENUM(BlueprintType)
-enum class EWaterMode : uint8
-{
-	WM_Liquid,
-	WM_Ice,
-	WM_Disabled,
-};
 
 UCLASS()
 class HELLONEIGHBORREBORN_API AWater : public AElectric
@@ -31,26 +23,22 @@ public:
 
 	void SetMode(EWaterMode NewMode);
 
-	/** With power it is water, without it freezes. */
-	void OnSetOn();
-	void OnSetOff();
-
-	UPROPERTY(BlueprintReadOnly, Category = "Water")
+	UPROPERTY(BlueprintReadOnly)
 	UStaticMeshComponent* CubeComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Water")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UMaterialInterface* IceMaterial;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Water")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UMaterialInterface* WaterMaterial;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Water")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	EWaterMode Mode;
 
-	/** The items in the water. */
-	TArray<AFlatActor*> Items;
-	/** The swimming volume at the same place. */
-	APhysicsVolume* PhysicsVolume;
-	/** The items that were in the water from the start were looked up. */
-	int32 bItemsFound;
+	TArray<AFlatActor*> m_Objects;
+	APhysicsVolume* pPhysicsVolume;
+	bool m_bTicked;
+
+private:
+	void Refresh();
 };

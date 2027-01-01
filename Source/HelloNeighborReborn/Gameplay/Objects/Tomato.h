@@ -1,5 +1,3 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
 #include "Gameplay/Objects/FlatActor.h"
@@ -16,27 +14,28 @@ class HELLONEIGHBORREBORN_API ATomato : public AFlatActor
 public:
 	ATomato();
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tomato")
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMeshComponent* StaticMeshComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tomato")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMesh* TomatoMesh;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tomato")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMesh* TrashMesh;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tomato")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	bool bTrash;
 
-	/** bTrash of the two remembered states, see UHelperComponent. */
-	bool bSavedTrash[2];
+	bool m_bSavedTrash[2];
 
-	virtual void BeginPlay() override;
-
-	void OnCollide(AActor* OtherActor, const FVector& Impulse, const FHitResult& Hit);
-
-	void SaveTrashState(int32 Slot);
-	void LoadTrashState(int32 Slot, bool bReset);
-	void CompareTrashState(int32 Slot, bool& bSame);
-	void SerializeTrash(FArchive& Ar);
+private:
+	void OnHit(AActor* pOther, const FVector& NormalImpulse, const FHitResult& Hit);
+	void OnTransformCheck(int32 Index, bool* pResult);
+	void OnTransformSave(int32 Index);
+	void OnTransformSet(int32 Index, bool bInstant);
+	void OnWriteState(FArchive& Ar);
+	void OnReadState(FArchive& Ar);
 };

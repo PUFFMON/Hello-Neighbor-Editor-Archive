@@ -1,12 +1,10 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
-#include "GameFramework/Actor.h"
+#include "HNTypes.h"
 #include "Scenario.generated.h"
 
+class AHelloNeighborRebornGameMode;
 class AHuman;
-class APlayerController;
 class ASosed;
 
 UCLASS()
@@ -16,36 +14,37 @@ class HELLONEIGHBORREBORN_API AScenario : public AActor
 
 public:
 	AScenario();
+
 	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
 
-	/** A cutscene is over. The level calls OnFinishMatine for it. */
-	virtual void MatineFinished(const FString& Tag);
-	virtual void StartScenario();
-
-	/** 1 and 2: started by the game mode as a dream. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scenario")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	int32 DreamIndex;
 
-	/** The player of this level. */
-	AHuman* Human;
+public:
+	UFUNCTION(BlueprintCallable, Category = "Default")
+	void OnFinishMatine(const FString& tag);
 
-	/** The neighbour of this level. */
-	ASosed* Sosed;
+public:
+	UFUNCTION(BlueprintCallable, Category = "Default")
+	virtual void Skip();
 
-	UFUNCTION(BlueprintCallable, Category = "Hello Neighbor")
-	void OnFinishMatine(FString tag);
-
-	UFUNCTION(BlueprintCallable, Category = "Hello Neighbor")
+public:
+	UFUNCTION(BlueprintCallable, Category = "Default")
 	void Start();
+	void FindActors();
 
-	UFUNCTION(BlueprintImplementableEvent, Category = "Hello Neighbor")
+public:
+	UFUNCTION(BlueprintImplementableEvent, Category = "Default")
 	void StartMatine(const FString& tag);
 
 protected:
-	APlayerController* GetPlayerController() const;
-	void ShowCross(bool bShow) const;
+	virtual void NotifyFinish(const FString& tag);
+	virtual void NotifyStart();
 
-	/** The neighbour does nothing for the rest of the scene. */
-	void StopSosed(float Time) const;
-	static void SetWeather(int32 Number);
+	AHelloNeighborRebornGameMode* GetGameMode();
+
+	AHuman* m_pHuman;
+	ASosed* m_pSosed;
+	bool m_bStarted;
 };

@@ -1,100 +1,53 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Switcher.h"
-#include "Gameplay/Objects/Components/ElectricComponent.h"
-#include "Gameplay/Objects/Components/HelperComponent.h"
 #include "Gameplay/PuzzleSchool/Bullet.h"
-#include "Gameplay/Sosed/Sosed.h"
 #include "Gameplay/Objects/Components/ActionComponent.h"
+#include "Gameplay/Objects/Components/ElectricComponent.h"
+#include "Gameplay/Objects/Components/FlatComponent.h"
+#include "Gameplay/Objects/Components/HelperComponent.h"
+#include "Gameplay/Sosed/Sosed.h"
 
 ASwitcher::ASwitcher()
 {
 	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticMeshComponent"));
 	RootComponent = StaticMeshComponent;
 	StaticMeshComponent->SetCanEverAffectNavigation(false);
-	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Sosed, ECR_Ignore);
+	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Ignore);
 	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
-	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Human, ECR_Ignore);
-
+	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel3, ECR_Ignore);
 	PartComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PartComponent"));
 	PartComponent->SetCanEverAffectNavigation(false);
-	PartComponent->SetCollisionResponseToChannel(ECC_Sosed, ECR_Ignore);
+	PartComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Ignore);
 	PartComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
-	PartComponent->SetCollisionResponseToChannel(ECC_Human, ECR_Ignore);
-	PartComponent->AttachTo(StaticMeshComponent);
-
+	PartComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel3, ECR_Ignore);
+	PartComponent->AttachToComponent(StaticMeshComponent, FAttachmentTransformRules::KeepRelativeTransform);
 	ActionComponent = CreateDefaultSubobject<UActionComponent>(TEXT("ActionComponent"));
-	FlatComponent->Type = EFlatType::FT_Static;
-	Time = 0.5f;
-
 	ActionComponent->OnAction.BindUObject(this, &ASwitcher::OnAction);
-	FlatComponent->OnCollide.AddUObject(this, &ASwitcher::OnCollide);
-	HelperComponent->OnSaveState.AddUObject(this, &ASwitcher::SaveSwitcherState);
-	HelperComponent->OnLoadState.AddUObject(this, &ASwitcher::LoadSwitcherState);
-	HelperComponent->OnCompareState.AddUObject(this, &ASwitcher::CompareSwitcherState);
-	HelperComponent->OnSaveGame.AddUObject(this, &ASwitcher::SerializeSwitcher);
-	HelperComponent->OnLoadGame.AddUObject(this, &ASwitcher::SerializeSwitcher);
+	HelperComponent->OnTransformSave.AddUObject(this, &ASwitcher::OnTransformSave);
+	HelperComponent->OnTransformSet.AddUObject(this, &ASwitcher::OnTransformSet);
+	HelperComponent->OnTransformCheck.AddUObject(this, &ASwitcher::OnTransformCheck);
+	FlatComponent->Type = EFlatType::FT_Static;
+	FlatComponent->OnFlatHit.AddUObject(this, &ASwitcher::OnHit);
+	Time = 0.5f;
 }
 
 void ASwitcher::BeginPlay()
 {
 	Super::BeginPlay();
 
-	const FTransform Relative = PartComponent->GetRelativeTransform();
-	StartLocation = Relative.GetLocation();
-	StartRotation = Relative.Rotator();
-	if (ElectricComponent->bLocalElectricity)
+	m_rStartRotation = PartComponent->GetRelativeTransform().Rotator();
+	m_vStartLocation = PartComponent->GetRelativeTransform().GetLocation();
+	if (!ElectricComponent->m_bEnabled)
 	{
-		SetOn();
+		OffLight();
 	}
 	else
 	{
-		SetOff();
+		OnLight();
 	}
-	SaveSwitcherState(0);
-}
-
-void ASwitcher::SetOn()
-{
-	State = SS_On;
-	Blend = 1.0f;
-	PartComponent->SetRelativeLocationAndRotation(StartLocation + Delta.Location, StartRotation + Delta.Rotation);
-	ElectricComponent->bLocalElectricity = true;
-	ElectricComponent->Restore();
-}
-
-void ASwitcher::SetOff()
-{
-	State = SS_Off;
-	Blend = 0.0f;
-	PartComponent->SetRelativeLocationAndRotation(StartLocation, StartRotation);
-	ElectricComponent->bLocalElectricity = false;
-	ElectricComponent->Restore();
-}
-
-void ASwitcher::OnAction(AActor* User, UPrimitiveComponent* HitComponent)
-{
-	const bool bNotifySosed = !(User && User->IsA(ASosed::StaticClass()));
-	if (State == SS_On || State == SS_TurningOn)
+	for (int32 i = 0; i < 2; i++)
 	{
-		PlayItemSound(this, OffSound, true, bNotifySosed);
-		State = SS_TurningOff;
-	}
-	else
-	{
-		PlayItemSound(this, OnSound, true, bNotifySosed);
-		State = SS_TurningOn;
-	}
-}
-
-void ASwitcher::OnCollide(AActor* OtherActor, const FVector& Impulse, const FHitResult& Hit)
-{
-	// A bullet of the toy gun flips the power, but the original does not move the handle
-	if (OtherActor && OtherActor->IsA(ABullet::StaticClass()))
-	{
-		ElectricComponent->bLocalElectricity = !ElectricComponent->bLocalElectricity;
-		ElectricComponent->Update();
+		OnTransformSave(i);
 	}
 }
 
@@ -102,80 +55,123 @@ void ASwitcher::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
-	if (State == SS_TurningOn)
+	if (m_eState == SWS_TURNING_OFF)
 	{
-		Blend += DeltaSeconds / Time;
-		if (Blend >= 1.0f)
+		m_fProgress -= DeltaSeconds / Time;
+		if (m_fProgress > 0.0f)
 		{
-			State = SS_On;
-			Blend = 1.0f;
-			PartComponent->SetRelativeLocationAndRotation(StartLocation + Delta.Location, StartRotation + Delta.Rotation);
-			ElectricComponent->bLocalElectricity = true;
-			ElectricComponent->Update();
-			return;
-		}
-	}
-	else if (State == SS_TurningOff)
-	{
-		Blend -= DeltaSeconds / Time;
-		if (Blend <= 0.0f)
-		{
-			State = SS_Off;
-			Blend = 0.0f;
-			PartComponent->SetRelativeLocationAndRotation(StartLocation, StartRotation);
-			ElectricComponent->bLocalElectricity = false;
-			ElectricComponent->Update();
-			return;
-		}
-	}
-	else
-	{
-		return;
-	}
-	PartComponent->SetRelativeLocationAndRotation(StartLocation + Delta.Location * Blend, StartRotation + Delta.Rotation.GetNormalized() * Blend);
-}
-
-void ASwitcher::SaveSwitcherState(int32 Slot)
-{
-	bSavedOff[Slot] = !ElectricComponent->bLocalElectricity;
-}
-
-void ASwitcher::LoadSwitcherState(int32 Slot, bool bReset)
-{
-	if (bReset)
-	{
-		if (bSavedOff[Slot])
-		{
-			SetOff();
+			PartComponent->SetRelativeRotation(FMath::Lerp(m_rStartRotation, m_rStartRotation + Delta.Rotation, m_fProgress));
+			PartComponent->SetRelativeLocation(FMath::Lerp(m_vStartLocation, m_vStartLocation + Delta.Location, m_fProgress));
 		}
 		else
 		{
-			SetOn();
+			ChangeState(CS_CHANGE1);
+			OffLight();
 		}
 	}
-	else if (bSavedOff[Slot])
+	else if (m_eState == SWS_TURNING_ON)
 	{
-		if (State == SS_On || State == SS_TurningOn)
+		m_fProgress += DeltaSeconds / Time;
+		if (m_fProgress < 1.0f)
 		{
-			State = SS_TurningOff;
+			PartComponent->SetRelativeRotation(FMath::Lerp(m_rStartRotation, m_rStartRotation + Delta.Rotation, m_fProgress));
+			PartComponent->SetRelativeLocation(FMath::Lerp(m_vStartLocation, m_vStartLocation + Delta.Location, m_fProgress));
+		}
+		else
+		{
+			OnLight();
+			ChangeState(CS_CHANGE1);
 		}
 	}
-	else if (State == SS_Off || State == SS_TurningOff)
+}
+
+void ASwitcher::OnLight()
+{
+	m_eState = SWS_ON;
+	m_fProgress = 1.0f;
+	PartComponent->SetRelativeLocation(m_vStartLocation + Delta.Location);
+	PartComponent->SetRelativeRotation(m_rStartRotation + Delta.Rotation);
+	ElectricComponent->m_bEnabled = true;
+}
+
+void ASwitcher::OffLight()
+{
+	m_eState = SWS_OFF;
+	m_fProgress = 0.0f;
+	PartComponent->SetRelativeLocation(m_vStartLocation);
+	PartComponent->SetRelativeRotation(m_rStartRotation);
+	ElectricComponent->m_bEnabled = false;
+}
+
+void ASwitcher::OnTransformCheck(int32 Index, bool* pResult)
+{
+	if (*pResult)
 	{
-		State = SS_TurningOn;
+		*pResult = m_bSavedOff[Index] == !ElectricComponent->m_bEnabled;
 	}
 }
 
-void ASwitcher::CompareSwitcherState(int32 Slot, bool& bSame)
+void ASwitcher::OnTransformSave(int32 Index)
 {
-	if (bSame)
+	m_bSavedOff[Index] = !ElectricComponent->m_bEnabled;
+}
+
+void ASwitcher::OnTransformSet(int32 Index, bool bInstant)
+{
+	if (bInstant)
 	{
-		bSame = bSavedOff[Slot] == !ElectricComponent->bLocalElectricity;
+		if (m_bSavedOff[Index])
+		{
+			OffLight();
+		}
+		else
+		{
+			OnLight();
+		}
+	}
+	else if (m_bSavedOff[Index])
+	{
+		SwitchOff();
+	}
+	else
+	{
+		SwitchOn();
 	}
 }
 
-void ASwitcher::SerializeSwitcher(FArchive& Ar)
+void ASwitcher::OnAction(AActor* pActor, UPrimitiveComponent* pComponent)
 {
-	Ar << bSavedOff[0];
-	Ar << bSavedOff[1];
+	if (IsOnOrTurningOn())
+	{
+		PlaySound(OffSound, true, !(pActor && pActor->GetClass()->IsChildOf<ASosed>()), GetCenter());
+		SwitchOff();
+	}
+	else
+	{
+		PlaySound(OnSound, true, !(pActor && pActor->GetClass()->IsChildOf<ASosed>()), GetCenter());
+		SwitchOn();
+	}
+}
+
+void ASwitcher::OnHit(AActor* pOtherActor, const FVector& NormalImpulse, const FHitResult& Hit)
+{
+	if (pOtherActor && pOtherActor->GetClass()->IsChildOf<ABullet>())
+	{
+		ElectricComponent->m_bEnabled = !ElectricComponent->m_bEnabled;
+	}
+}
+
+bool ASwitcher::IsOn()
+{
+	return m_eState == SWS_ON;
+}
+
+bool ASwitcher::IsOff()
+{
+	return m_eState == SWS_OFF;
+}
+
+bool ASwitcher::IsOffOrTurningOff()
+{
+	return m_eState == SWS_OFF || m_eState == SWS_TURNING_OFF;
 }

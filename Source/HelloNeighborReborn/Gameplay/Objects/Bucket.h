@@ -1,11 +1,10 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
 #include "Gameplay/Objects/FlatActor.h"
 #include "Bucket.generated.h"
 
 class ADoor;
+class ASosed;
 class UApplyComponent;
 class UStaticMeshComponent;
 
@@ -18,31 +17,30 @@ public:
 	ABucket();
 
 	virtual void BeginPlay() override;
-	virtual void BeginDestroy() override;
-	virtual void Destroyed() override;
+	virtual void GoToInventory(AHuman* pHuman) override;
 
-	/** Puts the bucket above a door. */
-	void SetDoor(ADoor* NewDoor);
-	void ClearDoor();
+	void SetDoor(ADoor* pDoor);
+	void Fall(AHuman* pHuman);
 
-	bool OnApply(AActor* User, AFlatActor* HitActor, UPrimitiveComponent* HitComponent);
-	void OnModeChanged(EFlatMode OldMode, EFlatMode NewMode);
-
-	void SaveBucketState(int32 Slot);
-	void LoadBucketState(int32 Slot, bool bReset);
-	void CompareBucketState(int32 Slot, bool& bSame);
-	void SaveBucketGame(FArchive& Ar);
-	void LoadBucketGame(FArchive& Ar);
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bucket")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMeshComponent* StaticMeshComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bucket")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UApplyComponent* ApplyComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bucket")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	ADoor* Door;
 
-	/** The two remembered states, see UHelperComponent. */
-	ADoor* SavedDoor[2];
+	UPROPERTY(EditAnywhere)
+	FLocrot DoorDelta;
+
+	ADoor* trueDoor[2];
+
+private:
+	bool OnApply(AActor* pActor, AFlatActor* pFlat, UPrimitiveComponent* pComponent);
+	void OnTransformCheck(int32 Index, bool* pResult);
+	void OnTransformSave(int32 Index);
+	void OnTransformSet(int32 Index, bool bInstant);
+	void OnWriteState(FArchive& Ar);
+	void OnReadState(FArchive& Ar);
 };

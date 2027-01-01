@@ -1,11 +1,11 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Scenarios/ScenarioEnding.h"
+#include "Gameplay/Music.h"
 #include "Gameplay/Human/Human.h"
 #include "Gameplay/Human/LeftHandleComponent.h"
 #include "Gameplay/Objects/FlatActor.h"
-#include "Gameplay/World/Music.h"
+#include "Gameplay/Objects/Components/FlatComponent.h"
+#include "UMG/Cursor.h"
 
 AScenarioEnding::AScenarioEnding()
 {
@@ -14,81 +14,66 @@ AScenarioEnding::AScenarioEnding()
 void AScenarioEnding::BeginPlay()
 {
 	Super::BeginPlay();
-	State = 0;
-}
 
-void AScenarioEnding::StartScenario()
-{
-	APlayerController* PlayerController = GetPlayerController();
-	if (!PlayerController)
-	{
-		return;
-	}
-
-	ToLocation = FVector(1034.2f, 1105.3f, 329.6f);
-	ToRotation = FRotator(-13.0f, -88.0f, 0.0f);
-	FromLocation = Human->GetActorLocation() + FVector(0.0f, 0.0f, Human->BaseEyeHeight);
-	FromRotation = Human->GetControlRotation();
-	State = 1;
-
-	Human->GetCharacterMovement()->Deactivate();
-	ShowCross(false);
-	PlayerController->PlayerCameraManager->UnlockFOV();
-	Human->DisableInput(PlayerController);
-	if (AFlatActor* Item = Human->LeftHandleComponent->Item)
-	{
-		Human->LeftHandleComponent->Release(false, -1);
-		Item->FlatComponent->SetMode(EFlatMode::FM_Delete);
-	}
-	if (AMusic* Music = FindFirstActor<AMusic>())
-	{
-		Music->StartEnding();
-	}
-	StopSosed(99999.0f);
+	m_nState = 0;
 }
 
 void AScenarioEnding::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	if (State != 1)
+
+	if (m_nState == 1)
 	{
-		return;
-	}
-
-	Blend = FMath::Min(Blend + DeltaSeconds * 2.0f, 1.0f);
-	if (APlayerController* PlayerController = GetPlayerController())
-	{
-		PlayerController->SetControlRotation(FMath::Lerp(FromRotation, ToRotation, Blend));
-	}
-	Human->SetActorLocation(FMath::Lerp(FromLocation, ToLocation, Blend) - FVector(0.0f, 0.0f, Human->BaseEyeHeight));
-
-	if (Blend >= 1.0f)
-	{
-		State = 2;
-		StartMatine(TEXT("Ending"));
-
-		// The original destroys him here. But the traps, the inventory and others still use him,
-		// and that crashes as soon as the garbage collection runs during the cutscene.
-		Human->DetachFromControllerPendingDestroy();
-		Human->SetActorHiddenInGame(true);
-		Human->SetActorEnableCollision(false);
-		Human->SetActorTickEnabled(false);
-		Human->GetCharacterMovement()->SetComponentTickEnabled(false);
-
-		for (AActor* Actor : RemoveObjects)
+		m_fAlpha += DeltaSeconds * 2.0f;
+		if (m_fAlpha >= 1.0f)
 		{
-			if (Actor)
+			m_fAlpha = 1.0f;
+		}
+		m_pHuman->GetPlayerController()->SetControlRotation(FMath::Lerp(m_rStartRotation, m_rTargetRotation, m_fAlpha));
+		m_pHuman->SetActorLocation(FMath::Lerp(m_vStartLocation, m_vTargetLocation, m_fAlpha) - FVector(0.0f, 0.0f, m_pHuman->BaseEyeHeight));
+		if (m_fAlpha >= 1.0f)
+		{
+			m_nState = 2;
+			StartMatine(TEXT("Ending"));
+			m_pHuman->Destroy();
+			for (int32 i = 0; i < RemoveObjects.Num(); i++)
 			{
-				Actor->Destroy();
+				RemoveObjects[i]->Destroy();
 			}
 		}
 	}
 }
 
-void AScenarioEnding::MatineFinished(const FString& Tag)
+void AScenarioEnding::NotifyFinish(const FString& tag)
 {
-	if (Tag == TEXT("Ending"))
+	if (tag == TEXT("Ending") || tag == TEXT("ending"))
 	{
-		UGameplayStatics::OpenLevel(this, TEXT("Mainmenu"));
+		UGameplayStatics::OpenLevel(GetWorld(), TEXT("Intro_map"));
+	}
+}
+
+void AScenarioEnding::NotifyStart()
+{
+	m_nState = 1;
+	m_fAlpha = 0.0f;
+	m_vTargetLocation = FVector(1034.2f, 1105.3f, 329.6f);
+	m_rTargetRotation = FRotator(-13.0f, -88.0f, 0.0f);
+	m_vStartLocation = m_pHuman->GetActorLocation() + FVector(0.0f, 0.0f, m_pHuman->BaseEyeHeight);
+	m_rStartRotation = m_pHuman->GetControlRotation();
+	m_pHuman->GetCharacterMovement()->Deactivate();
+	UCursor* pCursor = UCursor::GetInstance();
+	if (pCursor) pCursor->Hide();
+	m_pHuman->GetPlayerController()->PlayerCameraManager->UnlockFOV();
+	m_pHuman->DisableInput(m_pHuman->GetPlayerController());
+	if (m_pHuman->LeftHandleComponent->GetTarget())
+	{
+		AFlatActor* pTarget = m_pHuman->LeftHandleComponent->GetTarget();
+		m_pHuman->LeftHandleComponent->Drop(false, -1);
+		pTarget->GetFlatComponent()->SetMode(EFlatMode::FM_Delete);
+	}
+	AMusic* pMusic = AMusic::FindMusic();
+	if (pMusic)
+	{
+		pMusic->SetTargetMusic(NULL, true);
 	}
 }

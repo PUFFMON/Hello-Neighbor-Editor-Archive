@@ -1,10 +1,11 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #include "HelloNeighborReborn.h"
 #include "Gameplay/PuzzleSchool/SchoolBoard.h"
+#include "Components/BoxComponent.h"
+#include "Framework/FlatStatics.h"
 #include "Gameplay/Human/Human.h"
-#include "Gameplay/Objects/BoardMagnet.h"
+#include "Gameplay/Objects/Components/FlatComponent.h"
 #include "Gameplay/Objects/Dummy.h"
+#include "Gameplay/PuzzleSchool/BoardMagnet.h"
 #include "Gameplay/PuzzleSchool/ChildPapep.h"
 #include "Gameplay/PuzzleSchool/Rifle.h"
 
@@ -12,190 +13,210 @@ ASchoolBoard::ASchoolBoard()
 {
 	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticMeshComponent"));
 	RootComponent = StaticMeshComponent;
-
 	BoardZone = CreateDefaultSubobject<UBoxComponent>(TEXT("BoardZone"));
-	BoardZone->AttachTo(StaticMeshComponent);
+	BoardZone->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
 	BoardZone->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-	BoardZone->SetCollisionResponseToChannel(ECC_Human, ECR_Overlap);
+	BoardZone->SetCollisionResponseToChannel(ECC_GameTraceChannel3, ECR_Overlap);
 	BoardZone->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Ignore);
-
 	DropZone = CreateDefaultSubobject<UBoxComponent>(TEXT("DropZone"));
-	DropZone->AttachTo(StaticMeshComponent);
+	DropZone->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
 	DropZone->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-	DropZone->SetCollisionResponseToChannel(ECC_Human, ECR_Overlap);
+	DropZone->SetCollisionResponseToChannel(ECC_GameTraceChannel3, ECR_Overlap);
 	DropZone->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Ignore);
-
 	TeacherZone = CreateDefaultSubobject<UBoxComponent>(TEXT("TeacherZone"));
-	TeacherZone->AttachTo(StaticMeshComponent);
+	TeacherZone->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
 	TeacherZone->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-	TeacherZone->SetCollisionResponseToChannel(ECC_Human, ECR_Overlap);
+	TeacherZone->SetCollisionResponseToChannel(ECC_GameTraceChannel3, ECR_Overlap);
 	TeacherZone->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Ignore);
-
 	Slot1 = CreateDefaultSubobject<UBoxComponent>(TEXT("Slot1"));
 	Slot1->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Ignore);
-	Slot1->AttachTo(StaticMeshComponent);
-
+	Slot1->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
 	Slot2 = CreateDefaultSubobject<UBoxComponent>(TEXT("Slot2"));
 	Slot2->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Ignore);
-	Slot2->AttachTo(StaticMeshComponent);
-
+	Slot2->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
 	Slot3 = CreateDefaultSubobject<UBoxComponent>(TEXT("Slot3"));
 	Slot3->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Ignore);
-	Slot3->AttachTo(StaticMeshComponent);
+	Slot3->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
+	FlatComponent->OnFlatHit.AddUObject(this, &ASchoolBoard::OnHit);
 	FlatComponent->Type = EFlatType::FT_Static;
-
-	FlatComponent->OnCollide.AddUObject(this, &ASchoolBoard::OnCollide);
-}
-
-static void OverlapBox(const UWorld* World, const UPrimitiveComponent* Component, const AActor* IgnoredActor, TArray<FOverlapResult>& OutOverlaps)
-{
-	FCollisionQueryParams Params;
-	if (IgnoredActor)
-	{
-		Params.AddIgnoredActor(IgnoredActor);
-	}
-	World->OverlapMultiByChannel(OutOverlaps, Component->Bounds.Origin, FQuat::Identity, ECC_PhysicsBody, FCollisionShape::MakeBox(Component->Bounds.BoxExtent), Params);
 }
 
 void ASchoolBoard::BeginPlay()
 {
-	Super::BeginPlay();
-	Unknown_470 = 0;
-	Human = AHuman::Get();
-	bDummy = false;
-	DummyTime = FMath::FRand();
+	AFlatActor::BeginPlay();
+	m_fTime = 0.0f;
+	m_fDropTime = 0.0f;
+	m_pHuman = AHuman::FindHuman();
+	m_fTeacherTime = UFlatStatics::Random(0.0f, 1.0f);
+	m_bTeacher = false;
 }
 
-bool ASchoolBoard::HasMagnet(const UBoxComponent* Slot, const FString& Key) const
+bool ASchoolBoard::CheckSlots()
 {
-	TArray<FOverlapResult> Overlaps;
-	OverlapBox(GetWorld(), Slot, nullptr, Overlaps);
-	for (const FOverlapResult& Overlap : Overlaps)
+	bool bSolved = true;
+	for (int32 i = 0; i < 3; i++)
 	{
-		const ABoardMagnet* Magnet = Cast<ABoardMagnet>(Overlap.GetActor());
-		if (Magnet && Magnet->Key == Key)
+		FString Key;
+		FBox Box;
+		if (i == 0)
 		{
-			return true;
+			Box = Slot1->Bounds.GetBox();
+			Key = Slot1Key;
 		}
-	}
-	return false;
-}
-
-bool ASchoolBoard::IsSolved() const
-{
-	return HasMagnet(Slot1, Slot1Key) && HasMagnet(Slot2, Slot2Key) && HasMagnet(Slot3, Slot3Key) && !FindFirstActor<ARifle>();
-}
-
-void ASchoolBoard::GiveReward()
-{
-	FVector Eyes;
-	FRotator View;
-	Human->GetActorEyesViewPoint(Eyes, View);
-	GetWorld()->SpawnActor<AFlatActor>(RewardClass, Eyes + View.Vector() * 20.0f + FVector(0.0f, 0.0f, 40.0f), FRotator::ZeroRotator);
-}
-
-void ASchoolBoard::ThrowPaper()
-{
-	for (int32 Index = 0; Index < Papers.Num() && Papers.Num() > 15;)
-	{
-		AChildPapep* Paper = Papers[Index];
-		if (!Paper || Paper->IsPendingKill())
+		else if (i == 1)
 		{
-			Papers.RemoveAt(Index);
-		}
-		else if (Paper->FlatComponent->Mode == EFlatMode::FM_Free)
-		{
-			Paper->Destroy();
-			Papers.RemoveAt(Index);
+			Box = Slot2->Bounds.GetBox();
+			Key = Slot2Key;
 		}
 		else
 		{
-			++Index;
+			Box = Slot3->Bounds.GetBox();
+			Key = Slot3Key;
+		}
+		FCollisionShape Shape = FCollisionShape::MakeBox(Box.GetExtent());
+		TArray<FOverlapResult> Overlaps;
+		FCollisionQueryParams Params;
+		Params.AddIgnoredActor(this);
+		bool bFound = false;
+		if (GetWorld()->OverlapMultiByChannel(Overlaps, Box.GetCenter(), FRotator::ZeroRotator.Quaternion(), ECC_PhysicsBody, Shape, Params))
+		{
+			for (int32 j = 0; j < Overlaps.Num(); j++)
+			{
+				if (Overlaps[j].GetActor())
+				{
+					ABoardMagnet* pMagnet = Cast<ABoardMagnet>(Overlaps[j].GetActor());
+					if (pMagnet && pMagnet->Key == Key)
+					{
+						bFound = true;
+						break;
+					}
+				}
+			}
+		}
+		if (!bFound)
+		{
+			bSolved = false;
+			break;
 		}
 	}
-
-	Time = FMath::FRandRange(0.25f, 0.75f);
-	if (Drops.Num() == 0)
+	for (TGameObjectIterator<ARifle> It; It; ++It)
 	{
-		return;
+		if (It->IsActorInitialized())
+		{
+			bSolved = false;
+		}
 	}
-	const FPaperDropData& Drop = Drops[FMath::Rand() % Drops.Num()];
-	AFlatActor* Item = GetWorld()->SpawnActor<AFlatActor>(Drop.Class, FVector(0.0f, 0.0f, -3000.0f), FRotator::ZeroRotator);
-	if (!Item)
-	{
-		return;
-	}
-
-	Item->SetActorLocation(FMath::RandPointInBox(DropZone->Bounds.GetBox()));
-	Item->FlatComponent->Restore = EFlatRestore::FR_Default;
-	const FVector Target = FMath::RandPointInBox(BoardZone->Bounds.GetBox().ExpandBy(-50.0f)) + FVector(0.0f, 0.0f, 300.0f);
-	const FVector Direction = (Target - Item->GetActorLocation()).GetSafeNormal();
-	Item->GetRootPrimitive()->SetPhysicsLinearVelocity(Direction * Drop.Speed);
-	Item->SetActorRotation(FRotator(0.0f, Direction.Rotation().Yaw, 0.0f));
-	if (Item->GetClass() != *RewardClass)
-	{
-		Papers.Add(Cast<AChildPapep>(Item));
-	}
+	return bSolved;
 }
 
 void ASchoolBoard::Tick(float DeltaSeconds)
 {
-	Super::Tick(DeltaSeconds);
-
-	Time -= DeltaSeconds;
-	if (Time <= 0.0f && Human)
+	AFlatActor::Tick(DeltaSeconds);
+	m_fDropTime -= DeltaSeconds;
+	if (m_fDropTime <= 0.0f && m_pHuman)
 	{
-		if (IsSolved())
+		if (!CheckSlots())
 		{
-			GiveReward();
-		}
-		else if (BoardZone->IsOverlappingActor(Human) && !bDummy)
-		{
-			const FVector ToBoard = (BoardZone->Bounds.Origin - DropZone->Bounds.Origin).GetSafeNormal();
-			if (FVector::DotProduct(ToBoard, Human->GetActorRotation().Vector()) > 0.75f)
+			if (BoardZone->IsOverlappingActor(m_pHuman))
 			{
-				ThrowPaper();
+				FVector vBoard = (BoardZone->Bounds.GetBox().GetCenter() - DropZone->Bounds.GetBox().GetCenter()).GetSafeNormal();
+				if ((vBoard | m_pHuman->GetActorRotation().Vector()) > 0.75f && !m_bTeacher)
+				{
+					if (m_Papers.Num() > 15)
+					{
+						for (int32 i = 0; i < m_Papers.Num(); i++)
+						{
+							if (m_Papers[i]->FlatComponent->Mode == EFlatMode::FM_Free || !m_Papers[i]->IsValidLowLevel() || m_Papers[i]->IsPendingKill())
+							{
+								if (m_Papers[i]->IsValidLowLevel() && !m_Papers[i]->IsPendingKill())
+								{
+									m_Papers[i]->Destroy();
+								}
+								m_Papers.RemoveAt(i);
+								i--;
+								if (m_Papers.Num() < 16)
+								{
+									break;
+								}
+							}
+						}
+					}
+					m_fDropTime = UFlatStatics::Random(0.25f, 0.75f);
+					FBox DropBox = DropZone->Bounds.GetBox();
+					FVector vHidden(0.0f, 0.0f, -3000.0f);
+					int32 nDrop = UFlatStatics::RandomInt(Drops.Num());
+					AFlatActor* pPaper = Cast<AFlatActor>(GetWorld()->SpawnActor(Drops[nDrop].Class, &vHidden, &FRotator::ZeroRotator));
+					pPaper->SetActorLocation(FVector(UFlatStatics::Random(DropBox.Min.X, DropBox.Max.X), UFlatStatics::Random(DropBox.Min.Y, DropBox.Max.Y), UFlatStatics::Random(DropBox.Min.Z, DropBox.Max.Z)));
+					pPaper->GetFlatComponent()->m_bDestroyOnRestore = true;
+					FBox BoardBox = BoardZone->Bounds.GetBox().ExpandBy(-50.0f);
+					float fX = UFlatStatics::Random(BoardBox.Min.X, BoardBox.Max.X);
+					float fY = UFlatStatics::Random(BoardBox.Min.Y, BoardBox.Max.Y);
+					float fZ = UFlatStatics::Random(BoardBox.Min.Z, BoardBox.Max.Z) + 300.0f;
+					FVector vTarget(fX, fY, fZ);
+					pPaper->GetPrimitiveComponent()->SetPhysicsLinearVelocity((vTarget - pPaper->GetActorLocation()).GetSafeNormal() * Drops[nDrop].Speed);
+					pPaper->SetActorRotation(FRotator(0.0f, (vTarget - pPaper->GetActorLocation()).GetSafeNormal().ToOrientationRotator().Yaw, 0.0f));
+					if (pPaper->GetClass() != RewardClass)
+					{
+						AChildPapep* pChild = Cast<AChildPapep>(pPaper);
+						m_Papers.Add(pChild);
+					}
+				}
 			}
 		}
-	}
-
-	DummyTime -= DeltaSeconds;
-	if (DummyTime <= 0.0f)
-	{
-		// Stays below 0, so from now on it looks in every frame
-		DummyTime = FMath::Fmod(DummyTime, 1.0f);
-		bDummy = false;
-		TArray<FOverlapResult> Overlaps;
-		OverlapBox(GetWorld(), TeacherZone, nullptr, Overlaps);
-		for (const FOverlapResult& Overlap : Overlaps)
+		else
 		{
-			if (Cast<ADummy>(Overlap.GetActor()))
+			FVector vEyes;
+			FRotator rView;
+			m_pHuman->GetActorEyesViewPoint(vEyes, rView);
+			rView.Pitch = 0.0f;
+			rView.Roll = 0.0f;
+			FVector vLocation = vEyes + rView.Vector() * 20.0f;
+			vLocation.Z += 40.0f;
+			GetWorld()->SpawnActor(RewardClass, &vLocation, &FRotator::ZeroRotator);
+		}
+	}
+	m_fTeacherTime -= DeltaSeconds;
+	if (m_fTeacherTime <= 0.0f)
+	{
+		m_fTeacherTime = fmodf(m_fTeacherTime, 1.0f);
+		m_bTeacher = false;
+		TArray<FOverlapResult> Overlaps;
+		if (GetWorld()->OverlapMultiByChannel(Overlaps, TeacherZone->Bounds.GetBox().GetCenter(), FRotator::ZeroRotator.Quaternion(), ECC_PhysicsBody, FCollisionShape::MakeBox(TeacherZone->Bounds.GetBox().GetExtent())))
+		{
+			for (int32 i = 0; i < Overlaps.Num(); i++)
 			{
-				bDummy = true;
-				break;
+				if (Overlaps[i].GetActor() && Overlaps[i].GetActor()->IsA(ADummy::StaticClass()))
+				{
+					m_bTeacher = true;
+					break;
+				}
 			}
 		}
 	}
 }
 
-void ASchoolBoard::OnCollide(AActor* OtherActor, const FVector& Impulse, const FHitResult& Hit)
+void ASchoolBoard::OnHit(AActor* pOther, const FVector& NormalImpulse, const FHitResult& Hit)
 {
-	// A hard hit makes the magnets fall off
-	UPrimitiveComponent* Root = GetRootPrimitive();
-	const FBodyInstance* Body = Root->GetBodyInstance();
-	if (!Body || Impulse.Size() / Body->GetBodyMass() < 100.0f)
+	UPrimitiveComponent* pPrimitive = GetPrimitiveComponent();
+	if (NormalImpulse.Size() / pPrimitive->GetBodyInstance()->GetBodyMass() >= 100.0f)
 	{
-		return;
-	}
-
-	TArray<FOverlapResult> Overlaps;
-	OverlapBox(GetWorld(), Root, this, Overlaps);
-	for (const FOverlapResult& Overlap : Overlaps)
-	{
-		ABoardMagnet* Magnet = Cast<ABoardMagnet>(Overlap.GetActor());
-		if (Magnet && Magnet->FlatComponent->Mode == EFlatMode::FM_Fixed)
+		FCollisionShape Shape = FCollisionShape::MakeBox(GetPrimitiveComponent()->Bounds.GetBox().GetExtent());
+		TArray<FOverlapResult> Overlaps;
+		FCollisionQueryParams Params;
+		Params.AddIgnoredActor(this);
+		if (GetWorld()->OverlapMultiByChannel(Overlaps, GetPrimitiveComponent()->Bounds.GetBox().GetCenter(), FRotator::ZeroRotator.Quaternion(), ECC_PhysicsBody, Shape, Params))
 		{
-			Magnet->FlatComponent->SetMode(EFlatMode::FM_Free);
+			for (int32 i = 0; i < Overlaps.Num(); i++)
+			{
+				if (Overlaps[i].GetActor())
+				{
+					ABoardMagnet* pMagnet = Cast<ABoardMagnet>(Overlaps[i].GetActor());
+					if (pMagnet && pMagnet->GetFlatComponent()->Mode == EFlatMode::FM_Fixed)
+					{
+						pMagnet->GetFlatComponent()->SetMode(EFlatMode::FM_Free);
+					}
+				}
+			}
 		}
 	}
 }

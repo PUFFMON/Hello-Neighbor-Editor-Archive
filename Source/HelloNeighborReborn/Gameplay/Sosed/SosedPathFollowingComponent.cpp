@@ -1,5 +1,3 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Sosed/SosedPathFollowingComponent.h"
 
@@ -13,8 +11,19 @@ void USosedPathFollowingComponent::SetMovementComponent(UNavMovementComponent* M
 	CharacterMoveComponent = Cast<UCharacterMovementComponent>(MoveComp);
 }
 
+void USosedPathFollowingComponent::OnActorBump(AActor* SelfActor, AActor* OtherActor, FVector NormalImpulse, const FHitResult& Hit)
+{
+	Super::OnActorBump(SelfActor, OtherActor, NormalImpulse, Hit);
+	if (Hit.bBlockingHit) OnMoveBlocked.Broadcast(Hit);
+}
+
+void USosedPathFollowingComponent::OnMoveBlockedBy(const FHitResult& BlockingImpact)
+{
+	OnMoveBlocked.Broadcast(BlockingImpact);
+}
+
 void USosedPathFollowingComponent::SetMoveSegment(int32 SegmentStartIndex)
 {
 	Super::SetMoveSegment(SegmentStartIndex);
-	OnPathSegment.Broadcast(SegmentStartIndex, Path);
+	OnMoveSegment.Broadcast(SegmentStartIndex, Path);
 }

@@ -1,31 +1,39 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Perforator.h"
 #include "Gameplay/Objects/Wall.h"
 #include "Gameplay/Objects/Components/ApplyComponent.h"
+#include "Gameplay/Objects/Components/FlatComponent.h"
 
 APerforator::APerforator()
 {
 	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticMeshComponent"));
 	RootComponent = StaticMeshComponent;
 	StaticMeshComponent->SetCanEverAffectNavigation(false);
-	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Sosed, ECR_Ignore);
+	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Ignore);
 	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
-	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Human, ECR_Ignore);
-
+	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel3, ECR_Ignore);
 	ApplyComponent = CreateDefaultSubobject<UApplyComponent>(TEXT("ApplyComponent"));
-	FlatComponent->Type = EFlatType::FT_Physic;
-
 	ApplyComponent->OnApply.BindUObject(this, &APerforator::OnApply);
+	FlatComponent->Type = EFlatType::FT_Physic;
 }
 
-bool APerforator::OnApply(AActor* User, AFlatActor* HitActor, UPrimitiveComponent* HitComponent)
+void APerforator::BeginPlay()
 {
-	AWall* HitWall = Cast<AWall>(HitActor);
-	if (HitWall)
+	Super::BeginPlay();
+}
+
+void APerforator::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+}
+
+bool APerforator::OnApply(AActor* pActor, AFlatActor* pFlat, UPrimitiveComponent* pComponent)
+{
+	AWall* pWall = Cast<AWall>(pFlat);
+	if (pWall && pWall->FlatComponent->Mode == EFlatMode::FM_Hold)
 	{
-		HitWall->Push((HitWall->GetRootPrimitive()->Bounds.Origin - User->GetActorLocation()).GetSafeNormal());
+		FVector Location = pActor->GetActorLocation();
+		pWall->Drill((pWall->GetPrimitiveComponent()->Bounds.GetBox().GetCenter() - Location).GetSafeNormal());
 	}
 	return false;
 }

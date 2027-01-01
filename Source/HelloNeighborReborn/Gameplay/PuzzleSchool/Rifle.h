@@ -1,12 +1,9 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
 #include "Gameplay/Objects/FlatActor.h"
 #include "Rifle.generated.h"
 
 class ABullet;
-class ACharacter;
 class AHuman;
 class ARifleStand;
 class UActionComponent;
@@ -14,7 +11,6 @@ class UApplyComponent;
 class UInteractiveComponent;
 class UStaticMeshComponent;
 
-/** The rifle of the shooting range. It has to lie on its stand (ARifleStand) before the player can aim with it. */
 UCLASS()
 class HELLONEIGHBORREBORN_API ARifle : public AFlatActor
 {
@@ -22,53 +18,49 @@ class HELLONEIGHBORREBORN_API ARifle : public AFlatActor
 
 public:
 	ARifle();
+
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 
-	bool OnApply(AActor* User, AFlatActor* HitActor, UPrimitiveComponent* HitComponent);
-	void OnAction(AActor* User, UPrimitiveComponent* HitComponent);
-
-	/** Also works without the stand: the player can shoot with the rifle in the hand. */
-	void Shoot(AActor* User);
-	void OnModeChanged(EFlatMode OldMode, EFlatMode NewMode);
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rifle")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMeshComponent* StaticMeshComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rifle")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UApplyComponent* ApplyComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rifle")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UActionComponent* ActionComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rifle")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	FVector HumanDelta;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rifle")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	FVector BulletDelta;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rifle")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	float ShotDelay;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rifle")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UInteractiveComponent* InteractiveComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rifle")
-	TSubclassOf<class ABullet> BulletClass;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	TSubclassOf<ABullet> BulletClass;
 
-	/** The player stands behind it and aims. */
-	int32 bUsed;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	FSound ShotSound;
 
-	/** When there are more than five, the oldest ones disappear. */
-	TArray<ABullet*> Bullets;
-	AHuman* Human;
-	bool bShotKey;
-	bool bLeaveKey;
-	ARifleStand* Stand;
+	int32 m_nState;
+	TArray<ABullet*> m_Bullets;
+	AHuman* m_pHuman;
+	bool m_bFire;
+	bool m_bExit;
+	ARifleStand* m_pStand;
+	FVector m_vHumanLocation;
+	float m_fShotTime;
 
-	/** Where the player stood before. */
-	FVector OldLocation;
-
-	/** Time since the last shot. */
-	float ShotTime;
+private:
+	bool OnApply(AActor* pActor, AFlatActor* pTarget, UPrimitiveComponent* pComponent);
+	void OnAction(AActor* pActor, UPrimitiveComponent* pComponent);
+	void OnChangeMode(EFlatMode OldMode, EFlatMode NewMode);
+	void OnInteractChanged(AActor* pActor);
 };

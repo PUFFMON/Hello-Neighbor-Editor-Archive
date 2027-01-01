@@ -1,8 +1,7 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Tomato.h"
 #include "Gameplay/Human/Human.h"
+#include "Gameplay/Objects/Components/FlatComponent.h"
 #include "Gameplay/Objects/Components/HelperComponent.h"
 
 ATomato::ATomato()
@@ -10,81 +9,95 @@ ATomato::ATomato()
 	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticMeshComponent"));
 	RootComponent = StaticMeshComponent;
 	StaticMeshComponent->SetCanEverAffectNavigation(false);
-	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Sosed, ECR_Ignore);
+	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Ignore);
 	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+	FlatComponent->OnFlatHit.AddUObject(this, &ATomato::OnHit);
 	FlatComponent->Type = EFlatType::FT_Physic;
+	HelperComponent->OnTransformSave.AddUObject(this, &ATomato::OnTransformSave);
+	HelperComponent->OnTransformSet.AddUObject(this, &ATomato::OnTransformSet);
+	HelperComponent->OnTransformCheck.AddUObject(this, &ATomato::OnTransformCheck);
+	HelperComponent->OnWriteState.AddUObject(this, &ATomato::OnWriteState);
+	HelperComponent->OnReadState.AddUObject(this, &ATomato::OnReadState);
 	bTrash = false;
-
-
-	FlatComponent->OnCollide.AddUObject(this, &ATomato::OnCollide);
-	HelperComponent->OnSaveState.AddUObject(this, &ATomato::SaveTrashState);
-	HelperComponent->OnLoadState.AddUObject(this, &ATomato::LoadTrashState);
-	HelperComponent->OnCompareState.AddUObject(this, &ATomato::CompareTrashState);
-	HelperComponent->OnSaveGame.AddUObject(this, &ATomato::SerializeTrash);
-	HelperComponent->OnLoadGame.AddUObject(this, &ATomato::SerializeTrash);
 }
 
 void ATomato::BeginPlay()
 {
-	Super::BeginPlay();
-	HelperComponent->SaveState(0);
+	AFlatActor::BeginPlay();
+	FindComponentByClass<UHelperComponent>()->TransformSave(0);
 }
 
-void ATomato::OnCollide(AActor* OtherActor, const FVector& Impulse, const FHitResult& Hit)
+void ATomato::Tick(float DeltaSeconds)
 {
-	if (!OtherActor)
-	{
-		return;
-	}
+	AFlatActor::Tick(DeltaSeconds);
+}
 
-	const float Speed = Impulse.Size() / GetRootPrimitive()->GetBodyInstance()->GetBodyMass();
-	AHuman* Human = Cast<AHuman>(OtherActor);
-	if (Human)
+void ATomato::OnHit(AActor* pOther, const FVector& NormalImpulse, const FHitResult& Hit)
+{
+	AHuman* pHuman = Cast<AHuman>(pOther);
+	if (pHuman)
 	{
-		if (Speed >= 100.0f)
+		UPrimitiveComponent* pPrimitive = Cast<UPrimitiveComponent>(RootComponent);
+		if (NormalImpulse.Size() / pPrimitive->GetBodyInstance()->GetBodyMass() < 100.0f)
 		{
-			// Tomato in the eyes: red and blurred for three seconds
-			Human->EyeColorGamma = FVector(1.0f, 0.7f, 0.7f);
-			Human->EyeDepthOfFieldScale = 0.25f;
-			Human->EyeEffectTime = 3.0f;
-			Human->bEyeEffectReached = false;
-			Human->bEyeEffect = 1;
-			FlatComponent->SetMode(EFlatMode::FM_Fixed);
+			return;
 		}
-		return;
+		pHuman->m_vEffectColor = FVector(1.0f, 0.7f, 0.7f);
+		pHuman->m_bEffectStarted = false;
+		pHuman->m_nEffect = 1;
+		pHuman->m_fEffectTime = 3.0f;
+		pHuman->m_fEffectAlpha = 0.25f;
+		FlatComponent->SetMode(EFlatMode::FM_Delete);
 	}
-
-	const UPrimitiveComponent* OtherRoot = Cast<UPrimitiveComponent>(OtherActor->GetRootComponent());
-	if (OtherRoot && OtherRoot->Mobility == EComponentMobility::Static && Speed > 100.0f)
+	else
 	{
-		// Sticks to the wall
+		UPrimitiveComponent* pOtherPrimitive = Cast<UPrimitiveComponent>(pOther->GetRootComponent());
+		if (!pOtherPrimitive || pOtherPrimitive->Mobility != EComponentMobility::Static)
+		{
+			return;
+		}
+		UPrimitiveComponent* pPrimitive = GetPrimitiveComponent();
+		if (NormalImpulse.Size() * (1.0f / pPrimitive->GetBodyInstance()->GetBodyMass()) <= 100.0f)
+		{
+			return;
+		}
 		bTrash = true;
 		StaticMeshComponent->SetStaticMesh(TrashMesh);
 		FlatComponent->SetMode(EFlatMode::FM_Fixed);
 	}
 }
 
-void ATomato::SaveTrashState(int32 Slot)
+void ATomato::OnTransformCheck(int32 Index, bool* pResult)
 {
-	bSavedTrash[Slot] = bTrash;
-}
-
-void ATomato::LoadTrashState(int32 Slot, bool bReset)
-{
-	bTrash = bSavedTrash[Slot];
-	StaticMeshComponent->SetStaticMesh(bTrash ? TrashMesh : TomatoMesh);
-}
-
-void ATomato::CompareTrashState(int32 Slot, bool& bSame)
-{
-	if (bSame)
+	if (*pResult)
 	{
-		bSame = bSavedTrash[Slot] == bTrash;
+		*pResult = m_bSavedTrash[Index] == bTrash;
 	}
 }
 
-void ATomato::SerializeTrash(FArchive& Ar)
+void ATomato::OnTransformSave(int32 Index)
 {
-	Ar << bSavedTrash[0];
-	Ar << bSavedTrash[1];
+	m_bSavedTrash[Index] = bTrash;
+}
+
+void ATomato::OnTransformSet(int32 Index, bool bInstant)
+{
+	bTrash = m_bSavedTrash[Index];
+	StaticMeshComponent->SetStaticMesh(bTrash ? TrashMesh : TomatoMesh);
+}
+
+void ATomato::OnWriteState(FArchive& Ar)
+{
+	for (int32 i = 0; i < 2; i++)
+	{
+		Ar << m_bSavedTrash[i];
+	}
+}
+
+void ATomato::OnReadState(FArchive& Ar)
+{
+	for (int32 i = 0; i < 2; i++)
+	{
+		Ar << m_bSavedTrash[i];
+	}
 }

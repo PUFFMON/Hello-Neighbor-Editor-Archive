@@ -1,13 +1,9 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
-#include "GameFramework/GameMode.h"
+#include "HNTypes.h"
 #include "HelloNeighborRebornGameMode.generated.h"
 
-class AHuman;
-
-DECLARE_MULTICAST_DELEGATE(FOnResetRound);
+class UGraphicSettings;
 
 UCLASS()
 class HELLONEIGHBORREBORN_API AHelloNeighborRebornGameMode : public AGameMode
@@ -16,42 +12,50 @@ class HELLONEIGHBORREBORN_API AHelloNeighborRebornGameMode : public AGameMode
 
 public:
 	AHelloNeighborRebornGameMode();
+
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 
-	/** The player went to bed or was caught: next round, or a dream. */
-	void NextRound();
+	void RestoreLevel();
+	bool IsAutoRestore();
+	void SetAutoRestore(bool bAutoRestore);
+	void LoadGame(const FString& Name);
+	static void LoadGameName(const FString& Name);
+	void Save(const FString& Path);
 
-	/** Writes every item that is not put back between rounds (Restore = FR_Never) to a file. */
-	void SaveGame(const FString& Filename);
-
-	/** Saved/save.dat. */
-	static FString GetSaveFilename();
-
-	/** Read in the first frame of the level, then empty again. */
-	static FString PendingLoad;
-
-	/** Sent when a new round starts. The player and all items put themselves back. */
-	FOnResetRound OnResetRound;
-
-	/** The player of this level. */
-	AHuman* Human;
-
-	/** Number of dreams the player had (0 to 2). */
-	int32 DreamState;
-
-	/** Rounds since the start or the last dream. */
-	int32 RoundCount;
-
-	/** Seconds since the start or the last dream. Starts at -60. */
-	float Time;
-
-	/** Does the next round start by itself when the player was caught? Not in the dream with the neighbour. */
-	bool bCanAutoRound;
+	FSimpleMulticastDelegate OnRestoreLevel;
 
 private:
-	void LoadGame(const FString& Filename);
+	UPROPERTY()
+	UGraphicSettings* m_pGraphicSettings;
 
-	/** Starts the first scenario with this DreamIndex. */
-	void StartDream(int32 DreamIndex);
+public:
+	int32 m_nState;
+	int32 m_nRestoreCount;
+	float m_fTime;
+	bool m_bAutoRestore;
+	bool m_bInvertMouseY;
+	float m_fSensivityMouse;
+
+	static FString s_LoadName;
+
+public:
+	UFUNCTION(BlueprintCallable, Category = "Default")
+	UGraphicSettings* GetGraphicSettings() { return m_pGraphicSettings; }
+
+public:
+	UFUNCTION(BlueprintCallable, Category = "Default")
+	float GetSensivityMouse();
+
+public:
+	UFUNCTION(BlueprintCallable, Category = "Default")
+	void InvertMouseY(bool Invert);
+
+public:
+	UFUNCTION(BlueprintCallable, Category = "Default")
+	bool IsInvertMouseY();
+
+public:
+	UFUNCTION(BlueprintCallable, Category = "Default")
+	void SetSensivityMouse(float Value);
 };

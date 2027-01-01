@@ -1,18 +1,13 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
-#include "Framework/Types.h"
-#include "Gameplay/Objects/Device.h"
+#include "Gameplay/Objects/Tumbler.h"
 #include "TV.generated.h"
 
-class UActionComponent;
+class UAnimationAsset;
 class UAudioComponent;
-class UMaterialInterface;
-class UStaticMeshComponent;
 
 UCLASS()
-class HELLONEIGHBORREBORN_API ATV : public ADevice
+class HELLONEIGHBORREBORN_API ATV : public ATumbler
 {
 	GENERATED_BODY()
 
@@ -21,31 +16,28 @@ public:
 
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void ChangeConnection() override;
 
-	void OnAction(AActor* User, UPrimitiveComponent* HitComponent);
-	void OnSetOn();
-	void OnSetOff();
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "TV")
-	UMaterialInterface* MaterialOn;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "TV")
-	UStaticMeshComponent* StaticMeshComponent;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "TV")
-	UActionComponent* ActionComponent;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "TV")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UAudioComponent* AudioComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "TV")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	FSound Sound;
 
-	UPROPERTY()
-	UMaterialInterface* MaterialOff;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	UAnimationAsset* AnimOnOff;
 
-	/** Time until the neighbour hears it again. */
-	float SoundTime;
-	/** The neighbour switched it; then he does not react to it. */
-	int32 bBySosed;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	UAnimationAsset* AnimSit;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	UAnimationAsset* AnimRandom1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	UAnimationAsset* AnimRandom2;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	UAnimationAsset* AnimRandom3;
+
+	float m_fTimer;
 };

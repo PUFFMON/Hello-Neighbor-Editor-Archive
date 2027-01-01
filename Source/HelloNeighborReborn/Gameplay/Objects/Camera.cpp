@@ -1,154 +1,198 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Camera.h"
-#include "Gameplay/Objects/Components/ElectricComponent.h"
-#include "Gameplay/Objects/Components/HelperComponent.h"
 #include "Gameplay/Human/Human.h"
+#include "Gameplay/Objects/Components/ElectricComponent.h"
+#include "Gameplay/Objects/Components/FlatComponent.h"
+#include "Gameplay/Objects/Components/HelperComponent.h"
+#include "EngineUtils.h"
 
 ACamera::ACamera()
 {
 	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticMeshComponent"));
 	RootComponent = StaticMeshComponent;
 	StaticMeshComponent->SetCanEverAffectNavigation(false);
-	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Sosed, ECR_Ignore);
+	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Ignore);
 	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
-
+	HelperComponent->OnTransformSave.AddUObject(this, &ACamera::OnTransformSave);
+	HelperComponent->OnTransformSet.AddUObject(this, &ACamera::OnTransformSet);
+	HelperComponent->OnTransformCheck.AddUObject(this, &ACamera::OnTransformCheck);
+	HelperComponent->OnWriteState.AddUObject(this, &ACamera::OnWriteState);
+	HelperComponent->OnReadState.AddUObject(this, &ACamera::OnReadState);
 	SmokeComponent = CreateDefaultSubobject<UParticleSystemComponent>(TEXT("SmokeComponent"));
-	SmokeComponent->AttachTo(StaticMeshComponent);
+	SmokeComponent->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
 	FlatComponent->Type = EFlatType::FT_Physic;
-	bCamtrolOn = true;
-
-	ElectricComponent->OnSetOn.BindUObject(this, &ACamera::UpdateMaterial);
-	ElectricComponent->OnSetOff.BindUObject(this, &ACamera::UpdateMaterial);
-	FlatComponent->OnCollide.AddUObject(this, &ACamera::OnCollide);
-	HelperComponent->OnSaveState.AddUObject(this, &ACamera::SaveCameraState);
-	HelperComponent->OnLoadState.AddUObject(this, &ACamera::LoadCameraState);
-	HelperComponent->OnCompareState.AddUObject(this, &ACamera::CompareCameraState);
-	HelperComponent->OnSaveGame.AddUObject(this, &ACamera::SerializeCamera);
-	HelperComponent->OnLoadGame.AddUObject(this, &ACamera::SerializeCamera);
+	FlatComponent->OnFlatHit.AddUObject(this, &ACamera::OnHit);
+	FlatComponent->OnModeChanged.AddUObject(this, &ACamera::OnChangeMode);
+	m_bPowered = true;
 }
 
 void ACamera::BeginPlay()
 {
-	Super::BeginPlay();
-
-	State = CS_NotPlaced;
-	SmokeComponent->Deactivate();
-	UpdateMaterial();
-	SaveCameraState(0);
-	bCamtrolOn = true;
-	UpdateMaterial();
+	AFlatActor::BeginPlay();
+	m_eState = CS_Idle;
+	UpdateState();
+	OnTransformSave(0);
+	m_bPowered = true;
+	UpdateState();
 }
 
-void ACamera::UpdateMaterial()
+void ACamera::Tick(float DeltaSeconds)
+{
+	AFlatActor::Tick(DeltaSeconds);
+	if (StaticMeshComponent->GetMaterial(1) == MaterialOn)
+	{
+		FVector EyeLocation = GetPrimitiveComponent()->Bounds.GetBox().GetCenter() + m_vDirection * 25.0f;
+		m_fTimer += DeltaSeconds;
+		if (m_fTimer >= 0.14f)
+		{
+			m_fTimer = fmodf(m_fTimer, 0.14f);
+			if (GetWorld() && GetWorld()->GetNetMode() != NM_Standalone)
+			{
+				TArray<AActor*> IgnoreAll;
+				IgnoreAll.Add(this);
+				bool bSeeAny = false;
+				for (TActorIterator<AHuman> It(GetWorld()); It; ++It)
+				{
+					if (!It->GetController() || It->GetState() == 4) continue;
+					if (It->CalcVisibility(EyeLocation, m_vDirection, 2000.0f, 90.0f, 90.0f, IgnoreAll) > 0.5f)
+					{
+						bSeeAny = true;
+						if (!m_bSeeHuman)
+						{
+							PlaySound(Sound, true, true, It->GetActorLocation());
+						}
+						break;
+					}
+				}
+				m_bSeeHuman = bSeeAny;
+				return;
+			}
+			if (!m_pHuman)
+			{
+				m_pHuman = AHuman::FindHuman();
+				if (!m_pHuman)
+				{
+					return;
+				}
+			}
+			TArray<AActor*> Ignore;
+			Ignore.Add(this);
+			if (m_pHuman->CalcVisibility(EyeLocation, m_vDirection, 2000.0f, 90.0f, 90.0f, Ignore) <= 0.5f)
+			{
+				m_bSeeHuman = false;
+			}
+			else if (!m_bSeeHuman)
+			{
+				m_bSeeHuman = true;
+				PlaySound(Sound, true, true, m_pHuman->GetActorLocation());
+			}
+		}
+	}
+}
+
+void ACamera::Hang(const FVector& Direction)
+{
+	m_vDirection = Direction;
+	m_vDirection.Z = -0.2f;
+	m_vDirection.Normalize();
+	m_bSeeHuman = false;
+	m_fTimer = FMath::FRand() * 0.14f;
+	SetActorRotation(FRotator(0.0f, m_vDirection.ToOrientationRotator().Yaw - 90.0f, 0.0f));
+	FlatComponent->SetMode(EFlatMode::FM_Fixed);
+	m_eState = CS_Hung;
+	ElectricComponent->m_bEnabled = true;
+	UpdateState();
+}
+
+void ACamera::HangTo(const FVector& Point)
+{
+	Hang((Point - GetActorLocation()).GetSafeNormal());
+}
+
+void ACamera::UpdateState()
 {
 	if (!MaterialOn)
 	{
 		MaterialOn = StaticMeshComponent->GetMaterial(1);
 	}
-	StaticMeshComponent->SetMaterial(1, ElectricComponent->IsPowered() && State == CS_Active && bCamtrolOn ? MaterialOn : MaterialOff);
-}
-
-void ACamera::Place(const FVector& NewDirection)
-{
-	Direction = FVector(NewDirection.X, NewDirection.Y, -0.2f).GetSafeNormal();
-	bSeesHuman = false;
-	LookTime = FMath::FRand() * 0.14f;
-	SetActorRotation(FRotator(0.0f, Direction.Rotation().Yaw - 90.0f, 0.0f));
-	FlatComponent->SetMode(EFlatMode::FM_Fixed);
-	State = CS_Active;
-	SmokeComponent->Deactivate();
-	UpdateMaterial();
-}
-
-void ACamera::Tick(float DeltaSeconds)
-{
-	Super::Tick(DeltaSeconds);
-
-	if (StaticMeshComponent->GetMaterial(1) != MaterialOn)
+	StaticMeshComponent->SetMaterial(1, (m_bForcePower || (ElectricComponent->m_bEnabled && ElectricComponent->IsGenerator())) && m_eState == CS_Hung && m_bPowered ? MaterialOn : MaterialOff);
+	if (ElectricComponent->m_bEnabled && ElectricComponent->IsGenerator() && m_eState == CS_Broken)
 	{
-		return;
-	}
-	LookTime += DeltaSeconds;
-	if (LookTime < 0.14f)
-	{
-		return;
-	}
-	LookTime = FMath::Fmod(LookTime, 0.14f);
-
-	if (!Human)
-	{
-		Human = AHuman::Get();
-	}
-	if (Human)
-	{
-		const FVector Start = GetRootPrimitive()->Bounds.Origin + Direction * 25.0f;
-		if (Human->IsVisibleFrom(Start, Direction, 2000.0f, HALF_PI, HALF_PI, nullptr) > 0.5f)
-		{
-			if (!bSeesHuman)
-			{
-				bSeesHuman = true;
-				PlayItemSound(this, Sound, true, true);
-			}
-		}
-		else
-		{
-			bSeesHuman = false;
-		}
-	}
-}
-
-void ACamera::OnCollide(AActor* OtherActor, const FVector& Impulse, const FHitResult& Hit)
-{
-	const AFlatActor* Item = Cast<AFlatActor>(OtherActor);
-	if (Item && Item->FlatComponent->Type == EFlatType::FT_Physic && State != CS_Broken)
-	{
-		State = CS_Broken;
 		SmokeComponent->Activate();
-		UpdateMaterial();
 	}
-}
-
-void ACamera::SaveCameraState(int32 Slot)
-{
-	SavedState[Slot] = State;
-	SavedDirection[Slot] = Direction;
-}
-
-void ACamera::LoadCameraState(int32 Slot, bool bReset)
-{
-	switch (SavedState[Slot])
+	else
 	{
-	case CS_Active:
-		Place(SavedDirection[Slot]);
-		break;
-	case CS_NotPlaced:
-		State = CS_NotPlaced;
 		SmokeComponent->Deactivate();
-		UpdateMaterial();
-		break;
-	case CS_Broken:
-		State = CS_Broken;
-		SmokeComponent->Activate();
-		UpdateMaterial();
-		break;
 	}
 }
 
-void ACamera::CompareCameraState(int32 Slot, bool& bSame)
+void ACamera::OnHit(AActor* pOther, const FVector& NormalImpulse, const FHitResult& Hit)
 {
-	if (bSame)
+	AFlatActor* pFlat = Cast<AFlatActor>(pOther);
+	if (pFlat && pFlat->FlatComponent->Type == EFlatType::FT_Physic && m_eState != CS_Broken)
 	{
-		bSame = State == SavedState[Slot] && Direction == SavedDirection[Slot];
+		m_eState = CS_Broken;
+		UpdateState();
 	}
 }
 
-void ACamera::SerializeCamera(FArchive& Ar)
+void ACamera::OnChangeMode(EFlatMode OldMode, EFlatMode NewMode)
 {
-	for (int32 Slot = 0; Slot < 2; ++Slot)
+	if (HasElectricity() && NewMode != EFlatMode::FM_Fixed)
 	{
-		Ar << SavedState[Slot];
-		Ar << SavedDirection[Slot];
+		ElectricComponent->m_bEnabled = false;
+	}
+}
+
+void ACamera::OnTransformCheck(int32 Index, bool* pResult)
+{
+	if (*pResult)
+	{
+		*pResult = m_eSavedState[Index] == m_eState && m_vSavedDirection[Index] == m_vDirection;
+	}
+}
+
+void ACamera::OnTransformSave(int32 Index)
+{
+	m_eSavedState[Index] = m_eState;
+	m_vSavedDirection[Index] = m_vDirection;
+}
+
+void ACamera::OnTransformSet(int32 Index, bool bInstant)
+{
+	if (m_eSavedState[Index] == CS_Hung)
+	{
+		Hang(m_vSavedDirection[Index]);
+	}
+	else if (m_eSavedState[Index] == CS_Idle)
+	{
+		m_eState = CS_Idle;
+		UpdateState();
+	}
+	else
+	{
+		m_eState = CS_Broken;
+		UpdateState();
+	}
+}
+
+void ACamera::OnWriteState(FArchive& Ar)
+{
+	for (int32 i = 0; i < 2; i++)
+	{
+		int32 State = m_eSavedState[i];
+		Ar << State;
+		Ar << m_vSavedDirection[i];
+	}
+}
+
+void ACamera::OnReadState(FArchive& Ar)
+{
+	for (int32 i = 0; i < 2; i++)
+	{
+		int32 State;
+		Ar << State;
+		m_eSavedState[i] = (ECameraState)State;
+		Ar << m_vSavedDirection[i];
 	}
 }

@@ -1,69 +1,60 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #include "HelloNeighborReborn.h"
 #include "Gameplay/PuzzleSchool/RifleScoreboard.h"
 #include "CanvasItem.h"
-#include "CanvasTypes.h"
+#include "Engine/Canvas.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Gameplay/Objects/Components/ElectricComponent.h"
+#include "Gameplay/Objects/Components/FlatComponent.h"
 
 ARifleScoreboard::ARifleScoreboard()
 {
 	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticMeshComponent"));
 	RootComponent = StaticMeshComponent;
 	FlatComponent->Type = EFlatType::FT_Movable;
+}
 
-	ElectricComponent->OnTurnOn.BindUObject(this, &ARifleScoreboard::Refresh);
-	ElectricComponent->OnTurnOff.BindUObject(this, &ARifleScoreboard::Refresh);
+void ARifleScoreboard::BeginDestroy()
+{
+	AActor::BeginDestroy();
 }
 
 void ARifleScoreboard::BeginPlay()
 {
-	Super::BeginPlay();
-
+	AElectric::BeginPlay();
 	TextureRenderTarget2D = NewObject<UTextureRenderTarget2D>(this);
 	TextureRenderTarget2D->ClearColor = FLinearColor::Black;
 	TextureRenderTarget2D->InitAutoFormat(512, 512);
 	TextureRenderTarget2D->UpdateResourceImmediate(true);
-
-	UMaterialInterface* Material = StaticMeshComponent->GetMaterial(MaterialIndex);
-	DynamicMaterial = Material ? UMaterialInstanceDynamic::Create(Material, this) : nullptr;
-	if (DynamicMaterial)
-	{
-		DynamicMaterial->SetTextureParameterValue(TEXT("Texture"), TextureRenderTarget2D);
-		StaticMeshComponent->SetMaterial(MaterialIndex, DynamicMaterial);
-	}
+	DynamicMaterial = UMaterialInstanceDynamic::Create(StaticMeshComponent->GetMaterial(MaterialIndex), this);
+	DynamicMaterial->SetTextureParameterValue(TEXT("Texture"), TextureRenderTarget2D);
+	StaticMeshComponent->SetMaterial(MaterialIndex, DynamicMaterial);
 	SetScore(0);
 }
 
-void ARifleScoreboard::Refresh()
+void ARifleScoreboard::Tick(float DeltaSeconds)
 {
-	SetScore(Score);
+	AElectric::Tick(DeltaSeconds);
 }
 
-void ARifleScoreboard::SetScore(int32 NewScore)
+void ARifleScoreboard::SetScore(int32 Score)
 {
-	Score = NewScore;
-	if (!TextureRenderTarget2D)
+	m_nScore = Score;
+	if (TextureRenderTarget2D)
 	{
-		return;
+		FCanvas Canvas(TextureRenderTarget2D->GameThread_GetRenderTargetResource(), NULL, 0.0f, 0.0f, 0.0f, GMaxRHIFeatureLevel);
+		Canvas.Clear(FLinearColor::Black);
+		if (ElectricComponent->IsElectricity())
+		{
+			FString Text = FString::FromInt(m_nScore);
+			while (Text.Len() < 3)
+			{
+				Text = TEXT("0") + Text;
+			}
+			int32 Width, Height;
+			Font->GetStringHeightAndWidth(Text, Height, Width);
+			FCanvasTextItem TextItem(FVector2D(0.0f, 0.0f), FText::FromString(Text), Font, FLinearColor::White);
+			Canvas.DrawItem(TextItem, FVector2D(246 - Width / 2, 266 - Height / 2));
+		}
+		Canvas.Flush_GameThread();
 	}
-
-	FTextureRenderTargetResource* Target = TextureRenderTarget2D->GameThread_GetRenderTargetResource();
-	if (!Target)
-	{
-		return;
-	}
-	FCanvas Canvas(Target, nullptr, GetWorld(), GMaxRHIFeatureLevel);
-	Canvas.Clear(FLinearColor::Black);
-	if (Font && ElectricComponent->bLocalElectricity && ElectricComponent->HasPower())
-	{
-		const FString Text = FString::Printf(TEXT("%03d"), Score);
-		int32 Height = 0;
-		int32 Width = 0;
-		Font->GetStringHeightAndWidth(Text, Height, Width);
-		FCanvasTextItem TextItem(FVector2D(246 - Width / 2, 266 - Height / 2), FText::FromString(Text), Font, FLinearColor::White);
-		Canvas.DrawItem(TextItem);
-	}
-	Canvas.Flush_GameThread();
 }

@@ -1,5 +1,3 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Components/ActionComponent.h"
 
@@ -9,7 +7,7 @@ UActionComponent::UActionComponent()
 	PrimaryComponentTick.bCanEverTick = false;
 }
 
-void UActionComponent::Execute(AActor* User, UPrimitiveComponent* HitComponent)
+void UActionComponent::MakeAction(AActor* pActor, UPrimitiveComponent* pComponent)
 {
-	OnAction.ExecuteIfBound(User, HitComponent);
+	OnAction.ExecuteIfBound(pActor, pComponent);
 }

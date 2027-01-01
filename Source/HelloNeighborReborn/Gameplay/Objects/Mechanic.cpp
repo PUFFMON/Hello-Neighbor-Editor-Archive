@@ -1,121 +1,127 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Mechanic.h"
-#include "Gameplay/Objects/Components/ElectricComponent.h"
-#include "Gameplay/Sosed/Navigation/NavAreas.h"
-#include "AI/NavigationModifier.h"
+#include "Gameplay/Objects/Components/FlatComponent.h"
+#include "Gameplay/Sosed/Navigation/NavArea_Mechanic.h"
 #include "AI/NavigationOctree.h"
-#include "AI/Navigation/NavigationSystem.h"
 
 AMechanic::AMechanic()
 {
 	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticMeshComponent"));
 	RootComponent = StaticMeshComponent;
-	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Sosed, ECR_Ignore);
+	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Ignore);
 	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 	StaticMeshComponent->SetCanEverAffectNavigation(false);
 	FlatComponent->Type = EFlatType::FT_Movable;
+	bAffectNavigation = true;
 	ActionTime = 1.0f;
-
-	ElectricComponent->OnSetOn.BindUObject(this, &AMechanic::OnSetOn);
-	ElectricComponent->OnSetOff.BindUObject(this, &AMechanic::OnSetOff);
-	ElectricComponent->OnTurnOn.BindUObject(this, &AMechanic::OnTurnOn);
-	ElectricComponent->OnTurnOff.BindUObject(this, &AMechanic::OnTurnOff);
+	m_nState = 0;
 }
 
 void AMechanic::BeginPlay()
 {
-	Super::BeginPlay();
-
-	Init();
-}
-
-void AMechanic::Init()
-{
-	// The power can arrive before BeginPlay
-	if (State == MS_None)
-	{
-		StartLocation = GetActorLocation();
-		StartRotation = GetActorRotation();
-		Blend = 0.0f;
-		State = MS_AtStart;
-	}
-}
-
-void AMechanic::OnSetOn()
-{
-	Init();
-	SetActorLocation(StartLocation + DeltaLocation);
-	SetActorRotation(StartRotation + DeltaRotation);
-	State = MS_AtEnd;
-	Blend = 1.0f;
-	UNavigationSystem::UpdateNavOctree(this);
-}
-
-void AMechanic::OnSetOff()
-{
-	Init();
-	SetActorLocation(StartLocation);
-	SetActorRotation(StartRotation);
-	State = MS_AtStart;
-	Blend = 0.0f;
-	UNavigationSystem::UpdateNavOctree(this);
-}
-
-void AMechanic::OnTurnOn()
-{
-	if (State == MS_Backward || State == MS_AtStart)
-	{
-		State = MS_Forward;
-	}
-}
-
-void AMechanic::OnTurnOff()
-{
-	if (State == MS_Forward || State == MS_AtEnd)
-	{
-		State = MS_Backward;
-	}
+	AFlatActor::BeginPlay();
+	Prepare();
 }
 
 void AMechanic::Tick(float DeltaSeconds)
 {
-	Super::Tick(DeltaSeconds);
-
-	if (State == MS_Forward)
+	AFlatActor::Tick(DeltaSeconds);
+	if (m_nState == 1)
 	{
-		Blend += DeltaSeconds / ActionTime;
-		if (Blend >= 1.0f)
+		m_fProgress += DeltaSeconds / ActionTime;
+		if (m_fProgress >= 1.0f)
 		{
-			OnSetOn();
+			OpenInstantly();
 			return;
 		}
+		SetActorLocation(FMath::Lerp(m_vStartLocation, m_vStartLocation + DeltaLocation, m_fProgress));
+		SetActorRotation(FMath::Lerp(m_StartRotation, m_StartRotation + DeltaRotation, m_fProgress));
 	}
-	else if (State == MS_Backward)
+	else if (m_nState == 2)
 	{
-		Blend -= DeltaSeconds / ActionTime;
-		if (Blend <= 0.0f)
+		m_fProgress -= DeltaSeconds / ActionTime;
+		if (m_fProgress <= 0.0f)
 		{
-			OnSetOff();
+			CloseInstantly();
 			return;
 		}
+		SetActorLocation(FMath::Lerp(m_vStartLocation, m_vStartLocation + DeltaLocation, m_fProgress));
+		SetActorRotation(FMath::Lerp(m_StartRotation, m_StartRotation + DeltaRotation, m_fProgress));
 	}
 	else
 	{
 		return;
 	}
-	SetActorLocation(StartLocation + DeltaLocation * Blend);
-	SetActorRotation(StartRotation + DeltaRotation.GetNormalized() * Blend);
-	UNavigationSystem::UpdateNavOctree(this);
+	if (bAffectNavigation)
+	{
+		UNavigationSystem::UpdateActorInNavOctree(*this);
+	}
 }
 
 void AMechanic::GetNavigationData(FNavigationRelevantData& Data) const
 {
-	Data.Modifiers.Add(FAreaNavModifier(GetComponentsBoundingBox(false), FTransform::Identity, UNavArea_Mechanic::StaticClass()));
+	FBox Box = GetComponentsBoundingBox();
+	Data.Modifiers.Add(FAreaNavModifier(Box, FTransform::Identity, UNavArea_Mechanic::StaticClass()));
 }
 
 FBox AMechanic::GetNavigationBounds() const
 {
-	return GetComponentsBoundingBox(false);
+	return GetComponentsBoundingBox();
+}
+
+bool AMechanic::IsNavigationRelevant() const
+{
+	return bAffectNavigation;
+}
+
+void AMechanic::CloseInstantly()
+{
+	Prepare();
+	SetActorLocation(m_vStartLocation);
+	SetActorRotation(m_StartRotation);
+	m_nState = 3;
+	m_fProgress = 0.0f;
+	if (bAffectNavigation)
+	{
+		UNavigationSystem::UpdateActorInNavOctree(*this);
+	}
+}
+
+void AMechanic::OpenInstantly()
+{
+	Prepare();
+	SetActorLocation(m_vStartLocation + DeltaLocation);
+	SetActorRotation(m_StartRotation + DeltaRotation);
+	m_nState = 4;
+	m_fProgress = 1.0f;
+	if (bAffectNavigation)
+	{
+		UNavigationSystem::UpdateActorInNavOctree(*this);
+	}
+}
+
+void AMechanic::Prepare()
+{
+	if (m_nState == 0)
+	{
+		m_vStartLocation = GetActorLocation();
+		m_StartRotation = GetActorRotation();
+		m_fProgress = 0.0f;
+		m_nState = 3;
+	}
+}
+
+bool AMechanic::IsClosed()
+{
+	return m_nState == 3;
+}
+
+bool AMechanic::IsClosing()
+{
+	return m_nState == 2 || m_nState == 3;
+}
+
+bool AMechanic::IsOpen()
+{
+	return m_nState == 4;
 }

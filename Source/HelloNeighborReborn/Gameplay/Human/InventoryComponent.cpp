@@ -1,7 +1,7 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Human/InventoryComponent.h"
+#include "Gameplay/Objects/FlatActor.h"
+#include "Gameplay/Objects/Components/FlatComponent.h"
 
 UInventoryComponent::UInventoryComponent()
 {
@@ -12,5 +12,12 @@ UInventoryComponent::UInventoryComponent()
 void UInventoryComponent::InitializeComponent()
 {
 	Super::InitializeComponent();
-	Items.SetNumZeroed(4);
+	items.SetNum(4);
+}
+
+void UInventoryComponent::Add(AFlatActor* item, int32 index)
+{
+	check(index >= 0 && !items[index]);
+	items[index] = item;
+	item->FlatComponent->SetMode(EFlatMode::FM_Inventory);
 }

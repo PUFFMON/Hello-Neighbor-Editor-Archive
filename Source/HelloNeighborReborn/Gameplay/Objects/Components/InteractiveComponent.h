@@ -1,20 +1,9 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
-#include "Components/ActorComponent.h"
+#include "HNTypes.h"
 #include "InteractiveComponent.generated.h"
 
-
-DECLARE_DELEGATE_OneParam(FOnInteract, AActor*);
-
-UENUM(BlueprintType)
-enum class EInteractiveType : uint8
-{
-	IT_HandleOnly,
-	IT_HandleAndInventory,
-	IT_Independent,
-};
+DECLARE_DELEGATE_OneParam(FInteractEvent, AActor*);
 
 UCLASS()
 class HELLONEIGHBORREBORN_API UInteractiveComponent : public UActorComponent
@@ -24,22 +13,26 @@ class HELLONEIGHBORREBORN_API UInteractiveComponent : public UActorComponent
 public:
 	UInteractiveComponent();
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "InteractiveComponent")
+	virtual void BeginPlay() override;
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+
+	void SetIsInteract(AActor* pActor, bool bNewInteract);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	EInteractiveType Type;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "InteractiveComponent")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	bool bInteract;
 
-	/** Switched on. */
-	FOnInteract OnInteractOn;
+	FInteractEvent OnInteract;
+	FInteractEvent OnInteractEnd;
+	bool m_bSavedInteract[2];
 
-	/** Switched off. */
-	FOnInteract OnInteractOff;
-
-	/** The state the item was placed with. */
-	bool bDefaultInteract;
-
-	virtual void BeginPlay() override;
-
-	void SetInteract(AActor* User, bool bNewInteract);
+private:
+	void OnChangeMode(EFlatMode OldMode, EFlatMode NewMode);
+	void OnTransformCheck(int32 Index, bool* pResult);
+	void OnTransformSave(int32 Index);
+	void OnTransformSet(int32 Index, bool bInstant);
+	void OnWriteState(FArchive& Ar);
+	void OnReadState(FArchive& Ar);
 };

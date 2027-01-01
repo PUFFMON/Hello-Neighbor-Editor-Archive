@@ -1,5 +1,3 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Sosed/SosedAIController.h"
 #include "Gameplay/Sosed/SosedPathFollowingComponent.h"

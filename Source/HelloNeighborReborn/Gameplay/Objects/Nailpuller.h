@@ -1,11 +1,11 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
 #include "Gameplay/Objects/FlatActor.h"
 #include "Nailpuller.generated.h"
 
+class AFlatActor;
 class UApplyComponent;
+class UPrimitiveComponent;
 class UStaticMeshComponent;
 
 UCLASS()
@@ -16,11 +16,18 @@ class HELLONEIGHBORREBORN_API ANailpuller : public AFlatActor
 public:
 	ANailpuller();
 
-	bool OnApply(AActor* User, AFlatActor* HitActor, UPrimitiveComponent* HitComponent);
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Nailpuller")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMeshComponent* StaticMeshComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Nailpuller")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UApplyComponent* ApplyComponent;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	FSound ActionSound;
+
+private:
+	bool OnApply(AActor* pActor, AFlatActor* pFlat, UPrimitiveComponent* pComponent);
 };

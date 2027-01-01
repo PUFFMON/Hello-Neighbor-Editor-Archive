@@ -1,5 +1,3 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
 #include "Gameplay/Scenarios/Scenario.h"
@@ -7,7 +5,6 @@
 
 class AFlatActor;
 
-/** The dream in which the neighbour looks for the player. It ends when the player hides from him. In the map it is the second one (DreamIndex 2). */
 UCLASS()
 class HELLONEIGHBORREBORN_API AScenarioDream1 : public AScenario
 {
@@ -15,13 +12,15 @@ class HELLONEIGHBORREBORN_API AScenarioDream1 : public AScenario
 
 public:
 	AScenarioDream1();
+
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
-	virtual void StartScenario() override;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ScenarioDream1")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	TArray<AFlatActor*> RestoreObjects;
 
-	/** 1 = running. */
-	int32 State;
+	int32 m_nState;
+
+protected:
+	virtual void NotifyStart() override;
 };

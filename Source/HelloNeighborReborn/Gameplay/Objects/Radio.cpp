@@ -1,70 +1,65 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Radio.h"
-#include "Gameplay/Sosed/Sosed.h"
 #include "Gameplay/Objects/Components/ActionComponent.h"
+#include "Gameplay/Objects/Components/FlatComponent.h"
 #include "Gameplay/Objects/Components/InteractiveComponent.h"
+#include "Gameplay/Sosed/Sosed.h"
 
 ARadio::ARadio()
 {
 	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticMeshComponent"));
 	RootComponent = StaticMeshComponent;
 	StaticMeshComponent->SetCanEverAffectNavigation(false);
-	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Sosed, ECR_Ignore);
+	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Ignore);
 	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
-
 	ActionComponent = CreateDefaultSubobject<UActionComponent>(TEXT("ActionComponent"));
-
+	ActionComponent->OnAction.BindUObject(this, &ARadio::OnAction);
 	AudioComponent = CreateDefaultSubobject<UAudioComponent>(TEXT("AudioComponent"));
-	AudioComponent->AttachTo(StaticMeshComponent);
-
+	AudioComponent->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
 	InteractiveComponent = CreateDefaultSubobject<UInteractiveComponent>(TEXT("InteractiveComponent"));
+	InteractiveComponent->OnInteract.BindUObject(this, &ARadio::OnInteractChanged);
+	InteractiveComponent->OnInteractEnd.BindUObject(this, &ARadio::OnInteractChanged);
 	InteractiveComponent->Type = EInteractiveType::IT_Independent;
 	FlatComponent->Type = EFlatType::FT_Physic;
-
-	ActionComponent->OnAction.BindUObject(this, &ARadio::OnAction);
-	InteractiveComponent->OnInteractOn.BindUObject(this, &ARadio::OnInteract);
-	InteractiveComponent->OnInteractOff.BindUObject(this, &ARadio::OnInteract);
 }
 
 void ARadio::BeginPlay()
 {
-	Super::BeginPlay();
-
+	AFlatActor::BeginPlay();
 	AudioComponent->SetSound(Sound.Sound);
-}
-
-void ARadio::OnAction(AActor* User, UPrimitiveComponent* HitComponent)
-{
-	InteractiveComponent->SetInteract(User, !InteractiveComponent->bInteract);
-}
-
-void ARadio::OnInteract(AActor* User)
-{
-	bBySosed = User && User->IsA(ASosed::StaticClass());
-	if (InteractiveComponent->bInteract)
-	{
-		AudioComponent->Play();
-		SoundTime = FMath::FRand() * 0.5f;
-	}
-	else
-	{
-		AudioComponent->Stop();
-	}
 }
 
 void ARadio::Tick(float DeltaSeconds)
 {
-	Super::Tick(DeltaSeconds);
-
-	if (InteractiveComponent->bInteract && !bBySosed)
+	AFlatActor::Tick(DeltaSeconds);
+	if (InteractiveComponent->bInteract && !m_bBySosed && (m_fTimer += DeltaSeconds) >= 1.0f)
 	{
-		SoundTime += DeltaSeconds;
-		if (SoundTime >= 1.0f)
-		{
-			PlayItemSound(this, Sound, false, true);
-			SoundTime = 0.0f;
-		}
+		PlaySound(Sound, false, true, GetCenter());
+		m_fTimer = 0.0f;
 	}
+}
+
+void ARadio::SetRadioState(ERadioState NewState)
+{
+	m_eState = NewState;
+	OnChangeRadioState(NewState);
+}
+
+void ARadio::OnAction(AActor* pActor, UPrimitiveComponent* pComponent)
+{
+	InteractiveComponent->SetIsInteract(pActor, !InteractiveComponent->bInteract);
+}
+
+void ARadio::OnInteractChanged(AActor* pActor)
+{
+	m_bBySosed = pActor && pActor->GetClass()->IsChildOf<ASosed>();
+	if (!InteractiveComponent->bInteract)
+	{
+		AudioComponent->Stop();
+		SetRadioState(RADIO_OFF);
+		return;
+	}
+	AudioComponent->Play();
+	m_fTimer = FMath::FRand() * 0.5f;
+	SetRadioState(RADIO_ON);
 }

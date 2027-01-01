@@ -1,88 +1,15 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
-#include "Components/ActorComponent.h"
-#include "Framework/Types.h"
+#include "HNTypes.h"
 #include "FlatComponent.generated.h"
 
 class AFlatActor;
+class ASosed;
+class UPrimitiveComponent;
 class UTexture2D;
 
-UENUM(BlueprintType)
-enum class EFlatMode : uint8
-{
-	FM_Free,
-	FM_Delete,
-	FM_Fixed,
-	FM_Attached,
-	FM_Hold,
-	FM_Suspend,
-	FM_HandleHuman,
-	FM_HandleSosed,
-	FM_Inventory,
-	FM_None,
-};
-
-UENUM(BlueprintType)
-enum class EFlatType : uint8
-{
-	FT_Physic,
-	FT_Static,
-	FT_Movable,
-};
-
-UENUM(BlueprintType)
-enum class EFlatRestore : uint8
-{
-	FR_Never,
-	FR_Default,
-};
-
-USTRUCT(BlueprintType)
-struct FFlatHandleData
-{
-	GENERATED_USTRUCT_BODY()
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FlatHandleData")
-	FRotator Rotation;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FlatHandleData")
-	FVector Location;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FlatHandleData")
-	FString SosedSocket;
-
-	FFlatHandleData()
-	{
-		Rotation = FRotator::ZeroRotator;
-		Location = FVector::ZeroVector;
-	}
-};
-
-USTRUCT(BlueprintType)
-struct FSosedPoint
-{
-	GENERATED_USTRUCT_BODY()
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SosedPoint")
-	float DeltaRotationYaw;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SosedPoint")
-	FVector DeltaLocation;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SosedPoint")
-	FString AnimName;
-
-	FSosedPoint()
-	{
-		DeltaRotationYaw = 0.0f;
-		DeltaLocation = FVector::ZeroVector;
-	}
-};
-
-DECLARE_MULTICAST_DELEGATE_TwoParams(FOnFlatModeChanged, EFlatMode, EFlatMode);
-DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnFlatCollide, AActor*, const FVector&, const FHitResult&);
+DECLARE_MULTICAST_DELEGATE_TwoParams(FFlatModeChanged, EFlatMode, EFlatMode);
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FFlatHit, AActor*, const FVector&, const FHitResult&);
 
 UCLASS()
 class HELLONEIGHBORREBORN_API UFlatComponent : public UActorComponent
@@ -92,61 +19,65 @@ class HELLONEIGHBORREBORN_API UFlatComponent : public UActorComponent
 public:
 	UFlatComponent();
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FlatComponent")
-	EFlatMode Mode;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FlatComponent")
-	FFlatHandleData Handle;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FlatComponent")
-	EFlatType Type;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FlatComponent")
-	UTexture2D* ItemIcon;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FlatComponent")
-	FSosedPoint SosedPoint;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FlatComponent")
-	EFlatRestore Restore;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FlatComponent")
-	FSound CollideSound;
-
-	/** Old mode, new mode. */
-	FOnFlatModeChanged OnModeChanged;
-
-	/** The item hit something: other actor, impulse, hit. */
-	FOnFlatCollide OnCollide;
-
-	/** Created during the round, so it is deleted when the round restarts. */
-	bool bRemoveOnReset;
-
-	/** Mode to switch to after PendingTime, FM_None if there is none. */
-	EFlatMode PendingMode;
-	float PendingTime;
-
-	/** Set when the player throws the item; applied after ThrowDelay. */
-	FVector ThrowVelocity;
-	float ThrowDelay;
-
-	// Values the item was placed with
-	float DefaultLinearDamping;
-	float DefaultAngularDamping;
-	TMap<UPrimitiveComponent*, bool> DefaultAffectNavigation;
-
 	virtual void BeginPlay() override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
+	AFlatActor* GetFlatActor();
 	void SetMode(EFlatMode NewMode);
+	void BuildSosedPoint(const FVector& Location, float Yaw);
+	void CalcSosedPoint(const FVector& Location, float Yaw, int32 Index);
+	int32 CalcClosestPoint(ASosed* pSosed);
+	FVector CalcTargetFloor(ASosed* pSosed, int32 Index);
+	FVector CalcTargetLocation(int32 Index);
+	FVector CalcTargetLocation(ASosed* pSosed);
+	float CalcTargetYaw(int32 Index);
+	float CalcTargetYaw(ASosed* pSosed);
 	void SetType(EFlatType NewType);
-
-	/** Wakes up the physics of everything that touches the item. */
+	void LoadDefaultPhysics();
 	void WakeNeighbours();
 
-	AFlatActor* GetFlatActor() const;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	EFlatMode Mode;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	FFlatHandleData Handle;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	EFlatType Type;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	UTexture2D* ItemIcon;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	TArray<FSosedPoint> SosedPoints;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	EFlatRestore Restore;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	FSound CollideSound;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	FPhysicsProperties PhysicsProperties;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	bool bIgnorePawns;
+
+	FFlatModeChanged OnModeChanged;
+	FFlatModeChanged OnModeSet;
+	FFlatHit OnFlatHit;
+
+	bool m_bDestroyOnRestore;
+	EFlatMode m_ePendingMode;
+	float m_fPendingModeTime;
+	FVector m_vPendingLinearVelocity;
+	float m_fPendingLinearVelocityTime;
+	FVector m_vPendingAngularVelocity;
+	float m_fPendingAngularVelocityTime;
+	float m_fLinearDamping;
+	float m_fAngularDamping;
+	TMap<UPrimitiveComponent*, bool> m_AffectNavigation;
 
 private:
-	void ApplyDefaults();
-	void ReleaseItemsOnTop();
+	void OnHit(AActor* pOtherActor, const FVector& NormalImpulse, const FHitResult& Hit);
 };

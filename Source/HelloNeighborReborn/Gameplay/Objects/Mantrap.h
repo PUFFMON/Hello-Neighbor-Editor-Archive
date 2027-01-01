@@ -1,25 +1,14 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
-#include "Framework/Types.h"
 #include "Gameplay/Objects/FlatActor.h"
 #include "Mantrap.generated.h"
 
-class ASosed;
 class AHuman;
+class ASosed;
 class UActionComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
 
-UENUM(BlueprintType)
-enum class EMantrapHost : uint8
-{
-	MH_Sosed,
-	MH_Human,
-};
-
-/** Bear trap. */
 UCLASS()
 class HELLONEIGHBORREBORN_API AMantrap : public AFlatActor
 {
@@ -31,47 +20,38 @@ public:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 
-	/** Opens the trap and fixes it to the floor. */
-	void Arm(EMantrapHost NewHost);
+	void CloseTrap();
 
-	/** Snaps shut without catching anybody. */
-	void Spring();
-
-	bool IsStandingOn(const ACharacter* Character) const;
-
-	void OnAction(AActor* User, UPrimitiveComponent* HitComponent);
-	void OnCollide(AActor* OtherActor, const FVector& Impulse, const FHitResult& Hit);
-
-	void SaveMantrapState(int32 Slot);
-	void LoadMantrapState(int32 Slot, bool bReset);
-	void CompareMantrapState(int32 Slot, bool& bSame);
-	void SerializeMantrap(FArchive& Ar);
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mantrap")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMeshComponent* StaticMeshComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mantrap")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UActionComponent* ActionComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mantrap")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMesh* DefuseStaticMesh;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mantrap")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	FSound Sound;
 
+private:
 	UPROPERTY(Transient)
 	UStaticMesh* ActivateStaticMesh;
 
-	/** 1 as soon as it has caught someone or was defused. */
-	int32 bSprung;
+public:
+	int32 m_nState;
+	AHuman* m_pHuman;
+	ASosed* m_pSosed;
+	uint8 m_nByHuman;
+	bool m_bSavedSet[2];
+	uint8 m_nSavedByHuman[2];
 
-	AHuman* Human;
-	ASosed* Sosed;
-
-	/** Who put the trap there. */
-	EMantrapHost Host;
-
-	/** The two remembered states, see UHelperComponent. */
-	bool bSavedArmed[2];
-	EMantrapHost SavedHost[2];
+private:
+	void OnAction(AActor* pActor, UPrimitiveComponent* pComponent);
+	void OnHit(AActor* pOther, const FVector& NormalImpulse, const FHitResult& Hit);
+	void OnTransformCheck(int32 Index, bool* pResult);
+	void OnTransformSave(int32 Index);
+	void OnTransformSet(int32 Index, bool bInstant);
+	void OnWriteState(FArchive& Ar);
+	void OnReadState(FArchive& Ar);
 };

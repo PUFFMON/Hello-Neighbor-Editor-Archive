@@ -1,8 +1,5 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
-#include "Framework/Types.h"
 #include "Gameplay/Objects/Electric.h"
 #include "DoorBell.generated.h"
 
@@ -17,14 +14,22 @@ class HELLONEIGHBORREBORN_API ADoorBell : public AElectric
 public:
 	ADoorBell();
 
-	void OnAction(AActor* User, UPrimitiveComponent* HitComponent);
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DoorBell")
+protected:
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMeshComponent* StaticMeshComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DoorBell")
+public:
+
+protected:
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UActionComponent* ActionComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DoorBell")
+public:
+
+protected:
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	FSound Sound;
+
+private:
+	void OnAction(AActor* pActor, UPrimitiveComponent* pComponent);
 };

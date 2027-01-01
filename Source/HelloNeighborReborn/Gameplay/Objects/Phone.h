@@ -1,5 +1,3 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
 #include "Gameplay/Objects/FlatActor.h"
@@ -16,18 +14,21 @@ class HELLONEIGHBORREBORN_API APhone : public AFlatActor
 public:
 	APhone();
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Phone")
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMeshComponent* StaticMeshComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Phone")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	FVector HandsetDeltaLocation;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Phone")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	FRotator HandsetDeltaRotation;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Phone")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	APhone* RelationPhone;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Phone")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	AHandset* Handset;
 };

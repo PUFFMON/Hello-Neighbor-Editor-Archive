@@ -1,5 +1,3 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
 #include "Gameplay/Objects/FlatActor.h"
@@ -7,7 +5,7 @@
 
 class UElectricComponent;
 
-UCLASS()
+UCLASS(Abstract)
 class HELLONEIGHBORREBORN_API AElectric : public AFlatActor
 {
 	GENERATED_BODY()
@@ -15,6 +13,37 @@ class HELLONEIGHBORREBORN_API AElectric : public AFlatActor
 public:
 	AElectric();
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Electric")
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+	virtual void RefreshGameData() override;
+	virtual void PostBeginPlay() override;
+
+	virtual void ChangeConnection();
+
+	void BlockElectricity(bool bBlock);
+	AElectric* FindNotifier();
+	AElectric* FindChanged();
+	AElectric* FindBlocked();
+	void Connect(AElectric* pElectric);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UElectricComponent* ElectricComponent;
+
+	bool m_bByHuman;
+
+public:
+	UFUNCTION(BlueprintPure, Category = "Default")
+	bool HasElectricity() const;
+
+public:
+	UFUNCTION(BlueprintPure, Category = "Default")
+	bool IsGenerator() const;
+
+public:
+	UFUNCTION(BlueprintImplementableEvent, Category = "Default")
+	void OnChangeConnection();
+
+public:
+	UFUNCTION(BlueprintCallable, Category = "Default")
+	void SetGenerator(bool Generator);
 };

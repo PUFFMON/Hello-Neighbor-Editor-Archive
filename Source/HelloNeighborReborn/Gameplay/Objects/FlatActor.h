@@ -1,19 +1,23 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
-#include "GameFramework/Actor.h"
-#include "Gameplay/Objects/Components/FlatComponent.h"
+#include "HNTypes.h"
 #include "FlatActor.generated.h"
 
+class AActor;
+class AHuman;
+class ALocationPoint;
 class ASosed;
+class UActionComponent;
 class UApplyComponent;
+class UAttacherComponent;
+class UElectricComponent;
 class UFlatComponent;
 class UHelperComponent;
+class UHideHumanComponent;
 class UInteractiveComponent;
+class UPrimitiveComponent;
 class UWaterComponent;
 
-/** Base class of everything that can be picked up, used, thrown or switched. */
 UCLASS()
 class HELLONEIGHBORREBORN_API AFlatActor : public AActor
 {
@@ -22,79 +26,105 @@ class HELLONEIGHBORREBORN_API AFlatActor : public AActor
 public:
 	AFlatActor();
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FlatActor")
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+	virtual void Destroyed() override;
+	virtual void PostNetReceiveLocationAndRotation() override;
+
+	virtual bool ScanNoise(FScanResult& Noise, ASosed* pSosed);
+	virtual void RefreshGameData();
+	virtual void PostBeginPlay();
+	virtual bool IsActionComponent(UPrimitiveComponent* pComponent);
+	virtual bool IsTakeable();
+	virtual void GoToInventory(AHuman* pHuman);
+
+	UFlatComponent* GetFlatComponent();
+	UActionComponent* GetActionComponent();
+	FVector GetVariantLocation(int32 Index);
+	bool TransformReady(int32 Index);
+	UApplyComponent* GetApplyComponent();
+	UElectricComponent* GetElectricComponent();
+	UHelperComponent* GetHelperComponent();
+	UHideHumanComponent* GetHideHumanComponent();
+	UInteractiveComponent* GetInteractiveComponent();
+	UPrimitiveComponent* GetPrimitiveComponent();
+	FVector GetCenter();
+	bool IsFlying();
+	bool IsInHome(ASosed* pSosed);
+	void SetNoiseDelay(float fDelay) { m_fNoiseDelay = fDelay; }
+	void ResetLocationPoint();
+	void PlaySound(const FSound& Sound, bool bPlay, bool bNotifySosed);
+	void PlaySound(const FSound& Sound, bool bPlay, bool bNotifySosed, const FVector& NoiseLocation);
+	void ClearChangeStates();
+	void SetIdleUsed(int32 nUsed);
+	void SetInspected(bool bInspected);
+	void SetIsInSosedHand(bool bInHand);
+
+	void OnTransformCheck(int32 Index, bool* pResult);
+	void OnTransformSave(int32 Index);
+	void OnTransformSet(int32 Index, bool bInstant);
+	void OnWriteState(FArchive& Ar);
+	void OnReadState(FArchive& Ar);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UFlatComponent* FlatComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FlatActor")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UWaterComponent* WaterComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FlatActor")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UHelperComponent* HelperComponent;
 
-	/** Counts down to the next check whether the neighbour sees the item. */
-	float SosedCheckTime;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	UAttacherComponent* AttacherComponent;
 
-	/** The neighbour of this level. */
-	ASosed* Sosed;
-	bool bSeenBySosed;
+	FSimpleMulticastDelegate OnFlatDestroyed;
+	FVector m_vStartLocation;
+	ASosed* m_pSosed;
+	float m_fSightTimer;
+	bool m_bSeen;
+	float m_fCollideTime;
+	EFlatMode m_eSavedMode[2];
+	FVector m_vSavedLocation[2];
+	FRotator m_rSavedRotation[2];
+	float m_fNoise;
 
-	/** Time since the item last made a sound by hitting something. */
-	float CollideSoundTime;
+private:
+	UPROPERTY()
+	ALocationPoint* m_pLocationPoint;
 
-	// The two remembered states, see UHelperComponent
-	USceneComponent* SavedAttachParent[2];
-	EFlatMode SavedMode[2];
-	FVector SavedLocation[2];
-	FRotator SavedRotation[2];
-	FVector SavedRelativeLocation[2];
-	FRotator SavedRelativeRotation[2];
+public:
+	bool m_bInSosedHand;
+	bool m_bInspected;
+	bool m_bPostBeginPlay;
+	uint32 m_nChangeStates;
+	uint32 m_nHeardCount;
+	FTransform m_StartTransform;
+	int32 m_nIdleUsed;
+	float m_fNoiseDelay;
+	uint32 m_nNoiseTicks;
 
-	virtual void BeginPlay() override;
-	virtual void BeginDestroy() override;
-	virtual void Tick(float DeltaSeconds) override;
+public:
+	UFUNCTION(BlueprintCallable, Category = "Default")
+	void ChangeState(EChangeState State);
 
-	/** Wakes everything that lies on the item and destroys it. */
-	virtual void Remove();
-
-	/** Can the player pick it up? Only AWall says no. */
-	virtual bool CanTake() const;
-
-	UPrimitiveComponent* GetRootPrimitive() const;
-	UApplyComponent* GetApplyComponent() const;
-	UInteractiveComponent* GetInteractiveComponent() const;
-
-	/** Plays a sound in the middle of an actor and lets the neighbour hear it. */
-	static void PlayItemSound(AActor* Source, const FSound& Sound, bool bPlay, bool bNotifySosed);
-
-	/** Moves the item to a spot that is given relative to another actor. With bTurnOffset the offset itself is also turned by DeltaRotation. */
-	void PlaceOn(const AActor* Base, const FVector& DeltaLocation, const FRotator& DeltaRotation, bool bTurnOffset);
-
-	/** Save files remember other items by their name. */
-	static void SaveActorName(FArchive& Ar, const AActor* Actor);
-	static AFlatActor* LoadActorByName(FArchive& Ar);
-
-	/** Bound to AHelloNeighborRebornGameMode::OnResetRound. */
-	void ResetRound();
-
-	void SaveFlatState(int32 Slot);
-	void LoadFlatState(int32 Slot, bool bReset);
-	void CompareFlatState(int32 Slot, bool& bSame);
-	void SaveFlatGame(FArchive& Ar);
-	void LoadFlatGame(FArchive& Ar);
-
-	UFUNCTION(BlueprintImplementableEvent, Category = "Hello Neighbor")
+public:
+	UFUNCTION(BlueprintImplementableEvent, Category = "Default")
 	void EventRefreshGameData();
 
-	UFUNCTION(BlueprintImplementableEvent, Category = "Hello Neighbor")
+public:
+	UFUNCTION(BlueprintImplementableEvent, Category = "Default")
 	void OnActionApply(AActor* HitActor);
 
-	UFUNCTION(BlueprintImplementableEvent, Category = "Hello Neighbor")
+public:
+	UFUNCTION(BlueprintImplementableEvent, Category = "Default")
 	void OnActionComponent();
-
-	UFUNCTION(BlueprintImplementableEvent, Category = "Hello Neighbor")
-	void OnTakeLeftHandle();
 
 private:
 	UFUNCTION()
 	void OnHit(AActor* pSelfActor, AActor* pOtherActor, FVector normalImpulse, const FHitResult& hit);
+
+public:
+	UFUNCTION(BlueprintImplementableEvent, Category = "Default")
+	void OnTakeLeftHandle();
 };

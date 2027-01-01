@@ -1,5 +1,3 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
 #include "Gameplay/Objects/FlatActor.h"
@@ -8,34 +6,14 @@
 class UActionComponent;
 class UStaticMeshComponent;
 
-/** Doors and drawers. */
-enum EPartState
+enum EStandPartState
 {
-	PS_Closing,
-	PS_Closed,
-	PS_Opening,
-	PS_Open,
+	SPS_CLOSING,
+	SPS_CLOSE,
+	SPS_OPENING,
+	SPS_OPEN,
 };
 
-USTRUCT(BlueprintType)
-struct FStandPart
-{
-	GENERATED_USTRUCT_BODY()
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "StandPart")
-	FVector DeltaLocation;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "StandPart")
-	FRotator DeltaRotation;
-
-	FStandPart()
-	{
-		DeltaLocation = FVector::ZeroVector;
-		DeltaRotation = FRotator::ZeroRotator;
-	}
-};
-
-/** Cabinets with up to four doors or drawers. */
 UCLASS()
 class HELLONEIGHBORREBORN_API AStand : public AFlatActor
 {
@@ -47,61 +25,69 @@ public:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 
-	/** How many doors or drawers have a mesh. */
-	int32 NumParts() const;
-	UStaticMeshComponent* GetPart(int32 Part) const;
-	const FStandPart& GetPartData(int32 Part) const;
+	UStaticMeshComponent* GetPart(int32 index);
+	FStandPart* GetPartData(int32 index);
+	int32 GetPartsCount();
+	bool IsClosing(int32 Index);
+	bool IsOpen(int32 Index);
+	bool IsOpen();
+	bool IsClosed();
 
-	void SetClosed(int32 Part);
-	void SetOpened(int32 Part);
-	bool AreAllClosed() const;
+	void Open(int32 Index);
+	void Open();
+	void Close(int32 Index);
+	void Close();
+	void OpenInstantly(int32 Index);
+	void OpenInstantly();
+	void CloseInstantly(int32 Index);
+	void CloseInstantly();
 
-	/** Is this point in the middle of the cabinet? */
-	bool IsInside(const FVector& Location) const;
+	void OnTransformCheck(int32 Index, bool* pResult);
+	void OnTransformSave(int32 Index);
+	void OnTransformSet(int32 Index, bool bInstant);
+	void OnWriteState(FArchive& Ar);
+	void OnReadState(FArchive& Ar);
 
-	virtual void OnAction(AActor* User, UPrimitiveComponent* HitComponent);
-
-	void SaveStandState(int32 Slot);
-	void LoadStandState(int32 Slot, bool bReset);
-	void CompareStandState(int32 Slot, bool& bSame);
-	void SerializeStand(FArchive& Ar);
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stand")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMeshComponent* StaticMeshComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stand")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UActionComponent* ActionComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stand")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMeshComponent* Part1StaticMeshComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stand")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMeshComponent* Part2StaticMeshComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stand")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMeshComponent* Part3StaticMeshComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stand")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMeshComponent* Part4StaticMeshComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stand")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	FStandPart Part1Data;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stand")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	FStandPart Part2Data;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stand")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	FStandPart Part3Data;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stand")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	FStandPart Part4Data;
 
-	EPartState PartState[4];
-	/** Where the parts are when closed. */
-	FRotator PartStartRotation[4];
-	FVector PartStartLocation[4];
-	/** 0 = closed, 1 = open. */
-	float PartBlend[4];
-	/** The two remembered states, see UHelperComponent. */
-	bool bSavedClosed[2][4];
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	bool bPartsCollision;
+
+	EStandPartState m_eStates[4];
+	FRotator m_rStartRotation[4];
+	FVector m_vStartLocation[4];
+	float m_fProgress[4];
+	bool m_bBySosed;
+	bool m_bSavedClosed[2][4];
+
+protected:
+	void OnAction(AActor* pActor, UPrimitiveComponent* pComponent);
 };

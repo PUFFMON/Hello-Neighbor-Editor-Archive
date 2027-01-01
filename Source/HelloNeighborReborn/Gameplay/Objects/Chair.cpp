@@ -1,131 +1,132 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Chair.h"
-#include "Gameplay/Objects/Components/HelperComponent.h"
+#include "Framework/FlatStatics.h"
 #include "Gameplay/Objects/Door.h"
 #include "Gameplay/Objects/Components/ApplyComponent.h"
+#include "Gameplay/Objects/Components/FlatComponent.h"
+#include "Gameplay/Objects/Components/HelperComponent.h"
 
 AChair::AChair()
+	: Door(nullptr)
 {
 	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticMeshComponent"));
 	RootComponent = StaticMeshComponent;
-	StaticMeshComponent->SetCanEverAffectNavigation(false);
-	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Sosed, ECR_Ignore);
-	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
-
 	ApplyComponent = CreateDefaultSubobject<UApplyComponent>(TEXT("ApplyComponent"));
-	FlatComponent->Type = EFlatType::FT_Physic;
-
 	ApplyComponent->OnApply.BindUObject(this, &AChair::OnApply);
-	FlatComponent->OnModeChanged.AddUObject(this, &AChair::OnModeChanged);
-	HelperComponent->OnSaveState.AddUObject(this, &AChair::SaveChairState);
-	HelperComponent->OnLoadState.AddUObject(this, &AChair::LoadChairState);
-	HelperComponent->OnCompareState.AddUObject(this, &AChair::CompareChairState);
-	HelperComponent->OnSaveGame.AddUObject(this, &AChair::SaveChairGame);
-	HelperComponent->OnLoadGame.AddUObject(this, &AChair::LoadChairGame);
+	FlatComponent->Type = EFlatType::FT_Physic;
+	HelperComponent->OnTransformSave.AddUObject(this, &AChair::OnTransformSave);
+	HelperComponent->OnTransformSet.AddUObject(this, &AChair::OnTransformSet);
+	HelperComponent->OnTransformCheck.AddUObject(this, &AChair::OnTransformCheck);
+	HelperComponent->OnWriteState.AddUObject(this, &AChair::OnWriteState);
+	HelperComponent->OnReadState.AddUObject(this, &AChair::OnReadState);
 }
 
 void AChair::BeginPlay()
 {
 	Super::BeginPlay();
-
-	SavedDoor[0] = Door;
+	trueDoor[0] = Door;
 }
 
-void AChair::BeginDestroy()
+void AChair::GoToInventory(AHuman* pHuman)
 {
-	Super::BeginDestroy();
-
-	ClearDoor();
-}
-
-void AChair::Destroyed()
-{
-	Super::Destroyed();
-
-	ClearDoor();
-}
-
-void AChair::ClearDoor()
-{
-	if (Door && Door->IsValidLowLevel() && !Door->IsPendingKill() && Door->GetWorld())
+	if (Door)
 	{
-		Door->Chair = nullptr;
-		Door->UpdateNav();
+		Door->SetBlockChair(nullptr);
 	}
 }
 
-bool AChair::OnApply(AActor* User, AFlatActor* HitActor, UPrimitiveComponent* HitComponent)
+void AChair::SetDoor(ADoor* pDoor)
 {
-	ADoor* HitDoor = Cast<ADoor>(HitActor);
-	if (HitDoor && HitDoor->AreAllClosed() && HitDoor->bCanChairLock && HitDoor->IsFront(User->GetActorLocation()))
+	if (!pDoor)
 	{
-		SetDoor(HitDoor);
+		if (Door && (FlatComponent->Mode < EFlatMode::FM_HumanHand || FlatComponent->Mode > EFlatMode::FM_Inventory))
+		{
+			FlatComponent->SetMode(EFlatMode::FM_Free);
+		}
+	}
+	else if (!Door)
+	{
+		if (pDoor->GetDirectionOpen().Y <= 0.0f)
+		{
+			SetActorTransform(m_TransformAboutDoor * FTransform(FRotator(0.0f, 180.0f, 0.0f)) * pDoor->GetActorTransform());
+		}
+		else
+		{
+			SetActorTransform(m_TransformAboutDoor * pDoor->GetActorTransform());
+		}
+		FlatComponent->SetMode(EFlatMode::FM_Fixed);
+	}
+	Door = pDoor;
+}
+
+bool AChair::OnApply(AActor* pActor, AFlatActor* pFlat, UPrimitiveComponent* pComponent)
+{
+	ADoor* pDoor = Cast<ADoor>(pFlat);
+	if (!pDoor)
+	{
+		return false;
+	}
+	for (int32 i = 0; i < pDoor->GetPartCount(); i++)
+	{
+		if (pDoor->GetDoorState() != EDoorState::DS_CLOSE)
+		{
+			return false;
+		}
+	}
+	if (pDoor->bCanChairLock && pActor && pDoor->CheckFront(pActor->GetActorLocation()))
+	{
+		SetDoor(pDoor);
+		pDoor->SetBlockChair(this);
 		return true;
 	}
 	return false;
 }
 
-void AChair::SetDoor(ADoor* NewDoor)
+void AChair::OnTransformCheck(int32 Index, bool* pResult)
 {
-	if (Door)
+	if (pResult)
 	{
-		Door->Chair = nullptr;
-		Door->UpdateNav();
-	}
-
-	Door = NewDoor;
-	if (Door)
-	{
-		const FRotator DoorRotation = Door->GetActorRotation();
-		const FRotator Rotation(DoorRotation.Pitch + Door->ChairDeltaRotation.Pitch,
-			DoorRotation.Yaw + (Door->bFrontal ? 0.0f : 180.0f) + Door->ChairDeltaRotation.Yaw,
-			DoorRotation.Roll + Door->ChairDeltaRotation.Roll);
-		SetActorLocation(Door->GetCenterPoint() + Rotation.RotateVector(LockDoorDelta.Location));
-		SetActorRotation(FRotator(Rotation.Pitch + LockDoorDelta.Rotation.Pitch, Rotation.Yaw + LockDoorDelta.Rotation.Yaw, Rotation.Roll + LockDoorDelta.Rotation.Roll));
-		FlatComponent->SetMode(EFlatMode::FM_Fixed);
-		Door->Chair = this;
-		Door->UpdateNav();
+		*pResult = Door == trueDoor[Index];
 	}
 }
 
-void AChair::OnModeChanged(EFlatMode OldMode, EFlatMode NewMode)
+void AChair::OnTransformSave(int32 Index)
 {
-	if (Door && OldMode == EFlatMode::FM_Fixed && NewMode != OldMode)
+	trueDoor[Index] = Door;
+}
+
+void AChair::OnTransformSet(int32 Index, bool bInstant)
+{
+	SetDoor(trueDoor[Index]);
+}
+
+void AChair::OnWriteState(FArchive& Ar)
+{
+	for (int32 i = 0; i < 2; i++)
 	{
-		Door->Chair = nullptr;
-		Door->UpdateNav();
-		Door = nullptr;
+		FString Name;
+		if (trueDoor[i])
+		{
+			Name = trueDoor[i]->GetName();
+		}
+		Ar << Name;
 	}
 }
 
-void AChair::SaveChairState(int32 Slot)
+void AChair::OnReadState(FArchive& Ar)
 {
-	SavedDoor[Slot] = Door;
-}
-
-void AChair::LoadChairState(int32 Slot, bool bReset)
-{
-	SetDoor(SavedDoor[Slot]);
-}
-
-void AChair::CompareChairState(int32 Slot, bool& bSame)
-{
-	if (bSame)
+	for (int32 i = 0; i < 2; i++)
 	{
-		bSame = Door == SavedDoor[Slot];
+		FString Name;
+		Ar << Name;
+		if (Name.Len() > 0)
+		{
+			trueDoor[i] = Cast<ADoor>(UFlatStatics::FindActor(Name));
+			check(trueDoor[i] != NULL);
+		}
+		else
+		{
+			trueDoor[i] = nullptr;
+		}
 	}
-}
-
-void AChair::SaveChairGame(FArchive& Ar)
-{
-	SaveActorName(Ar, SavedDoor[0]);
-	SaveActorName(Ar, SavedDoor[1]);
-}
-
-void AChair::LoadChairGame(FArchive& Ar)
-{
-	SavedDoor[0] = Cast<ADoor>(LoadActorByName(Ar));
-	SavedDoor[1] = Cast<ADoor>(LoadActorByName(Ar));
 }

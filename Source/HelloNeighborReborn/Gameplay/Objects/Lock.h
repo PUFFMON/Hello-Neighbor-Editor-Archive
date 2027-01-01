@@ -1,11 +1,10 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
 #include "Gameplay/Objects/FlatActor.h"
 #include "Lock.generated.h"
 
 class ADoor;
+class UMaterialInterface;
 class UStaticMeshComponent;
 
 UCLASS()
@@ -18,25 +17,38 @@ public:
 
 	virtual void BeginPlay() override;
 
-	/** Hangs the lock on a door, or takes it off with nullptr. */
-	void SetDoor(ADoor* NewDoor);
-	void Unlock();
+	void SetDoor(ADoor* pDoor);
+	void Open();
 
-	void SaveLockState(int32 Slot);
-	void LoadLockState(int32 Slot, bool bReset);
-	void CompareLockState(int32 Slot, bool& bSame);
-	void SaveLockGame(FArchive& Ar);
-	void LoadLockGame(FArchive& Ar);
+	ADoor* GetDoor() const { return Door; }
+	bool IsOpen() const { return Door == nullptr; }
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Lock")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMeshComponent* StaticMeshComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Lock")
+	UPROPERTY(EditAnywhere)
+	TArray<FSwapMaterial> OpenMaterials;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	ADoor* Door;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Lock")
-	FString Code;
+	UPROPERTY(EditAnywhere)
+	TArray<FString> Codes;
 
-	/** The two remembered states, see UHelperComponent. */
-	ADoor* SavedDoor[2];
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	FSound OpenSound;
+
+private:
+	UPROPERTY()
+	TArray<UMaterialInterface*> NormalMaterials;
+
+	ADoor* m_SavedDoors[2];
+
+	void UpdateMaterials();
+
+	void OnTransformCheck(int32 Index, bool* pResult);
+	void OnTransformSave(int32 Index);
+	void OnTransformSet(int32 Index, bool bInstant);
+	void OnWriteState(FArchive& Ar);
+	void OnReadState(FArchive& Ar);
 };

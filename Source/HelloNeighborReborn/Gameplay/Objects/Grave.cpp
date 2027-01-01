@@ -1,35 +1,36 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Grave.h"
+#include "Gameplay/Objects/Components/FlatComponent.h"
 
 AGrave::AGrave()
 {
 	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticMeshComponent"));
 	RootComponent = StaticMeshComponent;
-
 	Soil = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Soil"));
-	Soil->AttachTo(StaticMeshComponent);
-
+	Soil->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
 	ActionBox = CreateDefaultSubobject<UBoxComponent>(TEXT("ActionBox"));
-	ActionBox->AttachTo(StaticMeshComponent);
+	ActionBox->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
 	FlatComponent->Type = EFlatType::FT_Movable;
 }
 
 void AGrave::BeginPlay()
 {
 	Super::BeginPlay();
-
-	Digs = 0;
+	m_nDigs = 0;
 }
 
-void AGrave::Dig()
+void AGrave::Tick(float DeltaSeconds)
 {
-	if (Digs < 4)
+	Super::Tick(DeltaSeconds);
+}
+
+void AGrave::SoilDown()
+{
+	if (m_nDigs < 4)
 	{
-		++Digs;
+		m_nDigs++;
 		FVector Location = Soil->GetRelativeTransform().GetLocation();
-		Location.Z -= Digs < 4 ? 15.0f : 140.0f;
+		Location.Z -= m_nDigs < 4 ? 15.0f : 140.0f;
 		Soil->SetRelativeLocation(Location);
 	}
 }

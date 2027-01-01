@@ -1,21 +1,18 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
-#include "Framework/Types.h"
 #include "Gameplay/Objects/FlatActor.h"
-#include "Containers/List.h"
 #include "Window.generated.h"
 
-class ASosed;
 class ANavLinkProxy;
+class ASosed;
+class UAnimationAsset;
 class UDestructibleMesh;
 class UStaticMeshComponent;
 
 struct FWindowHit
 {
-	AFlatActor* Item;
-	float Time;
+	AActor* pActor;
+	float fTime;
 };
 
 UCLASS()
@@ -26,84 +23,83 @@ class HELLONEIGHBORREBORN_API AWindow : public AFlatActor
 public:
 	AWindow();
 
+	virtual void BeginDestroy() override;
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
-	virtual void BeginDestroy() override;
+	virtual void RefreshGameData() override;
 
+	void OnCrash(AActor* pActor, const FVector& NormalImpulse, UPrimitiveComponent* pComponent);
 	void SetBoarded(bool bNewBoarded);
+	void SetCrashed(int32 Index, bool bCrashed, bool bBySosed);
+	bool GetCrashed(int32 index);
+	UStaticMeshComponent* GetGlass(int32 Index);
+	int32 GetGlassesCount();
 
-	/** Breaks or repairs a pane (0 to 2). */
-	void SetCrashed(int32 Pane, bool bNewCrashed, bool bBySosed);
-
-	void HitByItem(AFlatActor* Item, const FVector& Impulse, UPrimitiveComponent* HitComponent);
-
-	FVector GetCenterPoint() const;
-	UStaticMeshComponent* GetPane(int32 Pane) const;
-	void SpawnNavLinks();
-
-	void SaveWindowState(int32 Slot);
-	void LoadWindowState(int32 Slot, bool bReset);
-	void CompareWindowState(int32 Slot, bool& bSame);
-	void SerializeWindow(FArchive& Ar);
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Window")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMeshComponent* StaticMeshComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Window")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMeshComponent* GlassMeshComponent1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Window")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMeshComponent* GlassMeshComponent2;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Window")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMeshComponent* GlassMeshComponent3;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Window")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMeshComponent* BoardMeshComponent1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Window")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMeshComponent* BoardMeshComponent2;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Window")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMeshComponent* BoardMeshComponent3;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Window")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UDestructibleMesh* GlassDestructibleMesh1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Window")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UDestructibleMesh* GlassDestructibleMesh2;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Window")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UDestructibleMesh* GlassDestructibleMesh3;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Window")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	bool bBoarded;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Window")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	bool bCrashed1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Window")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	bool bCrashed2;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Window")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	bool bCrashed3;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Window")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	FVector DeltaCenterPoint;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Window")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	FSound Sound;
 
-	/** Ways through the panes, only while the neighbour hunts. */
-	TArray<ANavLinkProxy*> NavLinks;
-	/** The neighbour of this level. */
-	ASosed* Sosed;
-	bool bNoNavLinks;
-	/** Items that just broke a pane. They can not break the next one for 0.7 seconds. */
-	TDoubleLinkedList<FWindowHit> RecentHits;
-	/** The two remembered states, see UHelperComponent. */
-	bool bSavedBoarded[2];
-	bool bSavedCrashed1[2];
-	bool bSavedCrashed2[2];
-	bool bSavedCrashed3[2];
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	UAnimationAsset* AnimCheck;
+
+	TArray<ANavLinkProxy*> m_NavLinks;
+	ASosed* m_pSosed;
+	bool m_bNoLinks;
+	TDoubleLinkedList<FWindowHit> m_HitActors;
+	bool m_bPointsBuilt;
+	bool m_bSavedBoarded[2];
+	bool m_bSavedCrashed1[2];
+	bool m_bSavedCrashed2[2];
+	bool m_bSavedCrashed3[2];
+
+private:
+	void OnTransformSave(int32 Index);
+	void OnTransformSet(int32 Index, bool bInstant);
+	void OnTransformCheck(int32 Index, bool* pResult);
+	void OnWriteState(FArchive& Ar);
+	void OnReadState(FArchive& Ar);
 };

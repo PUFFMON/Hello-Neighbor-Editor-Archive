@@ -1,54 +1,62 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Camtrol.h"
-#include "Gameplay/Objects/Components/ElectricComponent.h"
 #include "Gameplay/Objects/Camera.h"
+#include "Gameplay/Objects/Components/ElectricComponent.h"
+#include "Gameplay/Objects/Components/FlatComponent.h"
 
 ACamtrol::ACamtrol()
 {
 	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticMeshComponent"));
 	RootComponent = StaticMeshComponent;
 	FlatComponent->Type = EFlatType::FT_Movable;
-
-	ElectricComponent->OnSetOn.BindUObject(this, &ACamtrol::OnElectric);
-	ElectricComponent->OnSetOff.BindUObject(this, &ACamtrol::OnElectric);
 }
 
 void ACamtrol::BeginPlay()
 {
-	Super::BeginPlay();
-
-	SaveMaterials();
+	AFlatActor::BeginPlay();
+	Prepare();
 }
 
-void ACamtrol::SaveMaterials()
+void ACamtrol::Tick(float DeltaSeconds)
+{
+	AFlatActor::Tick(DeltaSeconds);
+}
+
+void ACamtrol::Prepare()
 {
 	if (OnMaterials.Num() != OffIndexes.Num())
 	{
 		OnMaterials.SetNum(OffIndexes.Num());
-		for (int32 i = 0; i < OffIndexes.Num(); ++i)
+		for (int32 i = 0; i < OffIndexes.Num(); i++)
 		{
 			OnMaterials[i] = StaticMeshComponent->GetMaterial(OffIndexes[i]);
 		}
 	}
 }
 
-void ACamtrol::OnElectric()
+void ACamtrol::UpdateState()
 {
-	SaveMaterials();
-
-	const bool bPowered = ElectricComponent->IsPowered();
-	for (int32 i = 0; i < OffIndexes.Num(); ++i)
+	Prepare();
+	if (!ElectricComponent->m_bEnabled || !ElectricComponent->IsGenerator())
 	{
-		StaticMeshComponent->SetMaterial(OffIndexes[i], bPowered ? OnMaterials[i] : OffMaterial);
+		for (int32 i = 0; i < OffIndexes.Num(); i++)
+		{
+			StaticMeshComponent->SetMaterial(OffIndexes[i], OffMaterial);
+		}
 	}
-	for (TObjectIterator<ACamera> It; It; ++It)
+	else
+	{
+		for (int32 i = 0; i < OffIndexes.Num(); i++)
+		{
+			StaticMeshComponent->SetMaterial(OffIndexes[i], OnMaterials[i]);
+		}
+	}
+	for (TGameObjectIterator<ACamera> It; It; ++It)
 	{
 		if (It->IsActorInitialized())
 		{
-			It->bCamtrolOn = bPowered;
-			It->UpdateMaterial();
+			It->m_bPowered = ElectricComponent->m_bEnabled && ElectricComponent->IsGenerator();
+			It->UpdateState();
 		}
 	}
 }

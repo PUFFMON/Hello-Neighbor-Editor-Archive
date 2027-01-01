@@ -1,5 +1,3 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
 #include "Gameplay/Objects/Electric.h"
@@ -7,6 +5,7 @@
 
 class ABulbHolder;
 class UApplyComponent;
+class ULightComponent;
 class UStaticMeshComponent;
 
 UCLASS()
@@ -18,37 +17,47 @@ public:
 	ABulb();
 
 	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+	virtual void PostBeginPlay() override;
+	virtual void ChangeConnection() override;
 
-	/** Screws the bulb into a holder. With nullptr it is only let go. */
-	void Connect(ABulbHolder* NewHolder);
+	void SetBulbHolder(ABulbHolder* pHolder);
+	bool IsSosedInLight();
 
-	bool OnApply(AActor* User, AFlatActor* HitActor, UPrimitiveComponent* HitComponent);
-	void OnModeChanged(EFlatMode OldMode, EFlatMode NewMode);
-	void OnSetOn();
-	void OnSetOff();
-	void DisconnectHolders();
-
-	void SaveBulbState(int32 Slot);
-	void LoadBulbState(int32 Slot, bool bReset);
-	void CompareBulbState(int32 Slot, bool& bSame);
-	void SaveBulbGame(FArchive& Ar);
-	void LoadBulbGame(FArchive& Ar);
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bulb")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UStaticMeshComponent* StaticMeshComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bulb")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	UApplyComponent* ApplyComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bulb")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	ABulbHolder* BulbHolder;
 
-	/** The two remembered states, see UHelperComponent. */
-	ABulbHolder* SavedHolder[2];
+	ABulbHolder* trueBulbHolder[2];
+	bool m_bTicked;
+	TArray<FVector> m_Points;
 
-	UFUNCTION(BlueprintImplementableEvent, Category = "Hello Neighbor")
+private:
+	void CalculateLight();
+	void OffLight();
+	void OnLight();
+	bool OnApply(AActor* pActor, AFlatActor* pFlat, UPrimitiveComponent* pComponent);
+	void OnChangeMode(EFlatMode OldMode, EFlatMode NewMode);
+	void OnTransformCheck(int32 Index, bool* pResult);
+	void OnTransformSave(int32 Index);
+	void OnTransformSet(int32 Index, bool bInstant);
+	void OnWriteState(FArchive& Ar);
+	void OnReadState(FArchive& Ar);
+
+protected:
+	UFUNCTION(BlueprintImplementableEvent, Category = "Default")
+	void GetLight(ULightComponent*& pLight);
+
+public:
+	UFUNCTION(BlueprintImplementableEvent, Category = "Default")
 	void LightOff();
 
-	UFUNCTION(BlueprintImplementableEvent, Category = "Hello Neighbor")
+public:
+	UFUNCTION(BlueprintImplementableEvent, Category = "Default")
 	void LightOn();
 };

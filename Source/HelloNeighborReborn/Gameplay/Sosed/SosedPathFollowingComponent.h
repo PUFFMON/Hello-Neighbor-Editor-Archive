@@ -1,13 +1,12 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
-#include "Navigation/PathFollowingComponent.h"
+#include "HNTypes.h"
 #include "SosedPathFollowingComponent.generated.h"
 
 class UCharacterMovementComponent;
 
-DECLARE_MULTICAST_DELEGATE_TwoParams(FOnPathSegment, int32, FNavPathSharedPtr);
+DECLARE_MULTICAST_DELEGATE_TwoParams(FSosedMoveSegment, int32, FNavPathSharedPtr&);
+DECLARE_MULTICAST_DELEGATE_OneParam(FSosedMoveBlocked, const FHitResult&);
 
 UCLASS()
 class HELLONEIGHBORREBORN_API USosedPathFollowingComponent : public UPathFollowingComponent
@@ -18,13 +17,15 @@ public:
 	USosedPathFollowingComponent();
 
 	virtual void SetMovementComponent(UNavMovementComponent* MoveComp) override;
+	virtual void OnActorBump(AActor* SelfActor, AActor* OtherActor, FVector NormalImpulse, const FHitResult& Hit) override;
+	virtual void OnMoveBlockedBy(const FHitResult& BlockingImpact) override;
 
-	/** He starts with the next piece of the path: index of its first point, path. */
-	FOnPathSegment OnPathSegment;
+	FSosedMoveSegment OnMoveSegment;
+	FSosedMoveBlocked OnMoveBlocked;
 
-protected:
 	virtual void SetMoveSegment(int32 SegmentStartIndex) override;
 
+protected:
 	UPROPERTY(Transient)
 	UCharacterMovementComponent* CharacterMoveComponent;
 };

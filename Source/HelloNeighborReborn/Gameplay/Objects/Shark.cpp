@@ -1,17 +1,18 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Shark.h"
+#include "Framework/FlatStatics.h"
 #include "Gameplay/Human/Human.h"
 #include "Gameplay/Objects/Water.h"
+#include "Gameplay/Objects/Components/FlatComponent.h"
+#include "Gameplay/Objects/Components/WaterComponent.h"
 
 AShark::AShark()
 {
 	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticMeshComponent"));
 	StaticMeshComponent->SetCanEverAffectNavigation(false);
-	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Sosed, ECR_Ignore);
+	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Ignore);
 	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
-	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Human, ECR_Ignore);
+	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel3, ECR_Ignore);
 	RootComponent = StaticMeshComponent;
 	WaterComponent->Reaction = EWaterReaction::WR_Ignore;
 	FlatComponent->Type = EFlatType::FT_Physic;
@@ -20,126 +21,121 @@ AShark::AShark()
 
 void AShark::BeginPlay()
 {
-	Super::BeginPlay();
+	AFlatActor::BeginPlay();
 
-	Water = nullptr;
-	Human = nullptr;
-	TargetTime = 0.0f;
+	m_pWater = NULL;
+	m_pHuman = NULL;
+	m_fTime = 0.0f;
 }
 
-AWater* AShark::FindWater() const
+AWater* AShark::FindWater()
 {
-	const FBox Box = GetRootPrimitive()->Bounds.GetBox();
-	for (TObjectIterator<AWater> It; It; ++It)
+	for (TGameObjectIterator<AWater> It; It; ++It)
 	{
-		if (It->IsActorInitialized() && It->Mode == EWaterMode::WM_Liquid && Box.Intersect(It->GetRootPrimitive()->Bounds.GetBox()))
+		if (It->IsActorInitialized() && It->GetPrimitiveComponent()->Bounds.GetBox().Intersect(GetPrimitiveComponent()->Bounds.GetBox()) && It->Mode == EWaterMode::WM_Liquid)
 		{
 			return *It;
 		}
 	}
-	return nullptr;
+	return NULL;
 }
 
-FVector AShark::GetRandomTarget() const
+FVector AShark::GetRandomLocation()
 {
-	const FBox Box = Water->GetRootPrimitive()->Bounds.GetBox();
-	return FVector(FMath::FRandRange(Box.Min.X, Box.Max.X), FMath::FRandRange(Box.Min.Y, Box.Max.Y), Box.Max.Z - 50.0f);
-}
-
-static bool OverlapsFlat(const FBox& A, const FBox& B)
-{
-	return A.Min.X <= B.Max.X && B.Min.X <= A.Max.X && A.Min.Y <= B.Max.Y && B.Min.Y <= A.Max.Y;
+	const FBox Box = m_pWater->GetPrimitiveComponent()->Bounds.GetBox();
+	return FVector(UFlatStatics::Random(Box.Min.X, Box.Max.X), UFlatStatics::Random(Box.Min.Y, Box.Max.Y), Box.Max.Z - 50.0f);
 }
 
 void AShark::Tick(float DeltaSeconds)
 {
-	Super::Tick(DeltaSeconds);
+	AFlatActor::Tick(DeltaSeconds);
 
-	Water = FindWater();
-	if (!Water || (FlatComponent->Mode != EFlatMode::FM_Free && FlatComponent->Mode != EFlatMode::FM_Hold))
+	m_pWater = FindWater();
+	if (m_pWater && (FlatComponent->Mode == EFlatMode::FM_Free || FlatComponent->Mode == EFlatMode::FM_Hold))
 	{
-		return;
-	}
-	if (FlatComponent->Mode != EFlatMode::FM_Hold)
-	{
-		FlatComponent->SetMode(EFlatMode::FM_Hold);
-	}
-	if (!Human)
-	{
-		Human = AHuman::Get();
-	}
-
-	const FBox WaterBox = Water->GetRootPrimitive()->Bounds.GetBox();
-	bool bChase = false;
-	if (Human)
-	{
-		const FBox HumanBox = Human->GetCapsuleComponent()->Bounds.GetBox();
-		if (OverlapsFlat(WaterBox, HumanBox))
+		if (FlatComponent->Mode != EFlatMode::FM_Hold)
 		{
-			// Above the middle of the water it always follows, at the edge only if the player is in the water
-			const float Edge = Human->GetCapsuleComponent()->GetScaledCapsuleRadius() * 3.0f;
-			const FBox Middle(WaterBox.Min + FVector(Edge, Edge, 0.0f), WaterBox.Max - FVector(Edge, Edge, 0.0f));
-			if (OverlapsFlat(Middle, HumanBox) || (HumanBox.Min.Z < WaterBox.Max.Z && HumanBox.Max.Z > WaterBox.Min.Z))
+			FlatComponent->SetMode(EFlatMode::FM_Hold);
+		}
+		bool bHunt = false;
+		if (!m_pHuman)
+		{
+			m_pHuman = AHuman::FindHuman();
+		}
+		if (m_pHuman)
+		{
+			const FBox WaterBox = m_pWater->GetPrimitiveComponent()->Bounds.GetBox();
+			const FBox HumanBox = m_pHuman->GetCapsuleComponent()->Bounds.GetBox();
+			const float fBorder = m_pHuman->GetCapsuleComponent()->GetScaledCapsuleRadius() * -3.0f;
+			if (m_pWater->GetPrimitiveComponent()->Bounds.GetBox().IntersectXY(HumanBox) &&
+				(WaterBox.ExpandBy(fBorder).IntersectXY(m_pHuman->GetCapsuleComponent()->Bounds.GetBox()) ||
+				(m_pHuman->GetCapsuleComponent()->Bounds.GetBox().Min.Z < m_pWater->GetPrimitiveComponent()->Bounds.GetBox().Max.Z &&
+				m_pWater->GetPrimitiveComponent()->Bounds.GetBox().Min.Z < m_pHuman->GetCapsuleComponent()->Bounds.GetBox().Max.Z)))
 			{
-				bChase = true;
-				Target = Human->GetActorLocation();
-				Target.Z = WaterBox.Max.Z - 5.0f;
+				m_vTarget = m_pHuman->GetActorLocation();
+				m_vTarget.Z = m_pWater->GetPrimitiveComponent()->Bounds.GetBox().Max.Z - 5.0f;
+				bHunt = true;
 			}
 		}
-
-		// Half as big as the shark
-		const FBoxSphereBounds Bounds = GetRootPrimitive()->Bounds;
-		const FBox Mouth(Bounds.Origin - Bounds.BoxExtent * 0.5f, Bounds.Origin + Bounds.BoxExtent * 0.5f);
-		if (Human->Mode != HM_Caught && Mouth.Intersect(HumanBox))
+		FBox SharkBox = GetPrimitiveComponent()->Bounds.GetBox();
+		SharkBox = SharkBox.ExpandBy(-SharkBox.GetSize() * 0.25f);
+		if (m_pHuman && m_pHuman->GetState() != 4 && m_pHuman->GetCapsuleComponent()->Bounds.GetBox().Intersect(SharkBox))
 		{
-			Human->Caught(GetActorLocation());
+			m_pHuman->Die(GetActorLocation());
 		}
-		if (Human->Mode == HM_Caught)
+		if (!m_pHuman || m_pHuman->GetState() != 4)
 		{
-			return;
-		}
-	}
-
-	FVector ToTarget = Target - GetActorLocation();
-	ToTarget.Z = 0.0f;
-	FRotator Rotation = GetActorRotation();
-	const float TargetYaw = ToTarget.GetSafeNormal().Rotation().Yaw;
-	const float DeltaYaw = FRotator::NormalizeAxis(TargetYaw - Rotation.Yaw);
-	const float Turn = (bChase ? 360.0f : 120.0f) * DeltaSeconds;
-	Rotation.Yaw = FMath::Abs(DeltaYaw) < Turn ? TargetYaw : Rotation.Yaw + FMath::Sign(DeltaYaw) * Turn;
-	SetActorRotation(Rotation);
-
-	FVector Location = GetActorLocation() + GetActorRotation().Vector().GetSafeNormal2D() * (bChase ? 600.0f : 300.0f) * DeltaSeconds;
-	Location.Z = WaterBox.Max.Z - 5.0f;
-	SetActorLocation(Location);
-
-	// Keep the whole shark inside the water
-	const FBox Box = GetRootPrimitive()->Bounds.GetBox();
-	if (Box.Min.X < WaterBox.Min.X)
-	{
-		Location.X += WaterBox.Min.X - Box.Min.X;
-	}
-	else if (Box.Max.X > WaterBox.Max.X)
-	{
-		Location.X += WaterBox.Max.X - Box.Max.X;
-	}
-	if (Box.Min.Y < WaterBox.Min.Y)
-	{
-		Location.Y += WaterBox.Min.Y - Box.Min.Y;
-	}
-	else if (Box.Max.Y > WaterBox.Max.Y)
-	{
-		Location.Y += WaterBox.Max.Y - Box.Max.Y;
-	}
-	SetActorLocation(Location);
-
-	if (!bChase)
-	{
-		TargetTime -= DeltaSeconds;
-		if (TargetTime <= 0.0f)
-		{
-			TargetTime = 2.0f;
-			Target = GetRandomTarget();
+			FVector vDirection = m_vTarget - GetActorLocation();
+			vDirection.Z = 0.0f;
+			vDirection.Normalize();
+			const FRotator rTarget = vDirection.Rotation();
+			const float fDelta = UFlatStatics::DiffAngle(GetActorRotation().Yaw, rTarget.Yaw);
+			const float fTurnSpeed = bHunt ? 360.0f : 120.0f;
+			if (FMath::Abs(fDelta) >= fTurnSpeed * DeltaSeconds)
+			{
+				SetActorRotation(FRotator(GetActorRotation().Pitch, GetActorRotation().Yaw + copysignf(1.0f, fDelta) * fTurnSpeed * DeltaSeconds, GetActorRotation().Roll));
+			}
+			else
+			{
+				SetActorRotation(FRotator(GetActorRotation().Pitch, rTarget.Yaw, GetActorRotation().Roll));
+			}
+			FVector vForward = GetActorRotation().Vector();
+			vForward.Z = 0.0f;
+			vForward.Normalize();
+			const float fSpeed = bHunt ? 600.0f : 300.0f;
+			FVector vLocation = GetActorLocation() + vForward * fSpeed * DeltaSeconds;
+			vLocation.Z = m_pWater->GetPrimitiveComponent()->Bounds.GetBox().Max.Z - 5.0f;
+			SetActorLocation(vLocation);
+			const FBox Water = m_pWater->GetPrimitiveComponent()->Bounds.GetBox();
+			const FVector vActor = GetActorLocation();
+			const FBox Shark = GetPrimitiveComponent()->Bounds.GetBox().ShiftBy(-vActor);
+			FVector vInside = vActor;
+			if (vActor.X + Shark.Min.X < Water.Min.X)
+			{
+				vInside.X = Water.Min.X - Shark.Min.X;
+			}
+			else if (vActor.X + Shark.Max.X > Water.Max.X)
+			{
+				vInside.X = Water.Max.X - Shark.Max.X;
+			}
+			if (vActor.Y + Shark.Min.Y < Water.Min.Y)
+			{
+				vInside.Y = Water.Min.Y - Shark.Min.Y;
+			}
+			else if (vActor.Y + Shark.Max.Y > Water.Max.Y)
+			{
+				vInside.Y = Water.Max.Y - Shark.Max.Y;
+			}
+			SetActorLocation(vInside);
+			if (!bHunt)
+			{
+				m_fTime -= DeltaSeconds;
+				if (m_fTime <= 0.0f)
+				{
+					m_fTime = 2.0f;
+					m_vTarget = GetRandomLocation();
+				}
+			}
 		}
 	}
 }

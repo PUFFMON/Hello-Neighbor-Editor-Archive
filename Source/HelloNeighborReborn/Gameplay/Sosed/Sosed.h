@@ -1,355 +1,305 @@
-// Rebuilt from Hello Neighbor Alpha 1. Not the original source.
-
 #pragma once
 
-#include "Containers/List.h"
-#include "Framework/Types.h"
-#include "GameFramework/Character.h"
+#include "HNTypes.h"
 #include "Sosed.generated.h"
 
+class AActor;
+class AControlPoint;
 class ADoor;
+class AElectric;
 class AFlatActor;
 class AHuman;
-class AMantrap;
-class FSosedTask;
-class UAnimInstance;
-class UAnimationAsset;
-class USoundCue;
+class APawn;
+class ATrap;
+class AVideoCamera;
+class UAnimNotify;
+class UAnimSequenceBase;
+class UAudioComponent;
+class UBehavior;
+class UBoxComponent;
+class UScannerComponent;
 
-USTRUCT(BlueprintType)
-struct FSosedAnimations
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnSeeHuman, AHuman*);
+
+struct FHeardSound
 {
-	GENERATED_USTRUCT_BODY()
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SosedAnimations")
-	TSubclassOf<UAnimInstance> BaseBlueprintClass;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SosedAnimations")
-	UAnimationAsset* OpenDoor;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SosedAnimations")
-	UAnimationAsset* JumpStart;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SosedAnimations")
-	UAnimationAsset* JumpLoop;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SosedAnimations")
-	UAnimationAsset* JumpEnd;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SosedAnimations")
-	UAnimationAsset* Choke;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SosedAnimations")
-	UAnimationAsset* Training1;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SosedAnimations")
-	UAnimationAsset* Training2;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SosedAnimations")
-	UAnimationAsset* TVStart;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SosedAnimations")
-	UAnimationAsset* TVSit;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SosedAnimations")
-	UAnimationAsset* TVRandom1;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SosedAnimations")
-	UAnimationAsset* TVRandom2;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SosedAnimations")
-	UAnimationAsset* TVRandom3;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SosedAnimations")
-	UAnimationAsset* Sitdown;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SosedAnimations")
-	UAnimationAsset* Standup;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SosedAnimations")
-	UAnimationAsset* BedStart;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SosedAnimations")
-	UAnimationAsset* BedEnd;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SosedAnimations")
-	UAnimationAsset* PourFlowers;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SosedAnimations")
-	UAnimationAsset* FloorAction;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SosedAnimations")
-	UAnimationAsset* FloorMove;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SosedAnimations")
-	UAnimationAsset* FloorStart;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SosedAnimations")
-	UAnimationAsset* BathWash;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SosedAnimations")
-	UAnimationAsset* BathIn;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SosedAnimations")
-	UAnimationAsset* BathOut;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SosedAnimations")
-	UAnimationAsset* BathOpen;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SosedAnimations")
-	UAnimationAsset* WashHands;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SosedAnimations")
-	UAnimationAsset* Mantrap;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SosedAnimations")
-	UAnimationAsset* OpenDoubleDoor;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SosedAnimations")
-	UAnimationAsset* BedLookStart;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SosedAnimations")
-	UAnimationAsset* BedLookTake;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SosedAnimations")
-	UAnimationAsset* BedLook;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SosedAnimations")
-	UAnimationAsset* KnockDoor;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SosedAnimations")
-	UAnimationAsset* SlipAndFall;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SosedAnimations")
-	UAnimationAsset* Slipping;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SosedAnimations")
-	UAnimationAsset* LookAround;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SosedAnimations")
-	UAnimationAsset* CountTime;
-
-	FSosedAnimations()
-	{
-		OpenDoor = nullptr;
-		JumpStart = nullptr;
-		JumpLoop = nullptr;
-		JumpEnd = nullptr;
-		Choke = nullptr;
-		Training1 = nullptr;
-		Training2 = nullptr;
-		TVStart = nullptr;
-		TVSit = nullptr;
-		TVRandom1 = nullptr;
-		TVRandom2 = nullptr;
-		TVRandom3 = nullptr;
-		Sitdown = nullptr;
-		Standup = nullptr;
-		BedStart = nullptr;
-		BedEnd = nullptr;
-		PourFlowers = nullptr;
-		FloorAction = nullptr;
-		FloorMove = nullptr;
-		FloorStart = nullptr;
-		BathWash = nullptr;
-		BathIn = nullptr;
-		BathOut = nullptr;
-		BathOpen = nullptr;
-		WashHands = nullptr;
-		Mantrap = nullptr;
-		OpenDoubleDoor = nullptr;
-		BedLookStart = nullptr;
-		BedLookTake = nullptr;
-		BedLook = nullptr;
-		KnockDoor = nullptr;
-		SlipAndFall = nullptr;
-		Slipping = nullptr;
-		LookAround = nullptr;
-		CountTime = nullptr;
-	}
-};
-
-USTRUCT(BlueprintType)
-struct FHeadData
-{
-	GENERATED_USTRUCT_BODY()
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HeadData")
-	FVector DeltaLocation;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HeadData")
-	FRotator DeltaRotation;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HeadData")
-	float Distance;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HeadData")
-	float AngleWidth;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "HeadData")
-	float AngleHeight;
-
-	FHeadData()
-	{
-		DeltaLocation = FVector::ZeroVector;
-		DeltaRotation = FRotator::ZeroRotator;
-		Distance = 0.0f;
-		AngleWidth = 0.0f;
-		AngleHeight = 0.0f;
-	}
-};
-
-enum ESosedSight
-{
-	SS_NotSeen,
-
-	/** Sees only a part of the player and needs a second to be sure. */
-	SS_Noticing,
-	SS_Seen,
-};
-
-/** A sound he heard or an item he saw. He does not react to the same one again for a minute. */
-struct FSosedMemory
-{
-	/** Not set for a sound. Only compared. */
-	const AFlatActor* Item;
-	FSound Sound;
+	AActor* pActor;
 	FVector Location;
 	float Time;
+	FSound Sound;
+
+	FHeardSound(AActor* InActor, const FVector& InLocation, const FSound& InSound, float InTime);
+	FHeardSound();
 };
 
-/** An item he used or pushed in the last five seconds. */
-struct FTouchedItem
+struct FSosedDoor
 {
-	TWeakObjectPtr<AFlatActor> Item;
-	float Time;
+	ADoor* pDoor;
+	bool bPassed;
+	float fDistance;
+	uint8 Pad_10[0x8];
 };
 
-/** A door he opened. He closes it when he is a metre away. */
-struct FDoorToClose
-{
-	ADoor* Door;
-	bool bMovingAway;
-	float Distance;
-
-	/** Always 0, use unknown. */
-	int64 Unknown_10;
-};
-
-/** The neighbour. "Sosed" is Russian for neighbour. */
 UCLASS()
 class HELLONEIGHBORREBORN_API ASosed : public ACharacter
 {
 	GENERATED_BODY()
 
+	DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnTrapPlace, ASosed*, pSosed, AFlatActor*, pTrap, const FVector&, point);
+
 public:
 	ASosed();
+	~ASosed();
+
 	virtual void BeginPlay() override;
-	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void Destroyed() override;
+	virtual void SetupPlayerInputComponent(class UInputComponent* InputComponent) override;
 
-	/** The neighbour of the running level, or nullptr. */
-	static ASosed* Get();
+	void PushBehavior(UBehavior* pBehavior);
+	bool InsertBehavior(UBehavior* pBeforeBehavior, UBehavior* pBehavior);
+	void PopBehavior(bool bBreak);
+	void CutBehaviors(UBehavior* pBehavior);
 
-	// What the player and the items tell the neighbour. His running task reacts to it.
-	void HearSound(const FSound& Sound, const FVector& Location, AActor* Source);
-	void SeeItem(AFlatActor* Item);
-	bool CanSee(AFlatActor* Item) const;
+	bool IsVisibleActor(AActor* pActor);
+	bool TakeObject(ESosedSocket Socket, AFlatActor* pObject);
+	bool DoRelease(ESosedSocket Socket, AFlatActor* pObject);
+	bool DoRelease(AFlatActor* pObject);
+	AFlatActor* GetFlat(ESosedSocket Socket);
+	void OnAnimNotify(UAnimNotify* pNotify, UAnimSequenceBase* pAnimation);
+	void Listen(const FSound& Sound, const FVector& Location, AFlatActor* pActor);
 
-	/** True while he attacks (task type 3); doors, windows and the door bell ask for this. */
-	bool IsHunting() const;
-
-	/** Stepped into a bear trap of the player. */
-	void StepInTrap(AMantrap* Mantrap);
-
-	/** Slips on a banana peel. */
-	void SlipOnBanana(float Duration, AActor* Banana);
-
-	/** Back to a random start point with nothing in his hands. Bound to AHelloNeighborRebornGameMode::OnResetRound. */
-	void ResetRound();
-
-	// ---- For his tasks
-	FVector GetEyeLocation() const;
-	FRotator GetHeadRotation() const;
-
-	/** How much of the player he sees, 0 to 0.96. bAllAround: also behind him. */
-	float GetHumanVisibility(bool bAllAround) const;
-	void SetYaw(float Yaw);
-
-	/** Back to the animation blueprint. */
+	FScanTask* GetFirstScanTask();
+	void AddScanTask(int32 nList, const FScanTask& Task);
+	void AddScanTaskBack(int32 nList, const FScanTask& Task);
+	bool HasScanTask(AFlatActor* pObject);
+	void RemoveScanTask(FScanTask* pTask);
+	void RemoveScanTasks(AFlatActor* pObject);
+	bool CheckScanResult(const FScanResult& Result);
+	void AddScanResults(const TArray<FScanResult>& Results);
+	FScanTask* StartScanTask(UBehavior* pParent);
+	void NotifyHide(AActor* pPlace);
+	FSharedConstNavQueryFilter CreateQueryFilter(uint8 nMode);
+	bool ProjectPoint(const FVector& vPoint, FVector& vResult);
+	bool CanReachTaskLocation(const FVector& Location);
+	FSharedConstNavQueryFilter CreateHouseQueryFilter();
+	void Rebuild();
+	uint8 CalcHumanZone(const FRotator& HeadRotation, bool bAround);
+	bool CheckCatch();
+	void SetSleep(bool bSleep);
+	void SetSpeed(ESpeedCharacter eSpeed);
 	void ResetAnimation();
 
-	/** Turns his head until PopHead. */
-	void PushHeadYaw(float Yaw);
-	void PopHead();
+	void RotateTo(const FVector& vLocation);
+	void SetAngle(float fYaw);
+	bool IsTargetReachable();
+	float m_fDirectChaseRetryTime = 0.0f;
 
-	void TakeInFirstHand(AFlatActor* Item);
-	void TakeInSecondHand(AFlatActor* Item);
+	static TWeakObjectPtr<ASosed> m_pThis;
+	static bool m_bSkipTutorial;
 
-	/** Drops the item if it is this one; nullptr = whatever it is. */
-	bool DropFirstHand(AFlatActor* Item = nullptr);
-	bool DropSecondHand(AFlatActor* Item = nullptr);
-	bool IsHolding(const AFlatActor* Item) const;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	FSosedTraps TrapsClasses;
 
-	void AddTouched(AFlatActor* Item);
-	bool WasTouched(const AFlatActor* Item) const;
-
-	void RememberSound(const FSound& Sound, const FVector& Location);
-	void RememberItem(const AFlatActor* Item);
-	bool KnowsSound(const FSound& Sound) const;
-
-	/** Did he see the item here already? */
-	bool KnowsItem(const AFlatActor* Item) const;
-	void AddDoorToClose(ADoor* Door);
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sosed")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	FSosedAnimations Animations;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sosed")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	FHeadData Head;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sosed")
-	USoundCue* StepSound;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	uint8 bDebugBehavior : 1;
 
-	/** The player of this level. */
-	AHuman* Human;
-	ESosedSight Sight;
-	float NoticeTime;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	uint8 bDebugLocation : 1;
 
-	/** Where he looks instead of straight ahead; the last one counts. */
-	TArray<FRotator> HeadOverride;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	uint8 bRenderScanner : 1;
 
-	/** Native members that no decoded function uses (offset 0x690). */
-	uint8 Unknown_690[40];
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	uint8 bRenderPath : 1;
 
-	TWeakObjectPtr<AFlatActor> FirstHand;
-	TWeakObjectPtr<AFlatActor> SecondHand;
+	UPROPERTY(BlueprintAssignable, BlueprintCallable)
+	FOnTrapPlace TrapPlaceEvent;
 
-	/** Grows with every changed item he finds. At 1 he starts to hunt. */
-	float Suspicion;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	FSosedSounds Sounds;
 
-	/** Time since the last step sound. */
-	float StepTime;
-	TDoubleLinkedList<FSosedMemory> Memories;
-	TDoubleLinkedList<FTouchedItem> TouchedItems;
-	TArray<FDoorToClose> DoorsToClose;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	FProtoData ProtoData;
 
-	/** How often he got stuck lately. Nothing reads it but the debug text of the original. */
-	int32 StuckCount;
-	float StuckTime;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	FRunningData RunningData;
 
-	/** Everything he does, see FSosedTask. */
-	FSosedTask* RootTask;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	UAudioComponent* AudioComponent;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	UScannerComponent* ScannerComponent;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	float m_fStealUp;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	float m_fWalk;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	float m_fRun;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	ESpeedCharacter m_eIdleSpeed;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	ESpeedCharacter m_eHuntSpeed;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	ESpeedCharacter m_eAttackSpeed;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	float m_fParamOnOffLight;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	float m_fParamOnOffGenerator;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	float m_fParamOpenCloseDoor;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	float m_fParamOnOffTV;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	float m_fParamOpenCloseTrap;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	float m_fParamInOutStand;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	TArray<FDemoTask> m_DemoTasks;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	AElectric* m_pGeneralGenerator;
+
+public:
+public:
+	AHuman* m_pHuman;
+	uint8 m_nHumanZone;
+	uint8 m_bVisibleHuman : 1;
+	uint8 m_bSleep : 1;
+	float m_fSeeTime;
+	FTransform m_HumanTransform;
+	ENeighborState m_eState;
+	float m_fAlarm;
+	TArray<AControlPoint*> m_ControlPoints;
+	TArray<FScanResult> m_Noises;
+	float m_fFlyingDelay;
+	FHeardSound m_HeardSound;
+	AActor* m_pHeadSeeObject;
+	ESpeedCharacter m_eSpeed;
 
 private:
-	void MoveToStart();
-	void UpdateSight(float DeltaSeconds);
+	friend class UBehLookAround;
+	friend class UBehAttack;
+
+	UPROPERTY()
+	TArray<UBehavior*> m_Behaviors;
+
+public:
+	TArray<FScanTask> m_ScanTasks[7];
+	float m_fUnseenTime;
+	FOnSeeHuman OnSeeHuman;
+	FSimpleMulticastDelegate OnLostHuman;
+	TArray<AActor*> m_Unused;
+	FRotator m_rHeadFrom;
+	FRotator m_rHeadTo;
+	uint8 m_nHeadZone;
+	bool m_bCanSee;
+	uint8 Pad_C7C[0x4];
+	float m_fStepTime;
+	float m_fBulletStun = 0.0f;
+	double m_dAfraidTime = -100.0;
+	TArray<FSosedDoor> m_Doors;
+	TMap<ESosedSocket, AFlatActor*> m_Objects;
+	FVector m_vStartLocation;
+	bool m_bLowMove;
+	FVector m_vLowMove;
+	uint8 m_nHideZone;
+	float m_fBlind;
+	bool m_bCloseDoors;
+	int32 m_nBlindState;
+	float m_fBlindTime;
+	uint8 Pad_D18[0x8];
+
+public:
+	UFUNCTION(BlueprintImplementableEvent, Category = "Default")
+	void CreateCamera(AVideoCamera*& Camera);
+
+public:
+	UFUNCTION(BlueprintImplementableEvent, Category = "Default")
+	void CreateHolderCamera(AActor*& HolderCamera);
+
+public:
+	UFUNCTION(BlueprintCallable, Category = "Default")
+	static ASosed* FindSosed();
+
+public:
+	UFUNCTION(BlueprintCallable, Category = "Default")
+	UBehavior* GetBehavior();
+
+public:
+	UFUNCTION(BlueprintCallable, Category = "Default")
+	float GetBlind();
+
+public:
+	UFUNCTION(BlueprintPure, Category = "Default")
+	FRotator GetHeadRotator() const;
+
+public:
+	UFUNCTION(BlueprintPure, Category = "Default")
+	AActor* GetHeadSeeObject() const { return m_pHeadSeeObject; }
+
+public:
+	UFUNCTION(BlueprintCallable, Category = "Default")
+	FVector GetSpeed();
+
+public:
+	UFUNCTION(BlueprintPure, Category = "Default")
+	ENeighborState GetState() const { return m_eState; }
+
+public:
+	UFUNCTION(BlueprintCallable, Category = "Default")
+	static bool IsSkipTutorial() { return m_bSkipTutorial; }
+
+public:
+	UFUNCTION(BlueprintPure, Category = "Default")
+	bool IsVisibleHuman() const;
+
+public:
+	UFUNCTION(BlueprintCallable, Category = "Default")
+	void OnAnimationStep();
+
+public:
+	UFUNCTION(BlueprintImplementableEvent, Category = "Default")
+	void OnChangeState(ENeighborState State);
+
+private:
+	UFUNCTION()
+	void OnHit(UPrimitiveComponent* HitComp, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit);
+
+	UFUNCTION()
+	void OnSeePawn(APawn* pOtherPawn);
 
 public:
 
-	UFUNCTION(BlueprintCallable, Category = "Hello Neighbor")
-	FVector GetSpeed();
+public:
+	UFUNCTION(BlueprintCallable, Category = "Default")
+	void SetState(ENeighborState State);
 
-	UFUNCTION(BlueprintCallable, Category = "Hello Neighbor")
-	void OnAnimationStep();
+public:
+	UFUNCTION(BlueprintImplementableEvent, Category = "Default")
+	void SetTrap(FVector Pos, ATrap*& Trap);
+
+public:
+	UFUNCTION(BlueprintCallable, Category = "Default")
+	static void SkipTutorial(bool Skip);
 };
