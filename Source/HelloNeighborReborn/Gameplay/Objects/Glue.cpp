@@ -1,16 +1,22 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Glue.h"
+#include "Framework/Util.h"
 #include "Gameplay/Human/Human.h"
-#include "Gameplay/Objects/Components/FlatComponent.h"
-#include "Gameplay/Sosed/Sosed.h"
 
 AGlue::AGlue()
-	: m_eGlueState(EGlueState::GS_DRY)
 {
+	m_eState = EGlueState::GS_DRY;
 	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Root"));
 	StaticMeshComponent->SetCanEverAffectNavigation(false);
 	RootComponent = StaticMeshComponent;
 	FlatComponent->Type = EFlatType::FT_Physic;
+}
+
+void AGlue::SetGlueState(EGlueState State)
+{
+	m_eState = State;
 }
 
 void AGlue::BeginOverlapCharacter(ACharacter* Character) const
@@ -19,10 +25,9 @@ void AGlue::BeginOverlapCharacter(ACharacter* Character) const
 	ASosed* pSosed = ASosed::FindSosed();
 	if (Character == pHuman)
 	{
-		pHuman->m_bGlue = true;
-		pHuman->SetSpeed(pHuman->m_nSpeed);
+		pHuman->SetGlue(true);
 	}
-	else if (Character == pSosed)
+	if (Character == pSosed)
 	{
 		pSosed->SetGlue(true);
 	}
@@ -34,10 +39,9 @@ void AGlue::EndOverlapCharacter(ACharacter* Character) const
 	ASosed* pSosed = ASosed::FindSosed();
 	if (Character == pHuman)
 	{
-		pHuman->m_bGlue = false;
-		pHuman->SetSpeed(pHuman->m_nSpeed);
+		pHuman->SetGlue(false);
 	}
-	else if (Character == pSosed)
+	if (Character == pSosed)
 	{
 		pSosed->SetGlue(false);
 	}

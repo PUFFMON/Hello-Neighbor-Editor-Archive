@@ -1,15 +1,15 @@
-// ACaller: size 0x4F0 in the original build, class flags 0x20900080, config Engine
-
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
 #pragma once
 
+#include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/FlatActor.h"
 #include "Caller.generated.h"
 
+class AActor;
 class AElevator;
-class UActionComponent;
+class UPrimitiveComponent;
 class UStaticMeshComponent;
 
-// An elevator call button: calls Elevator to Floor while the elevator has electricity
 UCLASS()
 class HELLONEIGHBORREBORN_API ACaller : public AFlatActor
 {
@@ -18,22 +18,16 @@ class HELLONEIGHBORREBORN_API ACaller : public AFlatActor
 public:
 	ACaller();
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Caller")
+	UStaticMeshComponent* StaticMeshComponent;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Caller")
+	AElevator* Elevator;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Caller")
+	int32 Floor;
+
 	virtual void BeginPlay() override;
-	virtual void Tick(float DeltaSeconds) override;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UStaticMeshComponent* StaticMeshComponent;   // 0x4C8
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	AElevator* Elevator;   // 0x4D0
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	int32 Floor;   // 0x4D8
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UActionComponent* ActionComponent;   // 0x4E0
-
-private:
-	void OnAction(AActor* pActor, UPrimitiveComponent* pComponent);
-
+	virtual void Tick(float DeltaTime) override;
+	virtual void OnAction(AActor* pActionMaker, UPrimitiveComponent* SpecialComponent) override;
 };

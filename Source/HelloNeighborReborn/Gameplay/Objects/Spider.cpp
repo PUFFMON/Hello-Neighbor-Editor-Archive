@@ -1,9 +1,10 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Spider.h"
-#include "Camera/CameraComponent.h"
+#include "Framework/Util.h"
 #include "Gameplay/Human/Human.h"
 #include "Gameplay/Objects/Stand.h"
-#include "Gameplay/Objects/Components/FlatComponent.h"
 
 ASpider::ASpider()
 {
@@ -13,111 +14,91 @@ ASpider::ASpider()
 	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel3, ECR_Ignore);
 	FlatComponent->Type = EFlatType::FT_Physic;
+	state = ES_AUTO;
+	pStand = nullptr;
+	partIndex = -1;
 }
 
 void ASpider::BeginPlay()
 {
 	Super::BeginPlay();
-	m_nState = 0;
-	m_pStand = nullptr;
-	m_pHuman = AHuman::FindHuman();
+	state = ES_AUTO;
+	pStand = nullptr;
+	pHuman = AHuman::FindHuman();
 }
 
-void ASpider::CheckDrawer()
+void ASpider::Tick(float DeltaTime)
 {
-	m_nState = 1;
-	m_pStand = nullptr;
-	FBox Box = GetPrimitiveComponent()->Bounds.GetBox();
-	FCollisionShape Shape = FCollisionShape::MakeBox(Box.GetExtent());
-	FCollisionQueryParams Params;
-	Params.AddIgnoredActor(this);
-	TArray<FOverlapResult> Overlaps;
-	GetWorld()->OverlapMultiByChannel(Overlaps, GetPrimitiveComponent()->Bounds.GetBox().GetCenter(), FRotator::ZeroRotator.Quaternion(), ECC_GameTraceChannel2, Shape, Params);
-	for (int32 i = 0; i < Overlaps.Num(); i++)
+	Super::Tick(DeltaTime);
+	if (state == ES_AUTO)
 	{
-		if (Overlaps[i].GetActor())
+		state = ES_NONE;
+		Charge();
+	}
+	else if (state == ES_CHARGED)
+	{
+		if (!pStand || !pHuman)
 		{
-			AStand* pStand = Cast<AStand>(Overlaps[i].GetActor());
-			if (pStand)
-			{
-				m_nPart--;
-				m_nState = 2;
-				m_pStand = pStand;
-				FlatComponent->SetMode(EFlatMode::FM_Fixed);
-				for (int32 j = 0; j < pStand->GetPartsCount(); j++)
-				{
-					if (pStand->GetPart(j)->OverlapComponent(GetPrimitiveComponent()->Bounds.GetBox().GetCenter(), FRotator::ZeroRotator.Quaternion(), Shape))
-					{
-						m_nPart = j;
-						break;
-					}
-				}
-			}
-			break;
+			return;
+		}
+		const bool bOpening = partIndex < 0 ? pStand->IsOpening() : pStand->IsOpening(partIndex);
+		if (bOpening && FVector::Dist(GetActorLocation(), pHuman->GetActorLocation()) < pHuman->ActiveDistance)
+		{
+			PlaySound(AttackSound, true, true, pHuman->GetActorLocation());
+			state = ES_ATTACK;
+			FlatComponent->SetMode(EFlatMode::FM_Hold);
+			pHuman->Stun(4.0f);
 		}
 	}
-}
-
-void ASpider::Tick(float DeltaSeconds)
-{
-	Super::Tick(DeltaSeconds);
-	if (m_nState == 0)
+	else if (state == ES_ATTACK && pHuman)
 	{
-		m_nState = 1;
-		CheckDrawer();
-	}
-	else if (m_nState == 2)
-	{
-		if (m_pStand)
+		// Jumps at the player's face.
+		const FVector location = GetActorLocation();
+		const FVector dir = pHuman->GetCameraPosition() - location;
+		const float localSpeed = DeltaTime * 500.0f;
+		if (dir.Size() <= localSpeed)
 		{
-			// its part (or any part) opened: it jumps at the player when he is near
-			bool bOpen = false;
-			if (m_nPart >= 0 && (m_pStand->m_eStates[m_nPart] == SPS_OPENING || m_pStand->m_eStates[m_nPart] == SPS_OPEN))
-			{
-				bOpen = true;
-			}
-			if (m_nPart < 0)
-			{
-				for (int32 i = 0; i < m_pStand->GetPartsCount(); i++)
-				{
-					if (m_pStand->m_eStates[i] == SPS_OPENING || m_pStand->m_eStates[i] == SPS_OPEN)
-					{
-						bOpen = true;
-						break;
-					}
-				}
-			}
-			if (bOpen && m_pHuman && FVector::Dist(GetActorLocation(), m_pHuman->GetActorLocation()) < m_pHuman->ActiveDistance)
-			{
-				PlaySound(AttackSound, true, true, m_pHuman->GetActorLocation());
-				m_nState = 3;
-				FlatComponent->SetMode(EFlatMode::FM_Hold);
-				if (m_pHuman->m_nHideState == 0)
-				{
-					m_pHuman->m_fHideStateTime = 4.0f;
-					m_pHuman->m_nHideState = 6;
-				}
-			}
-		}
-	}
-	else if (m_nState == 3)
-	{
-		float fStep = DeltaSeconds * 500.0f;
-		FVector Location = GetActorLocation();
-		FVector Delta = m_pHuman->Camera->GetComponentLocation() - Location;
-		if (Delta.Size() > fStep)
-		{
-			SetActorLocation(GetActorLocation() + Delta.GetSafeNormal() * fStep);
+			SetActorLocation(pHuman->GetCameraPosition() + pHuman->GetCameraRotation().Vector() * pHuman->GetCapsuleComponent()->GetScaledCapsuleRadius() * 1.2f);
+			state = ES_NONE;
+			FlatComponent->SetMode(EFlatMode::FM_Free);
+			GetPrimitiveComponent()->SetPhysicsLinearVelocity(FVector::ZeroVector);
 		}
 		else
 		{
-			// on the player's face: it falls off
-			FVector Direction = m_pHuman->Controller->GetControlRotation().Vector();
-			float fRadius = m_pHuman->GetCapsuleComponent()->GetScaledCapsuleRadius();
-			SetActorLocation(m_pHuman->Camera->GetComponentLocation() + Direction * fRadius * 1.2f);
-			m_nState = 1;
-			FlatComponent->SetMode(EFlatMode::FM_Free);
-			GetPrimitiveComponent()->GetBodyInstance()->SetLinearVelocity(FVector::ZeroVector, false);
+			SetActorLocation(location + dir.GetSafeNormal() * localSpeed);
 		}
+	}
+}
+
+void ASpider::Charge()
+{
+	state = ES_NONE;
+	pStand = nullptr;
+	const FBoxSphereBounds bounds = GetPrimitiveComponent()->Bounds;
+	const FCollisionShape shape = FCollisionShape::MakeBox(bounds.BoxExtent);
+	FCollisionQueryParams params;
+	params.AddIgnoredActor(this);
+	TArray<FOverlapResult> overlaps;
+	GetWorld()->OverlapMultiByChannel(overlaps, bounds.Origin, FQuat::Identity, ECC_GameTraceChannel2, shape, params);
+	for (int32 i = 0; i < overlaps.Num(); ++i)
+	{
+		AStand* pFound = Cast<AStand>(overlaps[i].GetActor());
+		if (!pFound)
+		{
+			continue;
+		}
+		state = ES_CHARGED;
+		pStand = pFound;
+		partIndex = -1;
+		FlatComponent->SetMode(EFlatMode::FM_Fixed);
+		for (int32 j = 0; j < pStand->GetPartsCount(); ++j)
+		{
+			if (pStand->GetPartComponent(j)->OverlapComponent(bounds.Origin, FQuat::Identity, shape))
+			{
+				partIndex = j;
+				break;
+			}
+		}
+		break;
 	}
 }

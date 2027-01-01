@@ -1,3 +1,5 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Device.h"
 #include "Gameplay/Objects/Components/FlatComponent.h"
@@ -12,7 +14,7 @@ void ADevice::BeginPlay()
 	Super::BeginPlay();
 }
 
-void ADevice::Tick(float DeltaSeconds)
+void ADevice::Tick(float DeltaTime)
 {
-	Super::Tick(DeltaSeconds);
+	Super::Tick(DeltaTime);
 }

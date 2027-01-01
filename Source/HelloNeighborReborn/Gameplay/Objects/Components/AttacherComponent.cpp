@@ -1,3 +1,5 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Components/AttacherComponent.h"
 #include "Gameplay/Objects/FlatActor.h"
@@ -5,12 +7,13 @@
 
 UAttacherComponent::UAttacherComponent()
 {
-	bWantsBeginPlay = true;
 	PrimaryComponentTick.bCanEverTick = false;
-	if (GetOwner())
+	ParentFlat = nullptr;
+	pConstraint = nullptr;
+	if (AFlatActor* pActor = Cast<AFlatActor>(GetOwner()))
 	{
-		Cast<AFlatActor>(GetOwner())->FlatComponent->OnModeChanged.AddUObject(this, &UAttacherComponent::OnChangeMode);
-		Cast<AFlatActor>(GetOwner())->OnFlatDestroyed.AddUObject(this, &UAttacherComponent::OnDestroyed);
+		pActor->FlatComponent->OnChangeModeDelegate.AddUObject(this, &UAttacherComponent::OnChangeMode);
+		pActor->OnDestroy.AddUObject(this, &UAttacherComponent::OnDestroy);
 	}
 }
 
@@ -24,41 +27,111 @@ void UAttacherComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 }
 
-void UAttacherComponent::AttachTo(AFlatActor* pParent)
+AFlatActor* UAttacherComponent::GetFlatActor()
 {
-	if (ParentFlat != pParent)
+	return Cast<AFlatActor>(GetOwner());
+}
+
+void UAttacherComponent::AttachTo(AFlatActor* pObject)
+{
+	if (ParentFlat == pObject)
 	{
-		if (ParentFlat)
-		{
-			Cast<AFlatActor>(GetOwner())->GetPrimitiveComponent()->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
-			ParentFlat->AttacherComponent->ChildrenFlat.Remove(Cast<AFlatActor>(GetOwner()));
-			ParentFlat = nullptr;
-		}
-		if (pParent)
-		{
-			ParentFlat = pParent;
-			Cast<AFlatActor>(GetOwner())->GetPrimitiveComponent()->AttachToComponent(pParent->GetPrimitiveComponent(), FAttachmentTransformRules::KeepWorldTransform);
-			ParentFlat->AttacherComponent->ChildrenFlat.AddUnique(Cast<AFlatActor>(GetOwner()));
-		}
+		return;
+	}
+	Detach();
+	if (pObject)
+	{
+		ParentFlat = pObject;
+		GetFlatActor()->GetPrimitiveComponent()->AttachToComponent(pObject->GetPrimitiveComponent(), FAttachmentTransformRules::KeepWorldTransform);
+		ParentFlat->AttacherComponent->ChildrenFlat.AddUnique(GetFlatActor());
 	}
 }
 
-void UAttacherComponent::OnChangeMode(EFlatMode OldMode, EFlatMode NewMode)
+void UAttacherComponent::Detach()
 {
-	if (ParentFlat && NewMode != EFlatMode::FM_Fixed)
+	if (ParentFlat)
+	{
+		GetFlatActor()->GetPrimitiveComponent()->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+		ParentFlat->AttacherComponent->ChildrenFlat.Remove(GetFlatActor());
+		ParentFlat = nullptr;
+	}
+}
+
+bool UAttacherComponent::IsAttaching()
+{
+	return ParentFlat != nullptr;
+}
+
+void UAttacherComponent::OnChangeMode(EFlatMode oldMode, EFlatMode newMode)
+{
+	if (ParentFlat && newMode != EFlatMode::FM_Fixed)
 	{
 		AttachTo(nullptr);
 	}
 }
 
-void UAttacherComponent::OnDestroyed()
+void UAttacherComponent::OnDestroy()
 {
-	AttachTo(nullptr);
-	for (int32 i = 0; i < ChildrenFlat.Num(); i++)
+	Detach();
+	const TArray<AFlatActor*> Children = ChildrenFlat;
+	for (AFlatActor* pChild : Children)
 	{
-		if (ChildrenFlat[i])
+		if (pChild)
 		{
-			ChildrenFlat[i]->AttacherComponent->AttachTo(nullptr);
+			pChild->AttacherComponent->Detach();
 		}
 	}
 }
+
+#if WITH_EDITOR
+void UAttacherComponent::PreEditChange(UProperty* e)
+{
+	if (e)
+	{
+		if (e->GetFName() == TEXT("ParentFlat"))
+		{
+			AttachTo(nullptr);
+		}
+		else if (e->GetFName() == TEXT("ChildrenFlat"))
+		{
+			const TArray<AFlatActor*> Children = ChildrenFlat;
+			for (AFlatActor* pChild : Children)
+			{
+				if (pChild)
+				{
+					pChild->AttacherComponent->Detach();
+				}
+			}
+		}
+	}
+	Super::PreEditChange(e);
+}
+
+void UAttacherComponent::PostEditChangeProperty(FPropertyChangedEvent& e)
+{
+	if (e.Property)
+	{
+		if (e.Property->GetFName() == TEXT("ParentFlat"))
+		{
+			AFlatActor* pTemp = ParentFlat;
+			ParentFlat = nullptr;
+			if (pTemp)
+			{
+				AttachTo(pTemp);
+			}
+		}
+		else if (e.Property->GetFName() == TEXT("ChildrenFlat"))
+		{
+			const TArray<AFlatActor*> Children = ChildrenFlat;
+			for (AFlatActor* pChild : Children)
+			{
+				if (pChild)
+				{
+					pChild->AttacherComponent->AttachTo(GetFlatActor());
+				}
+			}
+		}
+	}
+	Super::PostEditChangeProperty(e);
+}
+#endif

@@ -1,27 +1,19 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Table.h"
-#include "Gameplay/Human/HideHumanComponent.h"
-#include "Gameplay/Human/Human.h"
-#include "Gameplay/Objects/Components/ActionComponent.h"
+#include "Framework/Util.h"
+#include "Gameplay/Objects/Components/HideHumanComponent.h"
 
 ATable::ATable()
 {
-	ActionComponent->OnAction.BindUObject(this, &ATable::OnAction);
 	HideHumanComponent = CreateDefaultSubobject<UHideHumanComponent>(TEXT("HideHumanComponent"));
 }
 
-void ATable::OnAction(AActor* pActor, UPrimitiveComponent* pComponent)
+void ATable::OnAction(AActor* pActionMaker, UPrimitiveComponent* SpecialComponent)
 {
-	if (pComponent == StaticMeshComponent)
+	if (SpecialComponent != StaticMeshComponent)
 	{
-		AHuman* pHuman = Cast<AHuman>(pActor);
-		if (pHuman && pHuman->m_nHideState == 0 && HideHumanComponent->CheckHuman(pHuman) && GetHideHumanComponent()->bActual)
-		{
-			pHuman->Hide(this);
-		}
-	}
-	else
-	{
-		Super::OnAction(pActor, pComponent);
+		Super::OnAction(pActionMaker, SpecialComponent);
 	}
 }

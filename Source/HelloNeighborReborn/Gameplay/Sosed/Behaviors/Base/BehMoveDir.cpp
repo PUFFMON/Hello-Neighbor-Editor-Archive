@@ -1,58 +1,50 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Sosed/Behaviors/Base/BehMoveDir.h"
+#include "Gameplay/Sosed/Sosed.h"
 
 UBehMoveDir::UBehMoveDir()
 {
-	m_strName = TEXT("MoveDir");
+	m_fNotMovingTime = 0.0f;
+	SetDebugName(TEXT("MoveDir"));
 }
 
-UBehMoveDir* UBehMoveDir::FastInit(const FVector& location, float rotationYaw)
+void UBehMoveDir::Initialize(const FVector& vLocation)
 {
-	m_vLocation = location;
-	m_fYaw = rotationYaw;
-	return this;
+	m_vLocation = vLocation;
 }
 
 void UBehMoveDir::OnStart()
 {
-	// the location on the floor below it
-	FHitResult Hit;
-	FCollisionQueryParams Params;
-	Params.AddIgnoredActor(m_pSosed);
-	if (m_pSosed->GetWorld()->LineTraceSingleByChannel(Hit, m_vLocation, m_vLocation - FVector(0.0f, 0.0f, m_pSosed->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * 2.0f), ECC_PhysicsBody, Params))
+	const float fHalfHeight = m_pSosed->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	FHitResult hit;
+	FCollisionQueryParams params;
+	params.AddIgnoredActor(m_pSosed);
+	if (m_pSosed->GetWorld()->LineTraceSingleByChannel(hit, m_vLocation, m_vLocation - FVector(0.0f, 0.0f, fHalfHeight * 2.0f), ECC_PhysicsBody, params))
 	{
-		m_vLocation = Hit.ImpactPoint + FVector(0.0f, 0.0f, m_pSosed->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+		m_vLocation = hit.ImpactPoint + FVector(0.0f, 0.0f, fHalfHeight);
 	}
-	FVector vDelta = m_vLocation - m_pSosed->GetActorLocation();
-	m_pSosed->SetActorRotation(FRotator(m_pSosed->GetActorRotation().Pitch, vDelta.GetSafeNormal().ToOrientationRotator().Yaw, m_pSosed->GetActorRotation().Roll));
-	m_vLastDelta = vDelta;
-	m_pSosed->AddMovementInput(vDelta.GetSafeNormal());
-	m_fStuckTime = 0.0f;
+	const FVector vDir = (m_vLocation - m_pSosed->GetActorLocation()).GetSafeNormal();
+	m_vPrevPos = m_pSosed->GetActorLocation();
+	FRotator rotation = m_pSosed->GetActorRotation();
+	rotation.Yaw = vDir.Rotation().Yaw;
+	m_pSosed->SetActorRotation(rotation);
+	m_pSosed->AddMovementInput(vDir, 1.0f, false);
 }
 
 void UBehMoveDir::OnTick(float DeltaTime)
 {
-	FVector vDelta = m_vLocation - m_pSosed->GetActorLocation();
-	float fDistance = vDelta.Size2D();
-	// past the location, or stuck
-	if (m_vLastDelta.Size2D() < fDistance || m_fStuckTime >= 2.0f)
+	const FVector vPosSosed = m_pSosed->GetActorLocation();
+	const FVector vDir = (m_vLocation - vPosSosed).GetSafeNormal2D();
+	const float fDistance = FVector::Dist2D(m_vLocation, vPosSosed);
+	if (fDistance >= 15.0f && m_fNotMovingTime < 2.0f)
 	{
-		m_pSosed->SetActorLocation(m_vLocation);
-		if (m_fYaw < 360.0f)
-		{
-			m_pSosed->SetAngle(m_fYaw);
-		}
-		m_eExitCode = SUCCESS_CODE;
+		m_fNotMovingTime = FVector::Dist2D(m_vPrevPos, vPosSosed) > 5.0f ? 0.0f : m_fNotMovingTime + DeltaTime;
+		m_vPrevPos = vPosSosed;
+		m_pSosed->AddMovementInput(vDir, 1.0f, false);
 		return;
 	}
-	if (fDistance == m_vLastDelta.Size2D())
-	{
-		m_fStuckTime += DeltaTime;
-	}
-	else
-	{
-		m_fStuckTime = 0.0f;
-	}
-	m_vLastDelta = vDelta;
-	m_pSosed->AddMovementInput(vDelta.GetSafeNormal());
+	m_pSosed->SetActorLocation(FVector(m_vLocation.X, m_vLocation.Y, vPosSosed.Z));
+	Finish(fDistance < 15.0f ? EBehaviorExitCode::CODE_OK : EBehaviorExitCode::CODE_FAILED);
 }

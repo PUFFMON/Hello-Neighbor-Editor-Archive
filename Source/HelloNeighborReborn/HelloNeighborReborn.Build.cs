@@ -1,12 +1,25 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 using UnrealBuildTool;
 
 public class HelloNeighborReborn : ModuleRules
 {
 	public HelloNeighborReborn(TargetInfo Target)
 	{
-		// the modules the original lists in HelloNeighborReborn.uproject (AdditionalDependencies), plus the basics; RHI:
-		// GMaxRHIFeatureLevel (ARifleScoreboard draws with an FCanvas); Landscape: ALandscape (the Neighbor's footsteps);
-		// Analytics: the game mode's session
-		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "AIModule", "UMG", "Slate", "SlateCore", "CableComponent", "RHI", "Landscape", "Analytics" });
+		PublicIncludePaths.AddRange(new string[] { "HelloNeighborReborn" });
+
+		bFasterWithoutUnity = true;
+		MinFilesUsingPrecompiledHeaderOverride = 1;
+		PublicDependencyModuleNames.AddRange(new string[]
+		{
+			"Core", "CoreUObject", "Engine", "InputCore", "UMG", "Slate", "SlateCore", "AIModule", "CableComponent",
+			"ProceduralMeshComponent", "Json", "JsonUtilities", "GameplayTasks", "RHI", "RenderCore",
+			"Landscape", "LevelSequence", "MovieScene", "Analytics", "AnalyticsBlueprintLibrary", "GoogleAnalytics"
+		});
+
+		if (UEBuildConfiguration.bBuildEditor)
+		{
+			PublicDependencyModuleNames.Add("UnrealEd");
+		}
 	}
 }

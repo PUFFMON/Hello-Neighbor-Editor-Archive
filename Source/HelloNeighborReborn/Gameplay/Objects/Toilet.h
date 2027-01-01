@@ -1,7 +1,7 @@
-// AToilet: size 0x4F0 in the original build, class flags 0x20900080, config Engine
-
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
 #pragma once
 
+#include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/FlatActor.h"
 #include "Toilet.generated.h"
 
@@ -15,18 +15,17 @@ class HELLONEIGHBORREBORN_API AToilet : public AFlatActor
 
 public:
 	AToilet();
+	virtual bool IsSave() const { return false; }
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly)
-	UStaticMeshComponent* StaticMeshComponent;   // 0x4C8
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Toilet")
+	UStaticMeshComponent* StaticMeshComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* AnimToiletStart;   // 0x4D0
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ActorAnimation")
+	UAnimationAsset* AnimToiletStart;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* AnimToiletLoop;   // 0x4D8
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ActorAnimation")
+	UAnimationAsset* AnimToiletLoop;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* AnimToiletEnd;   // 0x4E0
-
-
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ActorAnimation")
+	UAnimationAsset* AnimToiletEnd;
 };

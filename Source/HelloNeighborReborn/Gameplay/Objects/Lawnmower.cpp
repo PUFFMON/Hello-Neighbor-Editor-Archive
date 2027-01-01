@@ -1,10 +1,9 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Lawnmower.h"
-#include "Framework/FlatStatics.h"
-#include "Gameplay/Objects/Components/ActionComponent.h"
-#include "Gameplay/Objects/Components/FlatComponent.h"
+#include "Framework/Util.h"
 #include "Gameplay/Objects/Components/InteractiveComponent.h"
-#include "Gameplay/Sosed/Sosed.h"
 
 ALawnmower::ALawnmower()
 {
@@ -16,31 +15,20 @@ ALawnmower::ALawnmower()
 	AudioComponent = CreateDefaultSubobject<UAudioComponent>(TEXT("AudioComponent"));
 	AudioComponent->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
 	Wheel1 = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Wheel1"));
-	Wheel1->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
-	Wheel1->SetCanEverAffectNavigation(false);
-	Wheel1->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Wheel2 = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Wheel2"));
-	Wheel2->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
-	Wheel2->SetCanEverAffectNavigation(false);
-	Wheel2->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Wheel3 = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Wheel3"));
-	Wheel3->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
-	Wheel3->SetCanEverAffectNavigation(false);
-	Wheel3->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Wheel4 = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Wheel4"));
-	Wheel4->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
-	Wheel4->SetCanEverAffectNavigation(false);
-	Wheel4->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Knife = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Knife"));
-	Knife->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
-	Knife->SetCanEverAffectNavigation(false);
-	Knife->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	for (UStaticMeshComponent* pPart : { Wheel1, Wheel2, Wheel3, Wheel4, Knife })
+	{
+		pPart->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
+		pPart->SetCanEverAffectNavigation(false);
+		pPart->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	}
 	InteractiveComponent = CreateDefaultSubobject<UInteractiveComponent>(TEXT("InteractiveComponent"));
-	InteractiveComponent->OnInteract.BindUObject(this, &ALawnmower::OnBeginInteract);
-	InteractiveComponent->OnInteractEnd.BindUObject(this, &ALawnmower::OnEndInteract);
+	InteractiveComponent->OnInteractBeginDelegate.BindUObject(this, &ALawnmower::OnBeginInteract);
+	InteractiveComponent->OnInteractEndDelegate.BindUObject(this, &ALawnmower::OnEndInteract);
 	InteractiveComponent->Type = EInteractiveType::IT_Independent;
-	ActionComponent = CreateDefaultSubobject<UActionComponent>(TEXT("ActionComponent"));
-	ActionComponent->OnAction.BindUObject(this, &ALawnmower::OnAction);
 	FlatComponent->Type = EFlatType::FT_Physic;
 }
 
@@ -49,64 +37,61 @@ void ALawnmower::BeginPlay()
 	Super::BeginPlay();
 }
 
-void ALawnmower::Tick(float DeltaSeconds)
+void ALawnmower::Tick(float DeltaTime)
 {
-	Super::Tick(DeltaSeconds);
-	FRotator Rotation = GetActorRotation();
-	if (InteractiveComponent->bInteract)
+	Super::Tick(DeltaTime);
+	if (!InteractiveComponent->bInteract)
 	{
-		// on the ground and upright: rolls forward
-		if (FlatComponent->Mode == EFlatMode::FM_Free)
+		return;
+	}
+	if (FlatComponent->Mode == EFlatMode::FM_Free)
+	{
+		// Drives forward while it stands on its wheels.
+		const FBox Box = GetPrimitiveComponent()->Bounds.GetBox();
+		FHitResult hit;
+		FCollisionQueryParams params;
+		params.AddIgnoredActor(this);
+		const FVector End = Box.GetCenter() - FVector(0.0f, 0.0f, Box.GetSize().Z * 0.55f);
+		const FRotator rotation = GetActorRotation();
+		if (GetWorld()->LineTraceSingleByChannel(hit, Box.GetCenter(), End, ECC_PhysicsBody, params)
+			&& FMath::Abs(DiffAnglesDeg(rotation.Pitch, 0.0f)) < 20.0f && FMath::Abs(DiffAnglesDeg(rotation.Roll, 0.0f)) < 20.0f)
 		{
-			FBox Box = GetPrimitiveComponent()->Bounds.GetBox();
-			FHitResult Hit;
-			FCollisionQueryParams Params;
-			Params.AddIgnoredActor(this);
-			FVector Start = Box.GetCenter();
-			FVector End = Start - FVector(0.0f, 0.0f, Box.GetExtent().Z * 1.1f);
-			if (GetWorld()->LineTraceSingleByChannel(Hit, Start, End, ECC_PhysicsBody, Params))
-			{
-				if (FMath::Abs(UFlatStatics::DiffAngle(Rotation.Pitch, 0.0f)) < 20.0f && FMath::Abs(UFlatStatics::DiffAngle(Rotation.Roll, 0.0f)) < 20.0f)
-				{
-					GetPrimitiveComponent()->SetPhysicsLinearVelocity(FRotator(0.0f, Rotation.Yaw + 90.0f, 0.0f).Vector() * 50.0f);
-				}
-			}
+			GetPrimitiveComponent()->SetPhysicsLinearVelocity(FRotator(0.0f, rotation.Yaw + 90.0f, 0.0f).Vector() * 50.0f);
 		}
-		float fAngle = DeltaSeconds * 180.0f;
-		UStaticMeshComponent* Wheels[4] = { Wheel1, Wheel2, Wheel3, Wheel4 };
-		for (int32 i = 0; i < 4; i++)
-		{
-			FRotator WheelRotation = Wheels[i]->GetRelativeTransform().Rotator();
-			WheelRotation.Roll += (i < 2 ? 1.0f : -1.0f) * fAngle;
-			Wheels[i]->SetRelativeRotation(WheelRotation);
-		}
-		FRotator KnifeRotation = Knife->GetRelativeTransform().Rotator();
-		KnifeRotation.Yaw += DeltaSeconds * 1440.0f;
-		Knife->SetRelativeRotation(KnifeRotation);
-		m_fNoiseTimer -= DeltaSeconds;
-		if (m_fNoiseTimer <= 0.0f)
-		{
-			m_fNoiseTimer = fmodf(m_fNoiseTimer, 0.5f) + 0.5f;
-			UFlatStatics::PlaySound(GetWorld(), LoopSound, this, false, GetCenter(), true, GetCenter());
-		}
+	}
+	UStaticMeshComponent* wheels[] = { Wheel1, Wheel2, Wheel3, Wheel4 };
+	for (int32 i = 0; i < 4; ++i)
+	{
+		FRotator WheelRotation = wheels[i]->GetRelativeTransform().Rotator();
+		WheelRotation.Roll += DeltaTime * (i <= 1 ? 180.0f : -180.0f);
+		wheels[i]->SetRelativeRotation(WheelRotation);
+	}
+	FRotator KnifeRotation = Knife->GetRelativeTransform().Rotator();
+	KnifeRotation.Yaw += DeltaTime * 1440.0f;
+	Knife->SetRelativeRotation(KnifeRotation);
+	timer -= DeltaTime;
+	if (timer <= 0.0f)
+	{
+		timer = FMath::Fmod(timer, 0.5f) + 0.5f;
+		PlaySound(LoopSound, false, !GetIgnoreLoopSound());
 	}
 }
 
-void ALawnmower::OnAction(AActor* pActor, UPrimitiveComponent* pComponent)
+void ALawnmower::OnAction(AActor* pActionMaker, UPrimitiveComponent* SpecialComponent)
 {
-	InteractiveComponent->SetIsInteract(pActor, !InteractiveComponent->bInteract);
-	bool bBySosed = pActor && pActor->GetClass()->IsChildOf<ASosed>();
-	PlaySound(InteractiveComponent->bInteract ? StartSound : EndSound, true, !bBySosed, GetCenter());
+	InteractiveComponent->SetInteract(pActionMaker, !InteractiveComponent->bInteract);
+	const bool bNotify = !(pActionMaker && pActionMaker->IsA<ASosed>());
+	PlaySound(InteractiveComponent->bInteract ? StartSound : EndSound, true, bNotify);
 }
 
-void ALawnmower::OnBeginInteract(AActor* pActor)
+void ALawnmower::OnBeginInteract(AActor* pActionMaker)
 {
 	AudioComponent->SetSound(LoopSound.Sound);
 	AudioComponent->Play();
-	m_fNoiseTimer = FMath::FRand() * 0.5f;
+	timer = RandFloat(0.5f);
 }
 
-void ALawnmower::OnEndInteract(AActor* pActor)
+void ALawnmower::OnEndInteract(AActor* pActionMaker)
 {
 	AudioComponent->Stop();
 }

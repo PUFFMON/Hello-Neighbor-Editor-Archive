@@ -1,20 +1,30 @@
-// ATrap: size 0x540 in the original build, class flags 0x20900080, config Engine
-
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
 #pragma once
 
+#include "HelloNeighborReborn.h"
+#include "Gameplay/Objects/Components/FlatComponent.h"
 #include "Gameplay/Objects/FlatActor.h"
 #include "Trap.generated.h"
 
 class AActor;
-class AFlatActor;
-class UActionComponent;
+class ACharacter;
+class ASosed;
 class UAnimationAsset;
+class UPrimitiveComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
 
-// A mantrap: open it catches what touches it (the Neighbor's behavior decides for him: UBehavior::InTrap, the player
-// is held: AHuman::MakeTrapped, an object stays attached); closed, using it (or the Neighbor, CheckEnable) opens it
-// again. The Neighbor sets traps (UBehTrap, ASosed::SetTrap).
+UENUM(BlueprintType)
+enum ETrapState
+{
+	TS_OPEN UMETA(DisplayName = "Open"),
+	TS_CLOSE UMETA(DisplayName = "Close"),
+	TS_OPENING UMETA(DisplayName = "Opening"),
+	TS_CLOSING UMETA(DisplayName = "Closing"),
+	TS_GRAB UMETA(DisplayName = "Garb"),
+	TS_CLOSING_GRAB UMETA(DisplayName = "ClosingGarb"),
+};
+
 UCLASS()
 class HELLONEIGHBORREBORN_API ATrap : public AFlatActor
 {
@@ -22,70 +32,59 @@ class HELLONEIGHBORREBORN_API ATrap : public AFlatActor
 
 public:
 	ATrap();
+	virtual void Load(const FJsonObject* pJsonObject) override;
+	virtual void Save(FJsonObject* pJsonObject) const override;
 
-	virtual void BeginPlay() override;
-	virtual void Tick(float DeltaSeconds) override;
+	UFUNCTION(BlueprintPure, Category = "Trap", meta = (DisplayName = "GetTrapState"))
+	ETrapState GetTrapState() const;
 
-	// Opens the trap when it is closed (true); the player opening it changes the object (m_nChangeStates)
-	bool CheckEnable(ACharacter* pCharacter);
+	UFUNCTION(BlueprintCallable, Category = "Trap", meta = (DisplayName = "SetTrapState"))
+	void SetTrapState(ETrapState NewState);
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UStaticMeshComponent* BaseMesh;   // 0x4C8
+	UFUNCTION(BlueprintCallable, Category = "Trap", meta = (DisplayName = "SetGrabObject"))
+	void SetGrabObject(AActor* Object);
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UStaticMeshComponent* LeftPart;   // 0x4D0
+	UFUNCTION(BlueprintPure, Category = "Trap", meta = (DisplayName = "GetGrabObject"))
+	AFlatActor* GetGrabObject() const;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UStaticMeshComponent* RightPart;   // 0x4D8
+	UFUNCTION(BlueprintPure, Category = "Trap", meta = (DisplayName = "IsGrabActor"))
+	bool IsGrabActor(AActor* Actor) const;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UActionComponent* ActionComponent;   // 0x4E0
+	bool Charge(ACharacter* pChargeCharacter);
+	void ChargeNeighbor(ASosed* pNeighbor);
+	const FVector& GetChargePos() const { return m_vChargePos; }
+	const ACharacter* GetChargeCharacter() const { return m_pChargeCharacter; }
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UStaticMesh* DefuseStaticMesh;   // 0x4E8
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Trap", meta = (DisplayName = "Base Mesh"))
+	UStaticMeshComponent* BaseMesh;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FSound Sound;   // 0x4F0
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Trap", meta = (DisplayName = "Left Part"))
+	UStaticMeshComponent* LeftPart;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* AnimInTrap;   // 0x500
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Trap", meta = (DisplayName = "Right Part"))
+	UStaticMeshComponent* RightPart;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* AnimStartReload;   // 0x508
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Trap")
+	UStaticMesh* DefuseStaticMesh;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* AnimEndReload;   // 0x510
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Trap")
+	FSound Sound;
 
-	ETrapState m_eState;   // 0x518
-	// What it holds: an object, or a character (the player, the Neighbor)
-	AFlatActor* m_pGrabObject;   // 0x520
-	ACharacter* m_pGrabCharacter;   // 0x528
-	// Who opened it last
-	ACharacter* m_pOpener;   // 0x530
-	// 0x538 - 0x540: never set or read
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Trap|Animation")
+	UAnimationAsset* AnimInTrap;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Trap|Animation")
+	UAnimationAsset* AnimStartReload;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Trap|Animation")
+	UAnimationAsset* AnimEndReload;
+
 
 private:
-	// Bound to ActionComponent: opens the closed trap (turned upright, 10 higher)
-	void OnAction(AActor* pActor, UPrimitiveComponent* pComponent);
-
-
-public:
-	UFUNCTION(BlueprintPure, Category = "Default")
-	AFlatActor* GetGrabObject() const;   // flags 0x54020401, parms 0x8
-
-public:
-	UFUNCTION(BlueprintPure, Category = "Default")
-	TEnumAsByte<ETrapState> GetTrapState() const;   // flags 0x54020401, parms 0x1
-
-public:
-	UFUNCTION(BlueprintPure, Category = "Default")
-	bool IsGrabActor(AActor* Actor) const;   // flags 0x54020401, parms 0x10
-
-public:
-	UFUNCTION(BlueprintCallable, Category = "Default")
-	void SetGrabObject(AActor* Object);   // flags 0x04020401, parms 0x8
-
-public:
-	UFUNCTION(BlueprintCallable, Category = "Default")
-	void SetTrapState(ETrapState NewState);   // flags 0x04020401, parms 0x1
+	virtual void OnAction(AActor* pActionMaker, UPrimitiveComponent* SpecialComponent) override;
+	ETrapState m_eState;
+	AFlatActor* m_pGrabObject;
+	ACharacter* m_pGrabCharacter;
+	ACharacter* m_pChargeCharacter;
+	FVector m_vChargePos;
 };

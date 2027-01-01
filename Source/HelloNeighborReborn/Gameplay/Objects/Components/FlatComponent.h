@@ -1,21 +1,137 @@
-// UFlatComponent: size 0x340 in the original build, class flags 0x20B00080, config Engine
-
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
 #pragma once
 
-#include "HNTypes.h"
+#include "HelloNeighborReborn.h"
+#include "Gameplay/Objects/Components/FlatTypes.h"
 #include "FlatComponent.generated.h"
 
+class AActor;
 class AFlatActor;
 class ASosed;
+class UAnimSequence;
+class UMaterialInterface;
 class UPrimitiveComponent;
+class USoundCue;
 class UTexture2D;
 
-// Mode switches of an object (old mode, new mode)
-DECLARE_MULTICAST_DELEGATE_TwoParams(FFlatModeChanged, EFlatMode, EFlatMode);
-// Physics hits of the owning object (other actor, normal impulse, hit), broadcast by AFlatActor::OnHit
-DECLARE_MULTICAST_DELEGATE_ThreeParams(FFlatHit, AActor*, const FVector&, const FHitResult&);
+UENUM(BlueprintType)
+enum class EFlatRestore : uint8
+{
+	FR_Never,
+	FR_Always,
+};
 
-UCLASS()
+USTRUCT()
+struct FSwapMaterial
+{
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SwapMaterial")
+	int32 index;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SwapMaterial")
+	UMaterialInterface* Material;
+
+};
+
+USTRUCT()
+struct FSound
+{
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sound")
+	ESoundCategory Category;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	USoundCue* Sound;
+
+};
+
+USTRUCT()
+struct FFlatHandleData
+{
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Handle")
+	FRotator Rotation;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Handle")
+	FVector Location;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Handle")
+	FString SosedSocket;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Handle")
+	FName HumanSocket;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Handle")
+	bool IsTwoHands;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Handle")
+	UAnimSequence* AnimPickFinish;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Handle")
+	UAnimSequence* AnimHolding;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Handle")
+	UAnimSequence* AnimPrepareThrow;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Handle")
+	UAnimSequence* AnimThrow;
+
+	FFlatHandleData()
+	{
+		SosedSocket = TEXT("stool");
+		HumanSocket = TEXT("Skt_None");
+		IsTwoHands = false;
+		AnimPickFinish = nullptr;
+		AnimHolding = nullptr;
+		AnimPrepareThrow = nullptr;
+		AnimThrow = nullptr;
+	}
+};
+
+USTRUCT()
+struct FSosedPoint
+{
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sosed")
+	float DeltaRotationYaw;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sosed")
+	FVector DeltaLocation;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sosed")
+	FString AnimName;
+
+};
+
+USTRUCT()
+struct FLocrot
+{
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Locrot")
+	FVector Location;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Locrot")
+	FRotator Rotation;
+
+};
+
+USTRUCT()
+struct FPhysicsProperties
+{
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PhysicsProperties")
+	bool bCanBeMagnetted;
+
+	FPhysicsProperties() { bCanBeMagnetted = false; }
+};
+
+UCLASS(ClassGroup = (Custom), meta = (BlueprintSpawnableComponent))
 class HELLONEIGHBORREBORN_API UFlatComponent : public UActorComponent
 {
 	GENERATED_BODY()
@@ -23,86 +139,84 @@ class HELLONEIGHBORREBORN_API UFlatComponent : public UActorComponent
 public:
 	UFlatComponent();
 
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FChangeModeEvent, EFlatMode, EFlatMode);
+	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnHitDelegate, AActor*, FVector const&, FHitResult const&);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flat")
+	EFlatMode Mode;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flat")
+	FFlatHandleData Handle;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flat")
+	EFlatType Type;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flat")
+	UTexture2D* ItemIcon;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flat")
+	TArray<FSosedPoint> SosedPoints;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flat")
+	EFlatRestore Restore;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flat")
+	FSound CollideSound;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flat")
+	FPhysicsProperties PhysicsProperties;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flat")
+	bool bIgnorePawns;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flat")
+	bool bIgnoreChannelFlat;
+
+	FChangeModeEvent OnChangeModeDelegate;
+	FChangeModeEvent OnWillChangeModeDelegate;
+	FOnHitDelegate OnHitDelegate;
+	bool bTemp;
 	virtual void BeginPlay() override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
-	AFlatActor* GetFlatActor();
-	// Switches the object to a mode (physics, collision, placement). Leaving FM_Suspend for FM_Free releases the
-	// suspended objects resting on this one.
+	UFUNCTION(BlueprintCallable, Category = "FlatComponent", meta = (DisplayName = "SetFlatMode"))
 	void SetMode(EFlatMode NewMode);
-	// Adds a Neighbor point at a world location and yaw (kept relative to the owner)
-	void BuildSosedPoint(const FVector& Location, float Yaw);
-	// Sets a Neighbor point from a world location and yaw
-	void CalcSosedPoint(const FVector& Location, float Yaw, int32 Index);
-	// The Neighbor point nearest to the Neighbor (-1: none)
-	int32 CalcClosestPoint(ASosed* pSosed);
-	// The location of a Neighbor point on the floor below it (the Neighbor's capsule half height above it)
-	FVector CalcTargetFloor(ASosed* pSosed, int32 Index);
-	// The world location of a Neighbor point
-	FVector CalcTargetLocation(int32 Index);
-	// The floor location of the Neighbor point nearest to the Neighbor (none: the owner's location)
-	FVector CalcTargetLocation(ASosed* pSosed);
-	// The world yaw of a Neighbor point
-	float CalcTargetYaw(int32 Index);
-	// The yaw of the Neighbor point nearest to the Neighbor (none: 0)
-	float CalcTargetYaw(ASosed* pSosed);
-	// Mobility and simulation of the root primitive for an object type (Type itself is left unchanged)
-	void SetType(EFlatType NewType);
-	// The physics state of the root primitive as of BeginPlay: simulation by type, collision, damping, gravity, navigation
-	void LoadDefaultPhysics();
-	// Wakes up the simulated bodies that overlap the bounds of the object
-	void WakeNeighbours();
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	EFlatMode Mode;   // 0xD0
+	UFUNCTION(BlueprintCallable, Category = "FlatComponent", meta = (DisplayName = "SetFlatType"))
+	void SetFlatType(EFlatType NewType);
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FFlatHandleData Handle;   // 0xD8
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	EFlatType Type;   // 0x130
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UTexture2D* ItemIcon;   // 0x138
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	TArray<FSosedPoint> SosedPoints;   // 0x140
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	EFlatRestore Restore;   // 0x150
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FSound CollideSound;   // 0x158
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FPhysicsProperties PhysicsProperties;   // 0x168
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	bool bIgnorePawns;   // 0x169 mask 0xFF
-
-	// Broadcast at the end of SetMode
-	FFlatModeChanged OnModeChanged;   // 0x170
-	// Broadcast at the start of SetMode, as soon as Mode is set
-	FFlatModeChanged OnModeSet;   // 0x1E0
-	FFlatHit OnFlatHit;   // 0x250
-
-	// Destroy the object instead of restoring it when the game restores the level
-	bool m_bDestroyOnRestore;   // 0x2C0
-	// Mode switch after a delay (FM_None: no pending switch)
-	EFlatMode m_ePendingMode;   // 0x2C1
-	float m_fPendingModeTime;   // 0x2C4
-	// Velocities given to the body after a delay (a delay <= 0: none)
-	FVector m_vPendingLinearVelocity;   // 0x2C8
-	float m_fPendingLinearVelocityTime;   // 0x2D4
-	FVector m_vPendingAngularVelocity;   // 0x2D8
-	float m_fPendingAngularVelocityTime;   // 0x2E4
-	// Damping of the root primitive as of BeginPlay
-	float m_fLinearDamping;   // 0x2E8
-	float m_fAngularDamping;   // 0x2EC
-	// bCanEverAffectNavigation of the owner's primitive components as of BeginPlay
-	TMap<UPrimitiveComponent*, bool> m_AffectNavigation;   // 0x2F0
+	void SetDefferedMode(EFlatMode newMode, float time);
+	void SetDefferedVelocity(const FVector& velocity, float time);
+	void SetDefferedAngularVelocity(const FVector& velocity, float time);
+	AFlatActor* GetFlatActor();
+	void LikeFree();
+	void WakeupNeighbors();
 
 private:
-	// Bound to OnFlatHit: a hit releases a suspended object
-	void OnHit(AActor* pOtherActor, const FVector& NormalImpulse, const FHitResult& Hit);
+	FVector CalcSonLocation(ASosed* pSosed, int32 index);
+
+public:
+	FVector CalcSonLocation(int32 index);
+	FVector CalcSonLocation(ASosed* pSosed);
+	float CalcSonRotationYaw(int32 index);
+	float CalcSonRotationYaw(ASosed* pSosed);
+	void CalcSetSon(const FVector& worldLocation, float worldRotationYaw, int32 index);
+	void CalcAddSon(const FVector& worldLocation, float worldRotationYaw);
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& e) override;
+#endif
+
+private:
+	void SetType(EFlatType eType);
+	void OnHit(AActor* pActor, const FVector& normalImpulse, const FHitResult& hit);
+	int32 CalcNearSon(ASosed* pSosed);
+	EFlatMode defferedMode;
+	float deferredModeTime;
+	FVector defferedVelocity;
+	float defferedVelocityTime;
+	FVector defferedAngularVelocity;
+	float defferedAngularVelocityTime;
+	float defaultLinearDamping;
+	float defaultAngularDamping;
+	TMap<UPrimitiveComponent*, bool> defaultNavAffect;
 };

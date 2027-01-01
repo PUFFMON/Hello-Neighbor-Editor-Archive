@@ -1,3 +1,5 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/PortalCamera.h"
 #include "Gameplay/PortalWall.h"
@@ -6,20 +8,28 @@
 APortalCamera::APortalCamera()
 {
 	PrimaryActorTick.bCanEverTick = true;
+	Wall = nullptr;
+	startRotation = FRotator::ZeroRotator;
+	pHuman = nullptr;
 }
 
 void APortalCamera::BeginPlay()
 {
 	Super::BeginPlay();
-	m_pHuman = AHuman::FindHuman();
+	pHuman = AHuman::FindHuman();
 }
 
-void APortalCamera::Tick(float DeltaSeconds)
+void APortalCamera::Tick(float DeltaTime)
 {
-	Super::Tick(DeltaSeconds);
-	if (m_pHuman && Wall && Wall->ToWall)
+	Super::Tick(DeltaTime);
+	if (pHuman && Wall && Wall->ToWall)
 	{
-		SetActorRotation(m_pHuman->GetCameraRotation() + m_DeltaRotation);
-		SetActorLocation(Wall->TeleportLocation(m_pHuman->GetCameraLocation()));
+		SetActorRotation(pHuman->GetCameraRotation() + startRotation);
+		SetActorLocation(Wall->Teleport(pHuman->GetCameraPosition()));
 	}
+}
+
+void APortalCamera::SetStartRotation(const FRotator& rotator)
+{
+	startRotation = rotator;
 }

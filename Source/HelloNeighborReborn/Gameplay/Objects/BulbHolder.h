@@ -1,7 +1,7 @@
-// ABulbHolder: size 0x500 in the original build, class flags 0x20900080, config Engine
-
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
 #pragma once
 
+#include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Electric.h"
 #include "BulbHolder.generated.h"
 
@@ -15,16 +15,15 @@ class HELLONEIGHBORREBORN_API ABulbHolder : public AElectric
 public:
 	ABulbHolder();
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UStaticMeshComponent* StaticMeshComponent;   // 0x4D8
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BulbHolder")
+	UStaticMeshComponent* StaticMeshComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FVector BulbDeltaLocation;   // 0x4E0
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BulbHolder")
+	FVector BulbDeltaLocation;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FRotator BulbDeltaRotation;   // 0x4EC
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BulbHolder")
+	FRotator BulbDeltaRotation;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	bool BulbCastShadow;   // 0x4F8 mask 0xFF
-
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "BulbHolder")
+	bool BulbCastShadow;
 };

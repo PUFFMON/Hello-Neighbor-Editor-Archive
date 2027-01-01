@@ -1,6 +1,8 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/DoorPart.h"
-#include "Gameplay/Objects/Components/FlatComponent.h"
+#include "Framework/Util.h"
 
 ADoorPart::ADoorPart()
 {
@@ -18,7 +20,7 @@ void ADoorPart::BeginPlay()
 	Super::BeginPlay();
 }
 
-void ADoorPart::Tick(float DeltaSeconds)
+void ADoorPart::Tick(float DeltaTime)
 {
-	Super::Tick(DeltaSeconds);
+	Super::Tick(DeltaTime);
 }

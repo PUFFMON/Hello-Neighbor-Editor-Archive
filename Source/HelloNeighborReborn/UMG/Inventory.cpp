@@ -1,267 +1,274 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "UMG/Inventory.h"
+#include "Framework/Util.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/Image.h"
 #include "Gameplay/Human/Human.h"
-#include "Gameplay/Objects/Components/FlatComponent.h"
 #include "Gameplay/Objects/FlatActor.h"
+#include "Gameplay/Objects/Components/FlatComponent.h"
 
-// The inventory: 4 slots the blueprint adds (AddSlot), each with an image (the item's icon while it holds one) and
-// an item; the selected slot's item is in the player's hand (attached to the mesh at the item's HumanSocket) and
-// the others are kept hidden in the FM_Inventory mode. An item taken out is ignored by the player's capsule for 0.05
-// seconds more (m_IgnoreItems, checked every tick), so that it does not push the player when it is put down
-
-UInventory::UInventory(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
+static TDoubleLinkedList<FIgnoreMove>::TDoubleLinkedListNode* FindIgnore(const TDoubleLinkedList<FIgnoreMove>& List, const AFlatActor* pObject)
 {
-	m_nSelected = -1;
-	m_pHuman = NULL;
+	for (TDoubleLinkedList<FIgnoreMove>::TDoubleLinkedListNode* pNode = List.GetHead(); pNode; pNode = pNode->GetNextNode())
+	{
+		if (pNode->GetValue().pObject == pObject)
+		{
+			return pNode;
+		}
+	}
+	return nullptr;
 }
 
-// An emptied slot's brush: no image and no size (the slot image takes no room; a brush of the default size would draw
-// the slot as a white square)
-static FSlateBrush EmptySlotBrush()
+/** What the player's look trace and the neighbor do with an object. */
+static void SetObjectResponse(AFlatActor* pObject, ECollisionResponse Response)
 {
-	FSlateBrush Brush;
-	Brush.ImageSize = FVector2D::ZeroVector;
-	return Brush;
+	UPrimitiveComponent* pComponent = pObject->GetPrimitiveComponent();
+	if (pComponent)
+	{
+		pComponent->SetCollisionResponseToChannel(ECC_Visibility, Response);
+		pComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel1, Response);
+	}
 }
 
-// The player owning the inventory
+UInventory::UInventory(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
+{
+	m_eSelectSlot = NOT_FREE_SLOT;
+	m_pHuman = nullptr;
+}
+
 void UInventory::PostInitProperties()
 {
 	Super::PostInitProperties();
 	m_pHuman = AHuman::FindHuman();
 }
 
-// The items taken out stop being ignored by the player's capsule when their time is over (the list ages
-// every tick)
 void UInventory::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
-	// the items taken out stop being ignored by the capsule after their time
-	TArray<TDoubleLinkedList<FInventoryIgnore>::TDoubleLinkedListNode*> Removed;
-	for (TDoubleLinkedList<FInventoryIgnore>::TDoubleLinkedListNode* pNode = m_IgnoreItems.GetHead(); pNode; pNode = pNode->GetNextNode())
+	TArray<TDoubleLinkedList<FIgnoreMove>::TDoubleLinkedListNode*> Removed;
+	for (TDoubleLinkedList<FIgnoreMove>::TDoubleLinkedListNode* pNode = ignoreMoves.GetHead(); pNode; pNode = pNode->GetNextNode())
 	{
-		pNode->GetValue().fTime -= InDeltaTime;
-		if (pNode->GetValue().fTime <= 0.0f)
+		pNode->GetValue().timeLeft -= InDeltaTime;
+		if (pNode->GetValue().timeLeft <= 0.0f)
 		{
 			Removed.Add(pNode);
-			m_pHuman->GetCapsuleComponent()->MoveIgnoreActors.Remove(pNode->GetValue().pActor);
+			m_pHuman->GetCapsuleComponent()->MoveIgnoreActors.Remove(pNode->GetValue().pObject);
 		}
 	}
-	for (int32 i = 0; i < Removed.Num(); i++)
+	for (int32 i = 0; i < Removed.Num(); ++i)
 	{
-		m_IgnoreItems.RemoveNode(Removed[i]);
+		ignoreMoves.RemoveNode(Removed[i]);
 	}
 }
 
-// A slot of the inventory: its image (from the blueprint), empty
 void UInventory::AddSlot(UImage* Image)
 {
 	m_Slots.Add(Image);
-	m_Items.Add(NULL);
+	m_ActorSlots.Add(nullptr);
 }
 
-// The first slot without an icon (-1: all are full); every slot must have its image
-// (the blueprint adds them all before the inventory is used)
-int32 UInventory::GetFreeSlot()
+UInventory::ESlots UInventory::GetFreeSlot()
 {
-	int32 nSlots = m_Slots.Num();
-	for (int32 i = 0; i < nSlots; i++)
+	for (int32 i = 0; i < m_Slots.Num(); ++i)
 	{
-		UImage* pImage = m_Slots[i];
-		check(pImage);
-		if (!pImage->Brush.HasUObject())
+		if (!m_Slots[i]->Brush.HasUObject())
 		{
-			return i;
+			return (ESlots)i;
 		}
 	}
-	return -1;
+	return NOT_FREE_SLOT;
 }
 
-AFlatActor* UInventory::GetCurrentItem()
+AFlatActor* UInventory::GetObjectBySlot(ESlots NumSlot) const
 {
-	if (!m_Items.IsValidIndex(m_nSelected))
-	{
-		return NULL;
-	}
-	return m_Items[m_nSelected];
+	return NumSlot >= 0 && NumSlot < m_ActorSlots.Num() ? m_ActorSlots[NumSlot] : nullptr;
 }
 
-void UInventory::SelectSlot(int32 NumSlot)
+AFlatActor* UInventory::GetCurrentObject() const
 {
-	if (m_nSelected != NumSlot)
+	return GetObjectBySlot(m_eSelectSlot);
+}
+
+UInventory::ESlots UInventory::GetSlotByObject(AFlatActor* pObject)
+{
+	for (int32 i = 0; i < m_ActorSlots.Num(); ++i)
 	{
-		AFlatActor* pCurrent = GetCurrentItem();
-		if (pCurrent)
+		if (m_ActorSlots[i] == pObject)
 		{
-			pCurrent->FlatComponent->SetMode(EFlatMode::FM_Inventory);
-			pCurrent->DetachRootComponentFromParent(true);
-		}
-		m_nSelected = NumSlot;
-		pCurrent = GetCurrentItem();
-		if (pCurrent)
-		{
-			pCurrent->GetFlatComponent()->SetMode(EFlatMode::FM_HumanHand);
-			pCurrent->OnTakeLeftHandle();
-			pCurrent->GetRootComponent()->AttachToComponent(m_pHuman->GetMesh(), FAttachmentTransformRules::SnapToTargetIncludingScale, pCurrent->GetFlatComponent()->Handle.HumanSocket);
+			return (ESlots)i;
 		}
 	}
-	ShowInventory(NumSlot);
+	return NOT_FREE_SLOT;
 }
 
-// Into the first free slot, selected: the item must have an icon (its flat component's ItemIcon); the item that
-// was in the hand goes back into its slot first. Held, the item is no longer ignored for a moment but for as long
-// as it is held
-bool UInventory::Add(AFlatActor* pItem)
+bool UInventory::AddObject(AFlatActor* pObject)
 {
-	if (!pItem)
+	if (!pObject)
 	{
 		return false;
 	}
-	int32 NumSlot = GetFreeSlot();
-	if (NumSlot == -1)
+	const ESlots eSlot = GetFreeSlot();
+	if (eSlot == NOT_FREE_SLOT)
 	{
 		return false;
 	}
-	if (!pItem->GetFlatComponent())
+	if (!pObject->FlatComponent || !pObject->FlatComponent->ItemIcon)
 	{
 		return false;
 	}
-	UTexture2D* pIcon = pItem->GetFlatComponent()->ItemIcon;
-	if (!pIcon)
-	{
-		return false;
-	}
-	check(!m_Slots[ NumSlot ]->Brush.HasUObject());
-	// the item in the hand goes back into its slot
-	AFlatActor* pCurrent = GetCurrentItem();
+	AFlatActor* pCurrent = GetCurrentObject();
 	if (pCurrent)
 	{
-		m_pHuman->StoreObject(pCurrent);
 		pCurrent->FlatComponent->SetMode(EFlatMode::FM_Inventory);
 		pCurrent->DetachRootComponentFromParent(true);
 	}
-	m_nSelected = NumSlot;
-	m_Items[NumSlot] = pItem;
-	m_Slots[NumSlot]->SetBrushFromTexture(pIcon, true);
-	ShowInventory(NumSlot);
-	// held, the capsule ignores it (not just for a moment)
-	for (TDoubleLinkedList<FInventoryIgnore>::TDoubleLinkedListNode* pNode = m_IgnoreItems.GetHead(); pNode; pNode = pNode->GetNextNode())
+	m_eSelectSlot = eSlot;
+	m_ActorSlots[eSlot] = pObject;
+	m_Slots[eSlot]->SetBrushFromTexture(pObject->FlatComponent->ItemIcon, true);
+	ShowInventory(eSlot);
+	if (TDoubleLinkedList<FIgnoreMove>::TDoubleLinkedListNode* pNode = FindIgnore(ignoreMoves, pObject))
 	{
-		if (pNode->GetValue().pActor == pItem)
-		{
-			m_IgnoreItems.RemoveNode(pNode);
-			break;
-		}
+		ignoreMoves.RemoveNode(pNode);
 	}
-	pItem->GetFlatComponent()->SetMode(EFlatMode::FM_HumanHand);
-	m_pHuman->GetCapsuleComponent()->MoveIgnoreActors.AddUnique(pItem);
-	pItem->OnTakeLeftHandle();
-	pItem->GetRootComponent()->AttachToComponent(m_pHuman->GetMesh(), FAttachmentTransformRules::SnapToTargetIncludingScale, pItem->GetFlatComponent()->Handle.HumanSocket);
+	pObject->FlatComponent->SetMode(EFlatMode::FM_HumanHand);
+	m_pHuman->GetCapsuleComponent()->MoveIgnoreActors.AddUnique(pObject);
+	pObject->OnTakeLeftHandle();
+	pObject->GetRootComponent()->AttachToComponent(m_pHuman->GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, pObject->FlatComponent->Handle.HumanSocket);
+	SetObjectResponse(pObject, ECR_Ignore);
 	return true;
 }
 
-AFlatActor* UInventory::Retrieve(int32* pNextSlot)
+bool UInventory::RemoveObject(AFlatActor* Object)
 {
-	if (!m_Items.IsValidIndex(m_nSelected))
+	if (!Object)
 	{
-		return NULL;
+		return false;
 	}
-	AFlatActor* pItem = m_Items[m_nSelected];
-	if (!pItem)
+	const ESlots eSlot = GetSlotByObject(Object);
+	if (eSlot == NOT_FREE_SLOT)
 	{
-		return NULL;
+		return false;
 	}
-	pItem->DetachRootComponentFromParent(true);
-	m_Slots[m_nSelected]->SetBrush(EmptySlotBrush());
-	m_Items[m_nSelected] = NULL;
-	// the capsule ignores it for a moment more
-	bool bIgnored = false;
-	for (TDoubleLinkedList<FInventoryIgnore>::TDoubleLinkedListNode* pNode = m_IgnoreItems.GetHead(); pNode; pNode = pNode->GetNextNode())
+	Object->FlatComponent->SetMode(EFlatMode::FM_Free);
+	SetObjectResponse(Object, ECR_Block);
+	FSlateBrush Brush;
+	Brush.ImageSize = FVector2D::ZeroVector;
+	m_Slots[eSlot]->SetBrush(Brush);
+	m_ActorSlots[eSlot] = nullptr;
+	return true;
+}
+
+AFlatActor* UInventory::RemoveSelectObject(bool bNeedFree, ESlots* pNextSlot)
+{
+	AFlatActor* pObject = GetCurrentObject();
+	if (!pObject)
 	{
-		if (pNode->GetValue().pActor == pItem)
+		return nullptr;
+	}
+	pObject->DetachRootComponentFromParent(true);
+	if (bNeedFree)
+	{
+		pObject->FlatComponent->SetMode(EFlatMode::FM_Free);
+	}
+	SetObjectResponse(pObject, ECR_Block);
+	FSlateBrush Brush;
+	Brush.ImageSize = FVector2D::ZeroVector;
+	m_Slots[m_eSelectSlot]->SetBrush(Brush);
+	m_ActorSlots[m_eSelectSlot] = nullptr;
+	// the thrown object must leave the player before it collides with them again
+	if (TDoubleLinkedList<FIgnoreMove>::TDoubleLinkedListNode* pNode = FindIgnore(ignoreMoves, pObject))
+	{
+		pNode->GetValue().timeLeft = 0.05f;
+	}
+	else
+	{
+		ignoreMoves.AddTail(FIgnoreMove(pObject, 0.05f));
+	}
+	ESlots eNextSlot = NOT_FREE_SLOT;
+	for (int32 i = m_eSelectSlot + 1; i < MAX_SLOTS; ++i)
+	{
+		if (m_ActorSlots[i])
 		{
-			pNode->GetValue().fTime = 0.05f;
-			bIgnored = true;
+			eNextSlot = (ESlots)i;
 			break;
 		}
 	}
-	if (!bIgnored)
+	if (eNextSlot == NOT_FREE_SLOT)
 	{
-		FInventoryIgnore Ignore;
-		Ignore.pActor = pItem;
-		Ignore.fTime = 0.05f;
-		m_IgnoreItems.AddTail(Ignore);
-	}
-	// the next item: after the selected slot, else before it
-	int32 nNext = -1;
-	for (int32 i = m_nSelected + 1; i < 4; i++)
-	{
-		if (m_Items[i])
+		for (int32 i = 0; i < m_eSelectSlot; ++i)
 		{
-			nNext = i;
-			break;
-		}
-	}
-	if (nNext == -1)
-	{
-		for (int32 i = 0; i < m_nSelected; i++)
-		{
-			if (m_Items[i])
+			if (m_ActorSlots[i])
 			{
-				nNext = i;
+				eNextSlot = (ESlots)i;
 				break;
 			}
 		}
 	}
 	if (pNextSlot)
 	{
-		*pNextSlot = nNext;
+		*pNextSlot = eNextSlot;
 	}
-	return pItem;
+	return pObject;
 }
 
-UInventory* UInventory::GetInventory(AHuman* pHuman)
+void UInventory::SelectSlot(ESlots NumSlot)
 {
-	for (TGameObjectIterator<UInventory> It; It; ++It)
+	if (m_eSelectSlot != NumSlot)
 	{
-		if (It->m_pHuman == pHuman)
+		AFlatActor* pCurrent = GetCurrentObject();
+		if (pCurrent)
 		{
-			return *It;
+			pCurrent->FlatComponent->SetMode(EFlatMode::FM_Inventory);
+			pCurrent->DetachRootComponentFromParent(true);
+		}
+		m_eSelectSlot = NumSlot;
+		AFlatActor* pObject = GetCurrentObject();
+		if (pObject)
+		{
+			pObject->FlatComponent->SetMode(EFlatMode::FM_HumanHand);
+			pObject->OnTakeLeftHandle();
+			pObject->GetRootComponent()->AttachToComponent(m_pHuman->GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, pObject->FlatComponent->Handle.HumanSocket);
 		}
 	}
-	return NULL;
+	ShowInventory(NumSlot);
 }
 
-AFlatActor* UInventory::GetItem(int32 Index)
+void UInventory::Load(const FJsonObject* pJsonObject)
 {
-	if (Index < 0 || Index >= m_Items.Num())
+	for (int32 i = 0; i < MAX_SLOTS; ++i)
 	{
-		return NULL;
-	}
-	return m_Items[Index];
-}
-
-bool UInventory::RestoreSlot(AFlatActor* pItem)
-{
-	if (!pItem)
-	{
-		return false;
-	}
-	UPrimitiveComponent* pPrimitive = pItem->GetPrimitiveComponent();
-	if (pPrimitive)
-	{
-		pPrimitive->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
-		pPrimitive->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Block);
-	}
-	for (int32 i = 0; i < m_Items.Num(); i++)
-	{
-		if (m_Items[i] == pItem)
+		FString srName;
+		if (pJsonObject->TryGetStringField(TEXT("Slot_") + FString::FromInt(i), srName) && !GetObjectBySlot((ESlots)i))
 		{
-			m_Slots[i]->SetBrush(EmptySlotBrush());
-			m_Items[i] = NULL;
-			return true;
+			AFlatActor* pObject = FindActorByName<AFlatActor>(srName);
+			if (pObject && pObject->FlatComponent->ItemIcon)
+			{
+				m_ActorSlots[i] = pObject;
+				m_Slots[i]->SetBrushFromTexture(pObject->FlatComponent->ItemIcon, true);
+				if (TDoubleLinkedList<FIgnoreMove>::TDoubleLinkedListNode* pNode = FindIgnore(ignoreMoves, pObject))
+				{
+					ignoreMoves.RemoveNode(pNode);
+				}
+				pObject->FlatComponent->SetMode(EFlatMode::FM_Inventory);
+				m_pHuman->GetCapsuleComponent()->MoveIgnoreActors.AddUnique(pObject);
+				SetObjectResponse(pObject, ECR_Ignore);
+			}
 		}
 	}
-	return false;
+}
+
+void UInventory::Save(FJsonObject* pJsonObject) const
+{
+	for (int32 i = 0; i < MAX_SLOTS; ++i)
+	{
+		const FString srSlot = TEXT("Slot_") + FString::FromInt(i);
+		AFlatActor* pObject = GetObjectBySlot((ESlots)i);
+		if (pObject)
+		{
+			pJsonObject->SetStringField(srSlot, pObject->GetName());
+		}
+	}
+	pJsonObject->SetNumberField(TEXT("SelectSlot"), (double)m_eSelectSlot);
 }

@@ -1,14 +1,16 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Banana.h"
+#include "Framework/Util.h"
 #include "Gameplay/Human/Human.h"
-#include "Gameplay/Objects/Components/FlatComponent.h"
 #include "Gameplay/Objects/Components/InteractiveComponent.h"
 #include "Gameplay/Sosed/Sosed.h"
 
 ABanana::ABanana()
 {
 	TimeSlipping = 2.0f;
-	m_nState = 0;
+	m_eCurrentMesh = FULL_BANANA;
 	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticMeshComponent"));
 	RootComponent = StaticMeshComponent;
 	FlatComponent->Type = EFlatType::FT_Physic;
@@ -17,34 +19,61 @@ ABanana::ABanana()
 	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel3, ECR_Ignore);
 	InteractiveComponent = CreateDefaultSubobject<UInteractiveComponent>(TEXT("InteractiveComponent"));
-	InteractiveComponent->OnInteract.BindUObject(this, &ABanana::OnInteractChanged);
-	InteractiveComponent->OnInteractEnd.BindUObject(this, &ABanana::OnInteractChanged);
+	InteractiveComponent->OnInteractBeginDelegate.BindUObject(this, &ABanana::OnInteractChange);
+	InteractiveComponent->OnInteractEndDelegate.BindUObject(this, &ABanana::OnInteractChange);
 	InteractiveComponent->Type = EInteractiveType::IT_Independent;
 }
 
 void ABanana::BeginPlay()
 {
 	Super::BeginPlay();
-	StaticMeshComponent->SetStaticMesh(MeshFullBanana);
-	m_nState = 0;
-	m_pHuman = AHuman::FindHuman();
-	m_pSosed = ASosed::FindSosed();
+	SetBananaMesh(FULL_BANANA);
+	pHuman = AHuman::FindHuman();
+	pSosed = ASosed::FindSosed();
 }
 
-void ABanana::Tick(float DeltaSeconds)
+void ABanana::Tick(float DeltaTime)
 {
-	Super::Tick(DeltaSeconds);
-	if (m_nState == 1 && m_pHuman && m_pHuman->m_bRun)
+	Super::Tick(DeltaTime);
+	// Not the mesh: BP_Banana uses the same one for the whole banana and the peel.
+	if (m_eCurrentMesh == PEEL_BANANA)
 	{
-		m_pHuman->SetSlipping(TimeSlipping, this);
+		if (pHuman && pHuman->IsRun())
+		{
+			pHuman->SetSlippingToBanana(TimeSlipping, this);
+		}
 	}
 }
 
-void ABanana::OnInteractChanged(AActor* pActor)
+#if WITH_EDITOR
+void ABanana::PostEditChangeProperty(FPropertyChangedEvent& e)
 {
-	if (InteractiveComponent->bInteract && (FlatComponent->Mode == EFlatMode::FM_HumanHand || FlatComponent->Mode == EFlatMode::FM_SosedHand))
+	Super::PostEditChangeProperty(e);
+}
+#endif
+
+void ABanana::SetBananaMesh(EBananaMesh eMesh)
+{
+	if (eMesh == FULL_BANANA)
+	{
+		StaticMeshComponent->SetStaticMesh(MeshFullBanana);
+	}
+	else if (eMesh == PEEL_BANANA)
 	{
 		StaticMeshComponent->SetStaticMesh(MeshPellBanana);
-		m_nState = 1;
+	}
+	m_eCurrentMesh = eMesh;
+}
+
+void ABanana::OnInteractChange(AActor* pInteractMaker)
+{
+	OnChangeMode(FlatComponent->Mode, FlatComponent->Mode);
+}
+
+void ABanana::OnChangeMode(EFlatMode oldMode, EFlatMode newMode)
+{
+	if (InteractiveComponent->bInteract && (newMode == EFlatMode::FM_HumanHand || newMode == EFlatMode::FM_SosedHand))
+	{
+		SetBananaMesh(PEEL_BANANA);
 	}
 }

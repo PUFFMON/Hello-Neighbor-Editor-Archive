@@ -1,7 +1,7 @@
-// ADoorPart: size 0x4D0 in the original build, class flags 0x20900080, config Engine
-
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
 #pragma once
 
+#include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/FlatActor.h"
 #include "DoorPart.generated.h"
 
@@ -15,10 +15,9 @@ class HELLONEIGHBORREBORN_API ADoorPart : public AFlatActor
 public:
 	ADoorPart();
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "DoorPart")
+	UStaticMeshComponent* StaticMeshComponent;
+
 	virtual void BeginPlay() override;
-	virtual void Tick(float DeltaSeconds) override;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly)
-	UStaticMeshComponent* StaticMeshComponent;   // 0x4C8
-
+	virtual void Tick(float DeltaTime) override;
 };

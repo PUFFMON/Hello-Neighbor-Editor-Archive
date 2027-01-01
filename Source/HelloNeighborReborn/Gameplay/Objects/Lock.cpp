@@ -1,25 +1,20 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Lock.h"
-#include "Framework/FlatStatics.h"
+#include "Framework/Util.h"
 #include "Gameplay/Objects/Door.h"
 #include "Gameplay/Objects/Components/AttacherComponent.h"
-#include "Gameplay/Objects/Components/FlatComponent.h"
-#include "Gameplay/Objects/Components/HelperComponent.h"
 
 ALock::ALock()
 {
+	PrimaryActorTick.bCanEverTick = false;
 	m_bOpen = true;
 	m_pSetEditorDoor = nullptr;
-	PrimaryActorTick.bCanEverTick = false;
 	m_pDoor = nullptr;
 	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticMeshComponent"));
 	StaticMeshComponent->SetCanEverAffectNavigation(false);
 	RootComponent = StaticMeshComponent;
-	HelperComponent->OnTransformSave.AddUObject(this, &ALock::OnTransformSave);
-	HelperComponent->OnTransformSet.AddUObject(this, &ALock::OnTransformSet);
-	HelperComponent->OnTransformCheck.AddUObject(this, &ALock::OnTransformCheck);
-	HelperComponent->OnWriteState.AddUObject(this, &ALock::OnWriteState);
-	HelperComponent->OnReadState.AddUObject(this, &ALock::OnReadState);
 	FlatComponent->Type = EFlatType::FT_Physic;
 	FlatComponent->bIgnorePawns = true;
 }
@@ -27,7 +22,6 @@ ALock::ALock()
 void ALock::BeginPlay()
 {
 	Super::BeginPlay();
-	m_SavedDoors[0] = m_pDoor;
 	if (m_pSetEditorDoor)
 	{
 		SetDoor(m_pSetEditorDoor);
@@ -40,18 +34,20 @@ void ALock::SetDoor(ADoor* pDoor)
 	{
 		AttacherComponent->AttachTo(pDoor);
 		FlatComponent->SetMode(EFlatMode::FM_Hold);
-	}
-	else
-	{
-		AttacherComponent->AttachTo(nullptr);
-		FlatComponent->SetMode(EFlatMode::FM_Free);
-	}
-	if (pDoor != m_pDoor)
-	{
-		if (pDoor)
+		if (!m_pDoor)
 		{
 			pDoor->SetLock(true);
 		}
+		else if (pDoor != m_pDoor)
+		{
+			pDoor->SetLock(true);
+			m_pDoor->SetLock(false);
+		}
+	}
+	else
+	{
+		AttacherComponent->Detach();
+		FlatComponent->SetMode(EFlatMode::FM_Free);
 		if (m_pDoor)
 		{
 			m_pDoor->SetLock(false);
@@ -65,49 +61,25 @@ void ALock::SetDoor(ADoor* pDoor)
 void ALock::Open()
 {
 	SetDoor(nullptr);
-	PlaySound(OpenSound, true, true, GetCenter());
+	PlaySound(OpenSound, true, true);
 }
 
-void ALock::OnTransformCheck(int32 Index, bool* pResult)
+#if WITH_EDITOR
+void ALock::PreEditChange(UProperty* e)
 {
-	if (pResult)
+	if (e && e->GetFName() == TEXT("m_pSetEditorDoor"))
 	{
-		*pResult = m_pDoor == m_SavedDoors[Index];
+		SetDoor(nullptr);
 	}
+	Super::PreEditChange(e);
 }
 
-void ALock::OnTransformSave(int32 Index)
+void ALock::PostEditChangeProperty(FPropertyChangedEvent& e)
 {
-	m_SavedDoors[Index] = m_pDoor;
-}
-
-void ALock::OnTransformSet(int32 Index, bool bInstant)
-{
-	SetDoor(m_SavedDoors[Index]);
-}
-
-void ALock::OnWriteState(FArchive& Ar)
-{
-	for (int32 i = 0; i < 2; i++)
+	if (e.Property && e.Property->GetFName() == TEXT("m_pSetEditorDoor"))
 	{
-		FString Name;
-		if (m_SavedDoors[i])
-		{
-			Name = m_SavedDoors[i]->GetName();
-		}
-		Ar << Name;
+		SetDoor(m_pSetEditorDoor);
 	}
+	Super::PostEditChangeProperty(e);
 }
-
-void ALock::OnReadState(FArchive& Ar)
-{
-	for (int32 i = 0; i < 2; i++)
-	{
-		FString Name;
-		Ar << Name;
-		if (Name.Len() > 0)
-		{
-			m_SavedDoors[i] = Cast<ADoor>(UFlatStatics::FindActor(Name));
-		}
-	}
-}
+#endif

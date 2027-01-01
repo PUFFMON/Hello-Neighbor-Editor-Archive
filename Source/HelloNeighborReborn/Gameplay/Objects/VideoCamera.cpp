@@ -1,46 +1,39 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/VideoCamera.h"
+#include "Framework/Util.h"
 #include "Gameplay/Human/Human.h"
+#include "HelloNeighborRebornGameMode.h"
 #include "Gameplay/Objects/Components/ElectricComponent.h"
-#include "Gameplay/Objects/Components/FlatComponent.h"
-#include "Gameplay/Objects/Components/HelperComponent.h"
 #include "Gameplay/Objects/Components/ScannerComponent.h"
 
 AVideoCamera::AVideoCamera()
 {
 	m_bRenderScanner = false;
 	m_fIntervalSound = 1.0f;
-	m_pHuman = NULL;
-	m_pHolderCamera = NULL;
-	m_vPoint = FVector::ZeroVector;
+	m_pHuman = nullptr;
+	m_pHolder = nullptr;
+	m_vObservationPoint = FVector::ZeroVector;
 	m_bBroken = false;
-	m_bTaken = false;
-	m_fSoundTime = 0.0f;
+	m_bGrab = false;
+	m_fTimerIntervalSound = 0.0f;
 	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticMeshComponent"));
 	StaticMeshComponent->SetCanEverAffectNavigation(false);
 	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Ignore);
 	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 	RootComponent = StaticMeshComponent;
-	HelperComponent->OnTransformSave.AddUObject(this, &AVideoCamera::OnTransformSave);
-	HelperComponent->OnTransformSet.AddUObject(this, &AVideoCamera::OnTransformSet);
-	HelperComponent->OnTransformCheck.AddUObject(this, &AVideoCamera::OnTransformCheck);
-	HelperComponent->OnWriteState.AddUObject(this, &AVideoCamera::OnWriteState);
-	HelperComponent->OnReadState.AddUObject(this, &AVideoCamera::OnReadState);
 	SmokeComponent = CreateDefaultSubobject<UParticleSystemComponent>(TEXT("SmokeComponent"));
 	SmokeComponent->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
 	FlatComponent->Type = EFlatType::FT_Physic;
-	FlatComponent->OnFlatHit.AddUObject(this, &AVideoCamera::OnHit);
-	FlatComponent->OnModeChanged.AddUObject(this, &AVideoCamera::OnChangeMode);
+	FlatComponent->OnHitDelegate.AddUObject(this, &AVideoCamera::OnHit);
 	ScannerComponent = CreateDefaultSubobject<UScannerComponent>(TEXT("ScannerComponent"));
 	ScannerComponent->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
 }
 
 void AVideoCamera::BeginPlay()
 {
-	AElectric::BeginPlay();
-	m_eState = CS_Idle;
-	UpdateState();
-	OnTransformSave(0);
+	Super::BeginPlay();
 	if (ScannerComponent)
 	{
 		ScannerComponent->OnSeePawn.AddDynamic(this, &AVideoCamera::OnSeePawn);
@@ -51,56 +44,123 @@ void AVideoCamera::BeginPlay()
 	}
 }
 
-void AVideoCamera::Tick(float DeltaSeconds)
+void AVideoCamera::Tick(float DeltaTime)
 {
-	AElectric::Tick(DeltaSeconds);
-	m_fSoundTime -= DeltaSeconds;
+	Super::Tick(DeltaTime);
+	m_fTimerIntervalSound -= DeltaTime;
+#if ENABLE_DRAW_DEBUG
+	if (m_bRenderScanner && ScannerComponent && ScannerComponent->SightRadius > 0.0f)
+	{
+		const float fDot = 2.0f * FMath::Cos(DegToRad(90.0f - ScannerComponent->PeripheralVisionAngle));
+		DrawDebugAltCone(GetWorld(), ScannerComponent->GetComponentLocation(), ScannerComponent->GetComponentRotation(), ScannerComponent->SightRadius, fDot, fDot, FColor::Orange);
+	}
+#endif
 }
 
-void AVideoCamera::GoToInventory(AHuman* pHuman)
+void AVideoCamera::Load(const FJsonObject* pJsonObject)
 {
-	m_bTaken = true;
+	if (!pJsonObject)
+	{
+		UE_LOG(LogTemp, Error, TEXT("AVideoCamera::Load() pJsonObject == nullptr"));
+		return;
+	}
+	Super::Load(pJsonObject);
+	JSON::GetJsonValue(pJsonObject, TEXT("ObservationPoint"), m_vObservationPoint);
+	pJsonObject->TryGetBoolField(TEXT("Broken"), m_bBroken);
+	pJsonObject->TryGetBoolField(TEXT("Grab"), m_bGrab);
+	BreakElectricity(m_bGrab);
+	FString srHolder;
+	if (!m_pHolder && pJsonObject->TryGetStringField(TEXT("Holder"), srHolder))
+	{
+		CreateHolderCamera(m_pHolder);
+		if (m_pHolder)
+		{
+			FVector vPos;
+			JSON::GetJsonValue(pJsonObject, TEXT("HolderPosition"), vPos);
+			m_pHolder->SetActorLocation(vPos);
+			FRotator Rot;
+			JSON::GetJsonValue(pJsonObject, TEXT("HolderRotation"), Rot);
+			m_pHolder->SetActorRotation(Rot);
+			if (m_bBroken)
+			{
+				// A broken camera stays turned the way it was hit.
+				const FRotator OwnRot = GetActorRotation();
+				SetObservationPoint(m_vObservationPoint);
+				SetActorRotation(OwnRot);
+			}
+			else
+			{
+				SetObservationPoint(m_vObservationPoint);
+			}
+			ASosed* pSosed = ASosed::FindSosed();
+			if (pSosed->m_pGeneralGenerator)
+			{
+				ElectricComponent->ConnectTo(pSosed->m_pGeneralGenerator);
+			}
+			ResetPositionLocationPoint();
+		}
+	}
 	OnChangeCamera();
 }
 
-void AVideoCamera::SetPoint(const FVector& Point)
+void AVideoCamera::Save(FJsonObject* pJsonObject) const
 {
-	m_vPoint = Point;
-	SetActorRotation((m_vPoint - GetActorLocation()).GetSafeNormal().ToOrientationRotator());
-	FlatComponent->SetMode(EFlatMode::FM_Fixed);
-	m_eState = CS_Hung;
-	ElectricComponent->SetLight(true);
-	UpdateState();
-}
-
-void AVideoCamera::Rehang()
-{
-	FlatComponent->SetMode(EFlatMode::FM_Fixed);
-	m_eState = CS_Hung;
-	ElectricComponent->SetLight(true);
-	UpdateState();
-}
-
-void AVideoCamera::UpdateState()
-{
-	if (ElectricComponent->IsElectricity() && m_eState == CS_Broken)
+	if (!pJsonObject)
 	{
-		SmokeComponent->Activate();
+		UE_LOG(LogTemp, Error, TEXT("AVideoCamera::Save() pJsonObject == nullptr"));
+		return;
 	}
-	else
+	Super::Save(pJsonObject);
+	if (m_pHolder)
 	{
-		SmokeComponent->Deactivate();
+		pJsonObject->SetStringField(TEXT("Holder"), m_pHolder->GetName());
+		JSON::SetJsonValue(pJsonObject, TEXT("HolderPosition"), m_pHolder->GetActorLocation());
+		JSON::SetJsonValue(pJsonObject, TEXT("HolderRotation"), m_pHolder->GetActorRotation());
+	}
+	JSON::SetJsonValue(pJsonObject, TEXT("ObservationPoint"), m_vObservationPoint);
+	pJsonObject->SetBoolField(TEXT("Broken"), m_bBroken);
+	pJsonObject->SetBoolField(TEXT("Grab"), m_bGrab);
+}
+
+void AVideoCamera::SetHolder(AActor* pHolder)
+{
+	m_pHolder = pHolder;
+}
+
+void AVideoCamera::Grab(AActor* pGrabObject)
+{
+	m_bGrab = true;
+	m_pHolder = nullptr;
+	BreakElectricity(true);
+	OnChangeCamera();
+}
+
+void AVideoCamera::OnHit(AActor* pActor, const FVector& normalImpulse, const FHitResult& hit)
+{
+	AFlatActor* pFlatActor = Cast<AFlatActor>(pActor);
+	if (pFlatActor && pFlatActor->GetFlatComponent()->Type == EFlatType::FT_Physic && !m_bBroken)
+	{
+		SetBroken(true);
+		OnChangeCamera();
+		FRotator rotation = GetActorRotation();
+		rotation.Pitch = RandFloat(180.0f) - 90.0f;
+		SetActorRotation(rotation);
+		ChangeState(CS_CHANGE1);
 	}
 }
 
 void AVideoCamera::OnSeePawn(APawn* pOtherPawn)
 {
-	if (!m_bBroken && !m_bTaken && m_pHuman->GetState() != 2 && m_pHuman->GetState() != 3 && HasElectricity())
+	if (m_bBroken || m_bGrab || m_pHuman->GetState() == EHumanState::ES_CUPBOARD || m_pHuman->GetState() == EHumanState::ES_UNDERBED)
 	{
-		if (m_fSoundTime < 0.0f)
+		return;
+	}
+	if (HasElectricity() && !m_pHuman->IsInvisibilityForScanner())
+	{
+		if (m_fTimerIntervalSound < 0.0f)
 		{
 			PlaySound(Sound, true, true, m_pHuman->GetActorLocation());
-			m_fSoundTime = m_fIntervalSound;
+			m_fTimerIntervalSound = m_fIntervalSound;
 		}
 		else
 		{
@@ -109,81 +169,14 @@ void AVideoCamera::OnSeePawn(APawn* pOtherPawn)
 	}
 }
 
-void AVideoCamera::OnHit(AActor* pOther, const FVector& NormalImpulse, const FHitResult& Hit)
+void AVideoCamera::SetObservationPoint(const FVector& vPoint)
 {
-	AFlatActor* pFlat = Cast<AFlatActor>(pOther);
-	if (pFlat && pFlat->GetFlatComponent()->Type == EFlatType::FT_Physic && !m_bBroken)
-	{
-		m_eState = CS_Broken;
-		UpdateState();
-		m_bBroken = true;
-		OnChangeCamera();
-		// it falls tilted
-		FRotator Rotation = GetActorRotation();
-		Rotation.Pitch = FMath::FRand() * 180.0f - 90.0f;
-		SetActorRotation(Rotation);
-		SmokeComponent->Activate();
-		ChangeState(CS_CHANGE1);
-	}
+	m_vObservationPoint = vPoint;
+	SetActorRotation((vPoint - GetActorLocation()).GetSafeNormal().Rotation());
+	FlatComponent->SetMode(EFlatMode::FM_Fixed);
 }
 
-void AVideoCamera::OnChangeMode(EFlatMode OldMode, EFlatMode NewMode)
+void AVideoCamera::SetBroken(bool bBroken)
 {
-	if (HasElectricity() && NewMode != EFlatMode::FM_Fixed)
-	{
-		ElectricComponent->SetLight(false);
-	}
-}
-
-void AVideoCamera::OnTransformCheck(int32 Index, bool* pResult)
-{
-	if (*pResult)
-	{
-		*pResult = m_eSavedState[Index] == m_eState && m_vSavedDirection[Index] == m_vDirection;
-	}
-}
-
-void AVideoCamera::OnTransformSave(int32 Index)
-{
-	m_eSavedState[Index] = m_eState;
-	m_vSavedDirection[Index] = m_vDirection;
-}
-
-void AVideoCamera::OnTransformSet(int32 Index, bool bInstant)
-{
-	if (m_eSavedState[Index] == CS_Hung)
-	{
-		return;
-	}
-	if (m_eSavedState[Index] == CS_Idle)
-	{
-		m_eState = CS_Idle;
-		UpdateState();
-	}
-	else
-	{
-		m_eState = CS_Broken;
-		UpdateState();
-	}
-}
-
-void AVideoCamera::OnWriteState(FArchive& Ar)
-{
-	for (int32 i = 0; i < 2; i++)
-	{
-		int32 State = m_eSavedState[i];
-		Ar << State;
-		Ar << m_vSavedDirection[i];
-	}
-}
-
-void AVideoCamera::OnReadState(FArchive& Ar)
-{
-	for (int32 i = 0; i < 2; i++)
-	{
-		int32 State;
-		Ar << State;
-		m_eSavedState[i] = (ECameraState)State;
-		Ar << m_vSavedDirection[i];
-	}
+	m_bBroken = bBroken;
 }

@@ -1,8 +1,9 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Crow.h"
-#include "Framework/FlatStatics.h"
+#include "Framework/Util.h"
 #include "Gameplay/Human/Human.h"
-#include "Gameplay/Objects/Components/FlatComponent.h"
 
 ACrow::ACrow()
 {
@@ -17,24 +18,26 @@ ACrow::ACrow()
 void ACrow::BeginPlay()
 {
 	Super::BeginPlay();
-	m_pHuman = AHuman::FindHuman();
-	m_fTimer = FMath::FRand() * 0.5f;
+	pHuman = AHuman::FindHuman();
+	timer = RandFloat(0.5f);
 }
 
-void ACrow::Tick(float DeltaSeconds)
+void ACrow::Tick(float DeltaTime)
 {
-	Super::Tick(DeltaSeconds);
-	if (m_pHuman)
+	Super::Tick(DeltaTime);
+	if (!pHuman)
 	{
-		m_fTimer -= DeltaSeconds;
-		if (m_fTimer <= 0.5f)
-		{
-			m_fTimer = fmodf(m_fTimer, 0.5f) + 0.5f;
-			if (m_pHuman->IsPlayerSee(GetActorLocation(), this))
-			{
-				UFlatStatics::PlaySound(GetWorld(), SeeSound, this, true, GetCenter(), true, m_pHuman->GetActorLocation());
-				m_fTimer = 3.0f;
-			}
-		}
+		return;
+	}
+	timer -= DeltaTime;
+	if (timer > 0.5f)
+	{
+		return;
+	}
+	timer = FMath::Fmod(timer, 0.5f) + 0.5f;
+	if (pHuman->IsPointInScreen(GetActorLocation(), this))
+	{
+		PlaySound(SeeSound, true, true, pHuman->GetActorLocation());
+		timer = 3.0f;
 	}
 }

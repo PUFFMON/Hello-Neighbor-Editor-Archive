@@ -1,8 +1,10 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Perforator.h"
+#include "Framework/Util.h"
 #include "Gameplay/Objects/Wall.h"
 #include "Gameplay/Objects/Components/ApplyComponent.h"
-#include "Gameplay/Objects/Components/FlatComponent.h"
 
 APerforator::APerforator()
 {
@@ -13,8 +15,21 @@ APerforator::APerforator()
 	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel3, ECR_Ignore);
 	ApplyComponent = CreateDefaultSubobject<UApplyComponent>(TEXT("ApplyComponent"));
-	ApplyComponent->OnApply.BindUObject(this, &APerforator::OnApply);
+	ApplyComponent->OnApplyDelegate.BindUObject(this, &APerforator::OnApply);
 	FlatComponent->Type = EFlatType::FT_Physic;
+}
+
+bool APerforator::OnApply(AActor* pApplyMaker, AFlatActor* pTarget, UPrimitiveComponent* pComponent)
+{
+	AWall* pWall = Cast<AWall>(pTarget);
+	if (pWall && pApplyMaker && pWall->GetFlatComponent()->Mode == EFlatMode::FM_Hold)
+	{
+		// Pushes the wall away along its shortest side.
+		const FVector Size = pWall->GetPrimitiveComponent()->Bounds.GetBox().GetSize();
+		const FVector Delta = pWall->GetCenter() - pApplyMaker->GetActorLocation();
+		pWall->Eject(Size.X < Size.Y ? FVector(FMath::Sign(Delta.X), 0.0f, 0.0f) : FVector(0.0f, FMath::Sign(Delta.Y), 0.0f));
+	}
+	return false;
 }
 
 void APerforator::BeginPlay()
@@ -22,18 +37,7 @@ void APerforator::BeginPlay()
 	Super::BeginPlay();
 }
 
-void APerforator::Tick(float DeltaSeconds)
+void APerforator::Tick(float DeltaTime)
 {
-	Super::Tick(DeltaSeconds);
-}
-
-bool APerforator::OnApply(AActor* pActor, AFlatActor* pFlat, UPrimitiveComponent* pComponent)
-{
-	AWall* pWall = Cast<AWall>(pFlat);
-	if (pWall && pWall->FlatComponent->Mode == EFlatMode::FM_Hold)
-	{
-		FVector Location = pActor->GetActorLocation();
-		pWall->Drill((pWall->GetPrimitiveComponent()->Bounds.GetBox().GetCenter() - Location).GetSafeNormal());
-	}
-	return false;
+	Super::Tick(DeltaTime);
 }

@@ -1,59 +1,52 @@
-// AElectric: size 0x4E0 in the original build, class flags 0x20900081, config Engine
-
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
 #pragma once
 
+#include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/FlatActor.h"
 #include "Electric.generated.h"
 
+class ABulb;
 class UElectricComponent;
 
-// An object of the electric network (generators, lights, devices)
-UCLASS(Abstract)
+UCLASS(abstract)
 class HELLONEIGHBORREBORN_API AElectric : public AFlatActor
 {
 	GENERATED_BODY()
 
 public:
 	AElectric();
-
 	virtual void BeginPlay() override;
-	virtual void Tick(float DeltaSeconds) override;
-	virtual void RefreshGameData() override;
+	virtual void Tick(float DeltaTime) override;
 	virtual void PostBeginPlay() override;
-
-	// The connections changed: updates the electricity of this object and of everything it feeds
+	virtual void RefreshGameData() override;
+	bool FindChangeBulbs(TArray<ABulb*>& ListBulbs);
+	AFlatActor* FindChangeActor() const;
+	AFlatActor* FindHumanChangeActor() const;
 	virtual void ChangeConnection();
+	void ConnectTo(AElectric* pElectricActor);
+	void DisconnectFrom(AElectric* pElectricActor);
+	void BreakElectricity(bool bBreak);
+	bool IsBreakElectricity() const;
+	AElectric* GetBreakElectricityObject() const;
+	void UpdateConnections();
+	bool IsHumanChangeState() const { return m_bHumanChangeState; }
 
-	// Cuts the electricity of this object (bBlock) or gives it back
-	void BlockElectricity(bool bBlock);
-	// The first object changed by the player found up the connections (depth first)
-	AElectric* FindNotifier();
-	// The first object found up the connections whose state changed (m_nChangeStates; depth first)
-	AElectric* FindChanged();
-	// The first object feeding this one directly that has its electricity cut (BlockElectricity)
-	AElectric* FindBlocked();
-	// Fed by another object (none: nothing)
-	void Connect(AElectric* pElectric);
+	UFUNCTION(BlueprintImplementableEvent, Category = "HelloNeighbor", meta = (DisplayName = "OnChangeConnection"))
+	void OnChangeConnection();
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UElectricComponent* ElectricComponent;   // 0x4C8
+	UFUNCTION(BlueprintPure, Category = "Electric")
+	bool IsGenerator() const;
 
-	// The last change was made by the player: the Neighbor notices it (sounds he hears, ChangeState)
-	bool m_bByHuman;   // 0x4D0
+	UFUNCTION(BlueprintCallable, Category = "Electric")
+	void SetGenerator(bool Generator);
 
-public:
-	UFUNCTION(BlueprintPure, Category = "Default")
-	bool HasElectricity() const;   // flags 0x54020401, parms 0x1
+	UFUNCTION(BlueprintPure, Category = "Electric")
+	bool HasElectricity() const;
 
-public:
-	UFUNCTION(BlueprintPure, Category = "Default")
-	bool IsGenerator() const;   // flags 0x54020401, parms 0x1
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Electric")
+	UElectricComponent* ElectricComponent;
 
-public:
-	UFUNCTION(BlueprintImplementableEvent, Category = "Default")
-	void OnChangeConnection();   // flags 0x08020800, parms 0x0
 
-public:
-	UFUNCTION(BlueprintCallable, Category = "Default")
-	void SetGenerator(bool Generator);   // flags 0x04020401, parms 0x1
+protected:
+	bool m_bHumanChangeState;
 };

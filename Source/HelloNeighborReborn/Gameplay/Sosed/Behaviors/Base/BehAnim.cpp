@@ -1,44 +1,65 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Sosed/Behaviors/Base/BehAnim.h"
+#include "Gameplay/Sosed/Sosed.h"
+#include "Gameplay/Human/Human.h"
 
 UBehAnim::UBehAnim()
 {
-	m_strName = TEXT("BehAnim");
+	m_fTimerHover = 60.0f;
+	SetDebugName(TEXT("BehAnim"));
+}
+
+void UBehAnim::FastInit(UAnimationAsset* pAnimation, int32 nCount, bool bDiscardState)
+{
+	m_pAnimation = pAnimation;
+	count = nCount;
+	discardState = bDiscardState;
 }
 
 void UBehAnim::OnStart()
 {
-	if (m_pAnimation && !m_pAnimation->IsPendingKill())
+	if (!m_pAnimation || m_pAnimation->IsPendingKill())
 	{
-		m_pSosed->GetMesh()->SetAnimationMode(EAnimationMode::AnimationSingleNode);
-		m_pSosed->GetMesh()->PlayAnimation(m_pAnimation, m_nCount < 0);
+		Finish(EBehaviorExitCode::CODE_FAILED);
 		return;
 	}
-	m_eExitCode = FAILED_CODE;
-}
-
-void UBehAnim::OnDestroy()
-{
-	if (m_bRestore)
-	{
-		m_pSosed->ResetAnimation();
-	}
+	m_pSosed->GetMesh()->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+	m_pSosed->GetMesh()->PlayAnimation(m_pAnimation, count < 0);
+	const float fLength = m_pAnimation->GetMaxCurrentTime();
+	m_fTimerHover = count > 0 ? count * fLength + 2.0f : 180.0f;
 }
 
 void UBehAnim::OnTick(float DeltaTime)
 {
-	if (m_pSosed->GetMesh()->GetAnimationMode() != EAnimationMode::AnimationBlueprint)
+	m_fTimerHover -= DeltaTime;
+	if (m_pSosed->GetMesh()->GetAnimationMode() == EAnimationMode::AnimationBlueprint)
 	{
-		if (m_pSosed->GetMesh()->IsPlaying() || m_nCount < 1)
-		{
-			return;
-		}
-		// played once more
-		if (--m_nCount > 0)
+		Finish(EBehaviorExitCode::CODE_OK);
+	}
+	else if (!m_pSosed->GetMesh()->IsPlaying() && count > 0)
+	{
+		--count;
+		if (count > 0)
 		{
 			m_pSosed->GetMesh()->PlayAnimation(m_pAnimation, false);
-			return;
+		}
+		else
+		{
+			Finish(EBehaviorExitCode::CODE_OK);
 		}
 	}
-	m_eExitCode = SUCCESS_CODE;
+	if (m_fTimerHover < 0.0f)
+	{
+		Finish(EBehaviorExitCode::CODE_OK);
+	}
+}
+
+void UBehAnim::OnDestroy()
+{
+	if (discardState)
+	{
+		m_pSosed->ResetAnims();
+	}
 }

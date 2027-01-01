@@ -1,76 +1,113 @@
-// AHelloNeighborRebornGameMode: size 0x4F0 in the original build, class flags 0x2090028C, config Game
-
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
 #pragma once
 
-#include "HNTypes.h"
+#include "HelloNeighborReborn.h"
+#include "GameFramework/GameMode.h"
+#include "Settings/RecoveryData.h"
 #include "HelloNeighborRebornGameMode.generated.h"
 
 class UGraphicSettings;
+class URecoveryData;
 
-UCLASS()
+UENUM(BlueprintType)
+enum EDayMode
+{
+	Morning,
+	Day,
+	Evening,
+	Night,
+};
+
+UENUM(BlueprintType)
+enum ELanguage
+{
+	Eng,
+	Rus,
+	Esp,
+};
+
+UCLASS(config = Game)
 class HELLONEIGHBORREBORN_API AHelloNeighborRebornGameMode : public AGameMode
 {
 	GENERATED_BODY()
 
 public:
 	AHelloNeighborRebornGameMode();
-
+	DECLARE_MULTICAST_DELEGATE(FOnRefreshDelegate);
 	virtual void BeginPlay() override;
-	virtual void Tick(float DeltaSeconds) override;
+	virtual void Tick(float DeltaTime) override;
 
-	// Restores the level: the objects refresh their game data and go back to their first placement (spawned ones are
-	// destroyed); when the player is caught (while auto restore is on) and after a saved game was read
-	void RestoreLevel();
-	bool IsAutoRestore();
-	void SetAutoRestore(bool bAutoRestore);
-	// Loads a saved game: restarts the level, whose first Tick reads the save
-	void LoadGame(const FString& Name);
-	// The saved game the next level start reads
-	static void LoadGameName(const FString& Name);
-	// Saves the game to a file: the number of objects, then for each its name and the state its helper component
-	// writes (objects destroyed on restore are not saved)
-	void Save(const FString& Path);
+	UFUNCTION(BlueprintCallable, Category = "HelloNeighborGameMode", meta = (DisplayName = "Refresh"))
+	void Refresh();
 
-	// The level is being restored (the objects refresh their game data)
-	FSimpleMulticastDelegate OnRestoreLevel;   // 0x460
+	UFUNCTION(BlueprintCallable, Category = "HelloNeighborGameMode", meta = (DisplayName = "SaveLevel"))
+	void SaveLevel(FSaveParams Param);
+
+	void OpenLevel(const FName& NameScene, bool SaveScene, FSaveParams Param);
+	FOnRefreshDelegate OnRefreshDelegate;
+
+	UFUNCTION(BlueprintCallable, Category = "HelloNeighborGameMode")
+	UGraphicSettings* GetGraphicSettings() { return m_pGraphicSettings; }
+
+	UFUNCTION(BlueprintCallable, Category = "HelloNeighborGameMode", meta = (DisplayName = "GetRecoveryData"))
+	URecoveryData* GetRecoveryData() { return m_pRecoveryData; }
+
+	// InvertMouseY
+	UFUNCTION(BlueprintPure, Category = "HelloNeighborGameMode", meta = (DisplayName = "IsInvertMouseY"))
+	bool IsInvertMouseY() const { return m_bInvertMouseY; }
+
+	UFUNCTION(BlueprintCallable, Category = "HelloNeighborGameMode", meta = (DisplayName = "InvertMouseY"))
+	void InvertMouseY(bool Invert);
+
+	// Sensivity Mouse
+	UFUNCTION(BlueprintPure, Category = "HelloNeighborGameMode", meta = (DisplayName = "GetSensivityMouse"))
+	float GetSensivityMouse() const { return m_fSensivityMouse; }
+
+	UFUNCTION(BlueprintCallable, Category = "HelloNeighborGameMode", meta = (DisplayName = "SetSensivityMouse"))
+	void SetSensivityMouse(float Value);
+
+	UFUNCTION(BlueprintPure, Category = "HelloNeighborGameMode", meta = (DisplayName = "GetDayMode"))
+	EDayMode GetDayMode() const;
+
+	UFUNCTION(BlueprintPure, Category = "HelloNeighborGameMode", meta = (DisplayName = "GetLanguage"))
+	ELanguage GetLanguage() const { return m_eLanguage; }
+
+	UFUNCTION(BlueprintCallable, Category = "HelloNeighborGameMode", meta = (DisplayName = "SetLanguage"))
+	void SetLanguage(ELanguage Language);
+
+	UFUNCTION(BlueprintCallable, Category = "HelloNeighborGameMode", meta = (DisplayName = "NewGame"))
+	void NewGame();
+
+	UFUNCTION(BlueprintPure, Category = "HelloNeighborGameMode", meta = (DisplayName = "IsSaveCurrentLevel"))
+	bool IsSaveCurrentLevel() const { return m_bSaveCurrentLevel; }
+
+	UFUNCTION(BlueprintCallable, Category = "HelloNeighborGameMode", meta = (DisplayName = "SaveCurrentLevel"))
+	void SaveCurrentLevel(bool Save);
+
+	// day mode
+	UFUNCTION(BlueprintPure, Category = "HelloNeighborGameMode", meta = (DisplayName = "IsRandomDayMode"))
+	bool IsRandomDayMode() const { return m_bRandomDayMode; }
+
+	UFUNCTION(BlueprintCallable, Category = "HelloNeighborGameMode", meta = (DisplayName = "SetRandomDayMode"))
+	void SetRandomDayMode(bool Random);
+
+	UFUNCTION(BlueprintCallable, Category = "HelloNeighborGameMode", meta = (DisplayName = "SetDayMode"))
+	void SetDayMode(EDayMode Mode);
+
 
 private:
+	EDayMode GetRandomDayMode() const;
+
 	UPROPERTY()
-	UGraphicSettings* m_pGraphicSettings;   // 0x4D0
+	UGraphicSettings* m_pGraphicSettings;
 
-public:
-	// 0 from BeginPlay (nothing in the module reads it)
-	int32 m_nState;   // 0x4D8
-	// The restores since BeginPlay, less one
-	int32 m_nRestoreCount;   // 0x4DC
-	// The game time, from -60 at BeginPlay
-	float m_fTime;   // 0x4E0
-	// The level restores itself when the player is caught
-	bool m_bAutoRestore;   // 0x4E4
-	bool m_bInvertMouseY;   // 0x4E5
-	float m_fSensivityMouse;   // 0x4E8
+	UPROPERTY()
+	URecoveryData* m_pRecoveryData;
 
-	// The saved game the next level start reads (empty: none)
-	static FString s_LoadName;
-
-
-public:
-	UFUNCTION(BlueprintCallable, Category = "Default")
-	UGraphicSettings* GetGraphicSettings() { return m_pGraphicSettings; }   // flags 0x04020401, parms 0x8
-
-public:
-	UFUNCTION(BlueprintCallable, Category = "Default")
-	float GetSensivityMouse();   // flags 0x04020401, parms 0x4
-
-public:
-	UFUNCTION(BlueprintCallable, Category = "Default")
-	void InvertMouseY(bool Invert);   // flags 0x04020401, parms 0x1
-
-public:
-	UFUNCTION(BlueprintCallable, Category = "Default")
-	bool IsInvertMouseY();   // flags 0x04020401, parms 0x1
-
-public:
-	UFUNCTION(BlueprintCallable, Category = "Default")
-	void SetSensivityMouse(float Value);   // flags 0x04020401, parms 0x4
+	bool m_bInvertMouseY;
+	float m_fSensivityMouse;
+	TEnumAsByte<EDayMode> m_eDayMode;
+	TEnumAsByte<ELanguage> m_eLanguage;
+	bool m_bSaveCurrentLevel;
+	bool m_bRandomDayMode;
 };

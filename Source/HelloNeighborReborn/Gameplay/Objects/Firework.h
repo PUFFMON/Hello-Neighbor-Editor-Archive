@@ -1,19 +1,18 @@
-// AFirework: size 0x530 in the original build, class flags 0x20900080, config Engine
-
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
 #pragma once
 
+#include "HelloNeighborReborn.h"
+#include "Gameplay/Objects/Components/FlatComponent.h"
 #include "Gameplay/Objects/FlatActor.h"
 #include "Firework.generated.h"
 
-class UActionComponent;
+class AActor;
 class UAudioComponent;
 class UParticleSystem;
 class UParticleSystemComponent;
+class UPrimitiveComponent;
 class UStaticMeshComponent;
 
-// A firework: the action lights it (lying free: sparks, the prepare sound); after DelayTime it explodes (Explode, the
-// explode sound, the firework gone); the Neighbor within Radius sees it (SF_Firework: stunned for a while, UBehStun)
-// unless a big object (over 150 high and 150 wide) is in between
 UCLASS()
 class HELLONEIGHBORREBORN_API AFirework : public AFlatActor
 {
@@ -22,48 +21,41 @@ class HELLONEIGHBORREBORN_API AFirework : public AFlatActor
 public:
 	AFirework();
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Firework")
+	UStaticMeshComponent* StaticMeshComponent;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Firework")
+	UAudioComponent* AudioComponent;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Firework")
+	float DelayTime;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Firework")
+	float StunTime;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Firework")
+	float Radius;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Firework")
+	UParticleSystem* Explode;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Firework")
+	UParticleSystem* Sparks;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Firework")
+	FSound PrepareSound;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Firework")
+	FSound ExplodeSound;
+
 	virtual void BeginPlay() override;
-	virtual void Tick(float DeltaSeconds) override;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UStaticMeshComponent* StaticMeshComponent;   // 0x4C8
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UActionComponent* ActionComponent;   // 0x4D0
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAudioComponent* AudioComponent;   // 0x4D8
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float DelayTime;   // 0x4E0
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float StunTime;   // 0x4E4
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float Radius;   // 0x4E8
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UParticleSystem* Explode;   // 0x4F0
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UParticleSystem* Sparks;   // 0x4F8
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FSound PrepareSound;   // 0x500
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FSound ExplodeSound;   // 0x510
-
-	// The time to the explosion (below 0: not lit)
-	float m_fTime;   // 0x520
-	// Lit by the Neighbor
-	bool m_bBySosed;   // 0x524
-	// The sparks while lit
-	UParticleSystemComponent* m_pSparks;   // 0x528
+	virtual void Tick(float DeltaTime) override;
 
 private:
-	void OnAction(AActor* pActor, UPrimitiveComponent* pComponent);
-	// Whether an actor hides the explosion: its bounds over 150 high and over 150 along X or Y
-	static bool CheckHide(AActor* pActor);
+	float timer;
+	bool fireBySosed;
+
+	UParticleSystemComponent* pSparksComponent;
+
+	virtual void OnAction(AActor* pActionMaker, UPrimitiveComponent* SpecialComponent) override;
 };

@@ -1,7 +1,9 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/DoorBell.h"
-#include "Gameplay/Objects/Components/ActionComponent.h"
-#include "Gameplay/Objects/Components/FlatComponent.h"
+#include "Framework/Util.h"
+#include "Gameplay/Objects/Components/ElectricComponent.h"
 
 ADoorBell::ADoorBell()
 {
@@ -12,14 +14,13 @@ ADoorBell::ADoorBell()
 	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel3, ECR_Ignore);
 	StaticMeshComponent->SetCanEverAffectNavigation(false);
 	FlatComponent->Type = EFlatType::FT_Static;
-	ActionComponent = CreateDefaultSubobject<UActionComponent>(TEXT("ActionComponent"));
-	ActionComponent->OnAction.BindUObject(this, &ADoorBell::OnAction);
 }
 
-void ADoorBell::OnAction(AActor* pActor, UPrimitiveComponent* pComponent)
+void ADoorBell::OnAction(AActor* pActionMaker, UPrimitiveComponent* SpecialComponent)
 {
 	if (HasElectricity())
 	{
-		PlaySound(Sound, true, true, GetCenter());
+		PlaySound(Sound, true, true);
+		Super::OnAction(pActionMaker, SpecialComponent);
 	}
 }

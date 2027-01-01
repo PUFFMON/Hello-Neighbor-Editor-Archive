@@ -1,12 +1,13 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "UMG/Cursor.h"
 
 UCursor* UCursor::m_pThis = nullptr;
 
-UCursor::UCursor(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-	, m_nCursorType(-1)
+UCursor::UCursor(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
+	m_eCursor = UNKNOWN;
 }
 
 UCursor* UCursor::GetInstance()
@@ -14,13 +15,9 @@ UCursor* UCursor::GetInstance()
 	return m_pThis;
 }
 
-void UCursor::SetCursor(int32 Type)
+bool UCursor::IsVisible() const
 {
-	if (m_nCursorType != Type)
-	{
-		SetCursorBP(Type);
-		m_nCursorType = Type;
-	}
+	return true;
 }
 
 void UCursor::Show()
@@ -31,6 +28,15 @@ void UCursor::Show()
 void UCursor::Hide()
 {
 	HideBP();
+}
+
+void UCursor::SetCursor(ETypeCursor eType)
+{
+	if (m_eCursor != eType)
+	{
+		SetCursorBP((int32)eType);
+		m_eCursor = eType;
+	}
 }
 
 void UCursor::SetThis(UCursor* This)

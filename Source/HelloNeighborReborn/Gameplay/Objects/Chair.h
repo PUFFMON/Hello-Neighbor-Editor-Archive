@@ -1,19 +1,19 @@
-// AChair: size 0x560 in the original build, class flags 0x20900080, config Engine
-
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
 #pragma once
 
+#include "HelloNeighborReborn.h"
+#include "Gameplay/Objects/Components/FlatComponent.h"
 #include "Gameplay/Objects/FlatActor.h"
 #include "Chair.generated.h"
 
+class AActor;
 class ADoor;
 class UAnimationAsset;
-class AFlatActor;
 class UApplyComponent;
 class UPrimitiveComponent;
+class UProperty;
 class UStaticMeshComponent;
 
-// A chair: applied to a closed door (from its front) it blocks it (ADoor::SetBlockChair), set at m_TransformAboutDoor
-// from the door (turned around on doors opening the other way)
 UCLASS()
 class HELLONEIGHBORREBORN_API AChair : public AFlatActor
 {
@@ -21,43 +21,36 @@ class HELLONEIGHBORREBORN_API AChair : public AFlatActor
 
 public:
 	AChair();
-
-	virtual void BeginPlay() override;
-	virtual void GoToInventory(AHuman* pHuman) override;
-
-	// Blocks a door (fixed at the door) or none (the door's own SetBlockChair updates its nav link)
+	virtual void Load(const FJsonObject* pJsonObject) override;
+	virtual void Save(FJsonObject* pJsonObject) const override;
+	virtual void Grab(AActor* pGrabObject) override;
+	ADoor* IsBlockDoor() const { return m_pBlockDoor; }
 	void SetDoor(ADoor* pDoor);
+#if WITH_EDITOR
+	virtual void PreEditChange(UProperty* e) override;
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& e) override;
+#endif
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UStaticMeshComponent* StaticMeshComponent;   // 0x4D0
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chair")
+	UStaticMeshComponent* StaticMeshComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UApplyComponent* ApplyComponent;   // 0x4D8
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chair")
+	UApplyComponent* ApplyComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FLocrot LockDoorDelta;   // 0x4E0
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chair")
+	FLocrot LockDoorDelta;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FTransform m_TransformAboutDoor;   // 0x500
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chair", meta = (DisplayName = "TransformAboutDoor"))
+	FTransform m_TransformAboutDoor;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* AnimSitDown;   // 0x530
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ActorAnimation")
+	UAnimationAsset* AnimSitDown;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* AnimStandUp;   // 0x538
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ActorAnimation")
+	UAnimationAsset* AnimStandUp;
 
-	// Door per placement slot
-	ADoor* trueDoor[2];   // 0x540
-	// The door it blocks
-	ADoor* m_pDoor;   // 0x550
 
 private:
-	bool OnApply(AActor* pActor, AFlatActor* pFlat, UPrimitiveComponent* pComponent);
-	// Placement slots and saved games, bound to the helper component
-	void OnTransformCheck(int32 Index, bool* pResult);
-	void OnTransformSave(int32 Index);
-	void OnTransformSet(int32 Index, bool bInstant);
-	void OnWriteState(FArchive& Ar);
-	void OnReadState(FArchive& Ar);
-
+	ADoor* m_pBlockDoor;
+	bool OnApply(AActor* pApplyMaker, AFlatActor* pTarget, UPrimitiveComponent* pComponent);
 };

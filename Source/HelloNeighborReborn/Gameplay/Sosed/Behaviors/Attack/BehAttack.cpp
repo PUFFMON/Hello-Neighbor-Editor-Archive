@@ -1,47 +1,318 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Sosed/Behaviors/Attack/BehAttack.h"
+#include "Framework/Util.h"
+#include "Gameplay/HelpStruct.h"
 #include "Gameplay/Human/Human.h"
 #include "Gameplay/Objects/Bed.h"
 #include "Gameplay/Objects/Cupboard.h"
 #include "Gameplay/Objects/Door.h"
 #include "Gameplay/Objects/Trap.h"
 #include "Gameplay/Objects/Components/ScannerComponent.h"
-#include "Gameplay/Sosed/Behaviors/BehIntercept.h"
-#include "Gameplay/Sosed/Behaviors/BehLookAround.h"
+#include "Gameplay/Sosed/Behaviors/Attack/BehIntercept.h"
+#include "Gameplay/Sosed/Behaviors/Base/BehLookAround.h"
 #include "Gameplay/Sosed/Behaviors/Base/BehAnim.h"
 #include "Gameplay/Sosed/Behaviors/Base/BehMove.h"
+#include "Gameplay/Sosed/Behaviors/Hunt/BehCheckBed.h"
+#include "Gameplay/Sosed/Behaviors/Hunt/BehCheckCupboard.h"
 #include "Gameplay/Sosed/Behaviors/Hunt/BehHunt.h"
 
 UBehAttack::UBehAttack()
 {
-	m_strName = TEXT("BehAttack");
-	m_eClassType = BEH_ATTACK;
-	m_bAlwaysSee = false;
-	m_bTickAlways = true;
+	alwaysVisibling = false;
+	m_srDebugName = TEXT("BehAttack");
+	m_eClassType = EBehaviorClassType::BEH_ATTACK;
+	UpdateAlways();
 }
 
-EBehaviorMode UBehAttack::GetSosedMode()
+UBehAttack* UBehAttack::FastInit(bool _alwaysVisibling)
+{
+	alwaysVisibling = _alwaysVisibling;
+	return this;
+}
+
+EBehaviorMode UBehAttack::GetSelfMode()
 {
 	return EBehaviorMode::BM_Attack;
 }
 
-// The in trap animation (interrupting what he does), then a jump out (47)
+void UBehAttack::OnStart()
+{
+	m_pSosed->SetSpeed(m_pSosed->m_eAttackSpeed);
+	m_eState = EBehaviorState::BS_AFRAID;
+	m_pSosed->RotationToPoint(m_pHuman->GetActorLocation());
+	CreateBehavior<UBehAnim>(this)->FastInit(m_pSosed->Animations.Afraid, 1, false);
+	DelegateHandleVisible = m_pSosed->OnVisibleHuman.AddUObject(this, &UBehAttack::OnVisibleHuman);
+	DelegateHandleLose = m_pSosed->OnLoseHuman.AddUObject(this, &UBehAttack::OnLoseHuman);
+}
+
+void UBehAttack::OnTick(float DeltaTime)
+{
+}
+
 bool UBehAttack::InTrap(ATrap* pTrap)
 {
-	UBehAnim* pAnim = InsertBehavior<UBehAnim>(this, this);
-	pAnim->m_pAnimation = pTrap->AnimInTrap;
-	pAnim->m_nCount = 1;
-	pAnim->m_bRestore = false;
-	m_nState = 47;
+	InsertBehavior<UBehAnim>(this, this)->FastInit(pTrap->AnimInTrap, 1, false);
+	m_eState = EBehaviorState::BS_IN_TRAP;
 	return true;
 }
 
-// Blinded (ASosed::Tick counts it down), slowed to his idle speed
-bool UBehAttack::OnCrash(AFlatActor* pActor)
+/** Runs straight at the player when there is a free way, else walks. */
+void UBehAttack::Hunting()
 {
-	if (m_pSosed->m_nBlindState != 2)
+	const TArray<UBehavior*>& Behaviors = m_pSosed->GetBehaviors();
+	if (m_pSosed->IsTraceCapsuleToHuman())
 	{
-		m_pSosed->m_nBlindState = 1;
+		if (Behaviors.Num() < 2 || Behaviors[1]->GetClassType() != EBehaviorClassType::BEH_INTERCEPT)
+		{
+			InsertBehavior<UBehIntercept>(this, this);
+		}
+		return;
+	}
+	if (Behaviors.Num() >= 2)
+	{
+		switch (Behaviors[1]->GetClassType())
+		{
+		case EBehaviorClassType::BEH_MOVE:
+			((UBehMove*)Behaviors[1])->Initialize(m_pHuman);
+			return;
+		case EBehaviorClassType::BEH_CHECK_BED:
+		case EBehaviorClassType::BEH_CHECK_CUPBOARD:
+			return;
+		default:
+			break;
+		}
+	}
+	InsertBehavior<UBehMove>(this, this)->FastInit2(m_pHuman, 360.0f);
+}
+
+void UBehAttack::OnRelease(EBehaviorExitCode eExitCode)
+{
+	if (eExitCode == EBehaviorExitCode::CODE_DESTROY)
+	{
+		return;
+	}
+	const bool bSee = alwaysVisibling || m_pSosed->IsVisibleHuman();
+	const EHumanState eHumanState = m_pHuman->GetState();
+	switch (m_eState)
+	{
+	case EBehaviorState::BS_MOVE:
+		if (!bSee)
+		{
+			CreateBehavior<UBehLookAround>(this);
+			m_eState = EBehaviorState::BS_LOOKAROUND;
+			return;
+		}
+		CreateBehavior<UBehMove>(this)->FastInit2(m_pHuman, 360.0f);
+		m_eState = EBehaviorState::BS_MOVE_VISIB;
+		break;
+	case EBehaviorState::BS_AFRAID:
+		m_pSosed->ResetAnims();
+		Hunting();
+		m_eState = EBehaviorState::BS_MOVE_VISIB;
+		break;
+	case EBehaviorState::BS_MOVE_VISIB:
+	{
+		if (!bSee)
+		{
+			CreateBehavior<UBehMove>(this)->FastInit(m_pSosed->GetLastTransformHuman().GetLocation(), 360.0f);
+			m_eState = EBehaviorState::BS_MOVE;
+			return;
+		}
+		if (eHumanState == EHumanState::ES_CUPBOARD || eHumanState == EHumanState::ES_UNDERBED)
+		{
+			return;
+		}
+		const FVector vDelta = m_pHuman->GetActorLocation() - m_pSosed->GetActorLocation();
+		if (vDelta.Size2D() >= 200.0f || vDelta.Z <= 100.0f)
+		{
+			Hunting();
+			return;
+		}
+		m_eState = EBehaviorState::BS_JUMP;
+		m_pSosed->Jump();
+		m_pSosed->AddMovementInput(vDelta.GetSafeNormal(), 1.0f, false);
+		break;
+	}
+	case EBehaviorState::BS_LOOKAROUND:
+		if (!bSee)
+		{
+			Finish(EBehaviorExitCode::CODE_OK);
+			m_pSosed->SetState(ENeighborState::NS_HUNT);
+			InsertBehavior<UBehHunt>(nullptr, nullptr);
+			const FVector vHuman = m_pSosed->GetLastTransformHuman().GetLocation();
+			if (FVector::Dist(vHuman, m_pSosed->GetActorLocation()) > 50.0f)
+			{
+				break;
+			}
+			// The player got away here: check the nearest door and the hiding places around.
+			ADoor* pNearest = nullptr;
+			float fMinDistance = MAX_FLT;
+			for (TObjectIterator<ADoor> it; it; ++it)
+			{
+				if (it->IsActorInitialized() && it->HasActorBegunPlay())
+				{
+					const FVector vDoor = vHuman - it->GetActorLocation();
+					const float fDistance = vDoor.Size();
+					if (fDistance < fMinDistance && FMath::Abs(vDoor.Z) < 100.0f)
+					{
+						m_pSosed->RotationToPoint(it->GetActorLocation());
+						if (fDistance < 1000.0f || m_pSosed->IsVisibleActor(*it))
+						{
+							pNearest = *it;
+							fMinDistance = fDistance;
+						}
+					}
+				}
+			}
+			if (pNearest)
+			{
+				FScanResult DoorResult;
+				DoorResult.m_eType = FScanResult::DOOR;
+				DoorResult.m_fValue = 0.0f;
+				DoorResult.m_pObject = pNearest;
+				UNeighborTask* pDoorTask = new UNeighborTask(DoorResult);
+				pDoorTask->m_bResetPatrul = true;
+				m_pSosed->InsertTask(EGroupTask::GROUP_DOORS, pDoorTask);
+				FScanResult HumanResult;
+				HumanResult.m_vPos = vHuman;
+				UNeighborTask* pCameraTask = new UNeighborTask(HumanResult);
+				pCameraTask->m_eStatus = UNeighborTask::STATUS_SETCAMERA;
+				pCameraTask->m_bResetPatrul = true;
+				m_pSosed->InsertTask(EGroupTask::GROUP_BUG_ATTACK_SEARCH, pCameraTask);
+			}
+			bool bHidingPlace = false;
+			TArray<FOverlapResult> Overlaps;
+			m_pSosed->GetWorld()->OverlapMultiByChannel(Overlaps, vHuman, FRotator::ZeroRotator.Quaternion(), ECC_GameTraceChannel2, FCollisionShape::MakeBox(FVector(400.0f, 400.0f, 100.0f)));
+			for (int32 i = 0; i < Overlaps.Num(); ++i)
+			{
+				AFlatActor* pFlat = Cast<AFlatActor>(Overlaps[i].GetActor());
+				if (!pFlat || (!pFlat->IsA<ABed>() && !pFlat->IsA<ACupboard>()))
+				{
+					continue;
+				}
+				FHitResult Hit;
+				FCollisionQueryParams Params;
+				Params.AddIgnoredActor(m_pSosed);
+				Params.AddIgnoredActor(m_pHuman);
+				Params.AddIgnoredActor(pFlat);
+				if (!GetWorld()->LineTraceSingleByChannel(Hit, vHuman, pFlat->GetActorLocation(), ECC_PhysicsBody, Params) && !m_pSosed->IsDublicateObject(pFlat))
+				{
+					FScanResult Result;
+					Result.m_pObject = pFlat;
+					UNeighborTask* pTask = new UNeighborTask(Result);
+					pTask->m_bResetPatrul = true;
+					m_pSosed->InsertTask(EGroupTask::GROUP_BUG_ATTACK_SEARCH, pTask);
+					bHidingPlace = true;
+				}
+			}
+			TArray<UNeighborTask*>& Sounds = m_pSosed->GetDeferredTasks(EGroupTask::GROUP_SOUND_FLYOBJECT);
+			if (bHidingPlace && Sounds.Num() != 0)
+			{
+				m_pSosed->AddTask(EGroupTask::GROUP_BUG_ATTACK_SEARCH, Sounds[0]);
+				Sounds.Empty();
+			}
+		}
+		break;
+	case EBehaviorState::BS_CHECK:
+		if (!bSee)
+		{
+			Finish(EBehaviorExitCode::CODE_OK);
+			return;
+		}
+		CreateBehavior<UBehMove>(this)->FastInit2(m_pHuman, 360.0f);
+		m_eState = EBehaviorState::BS_MOVE_VISIB;
+		break;
+	case EBehaviorState::BS_IN_TRAP:
+		m_pSosed->Jump();
+		SetSosedSpeed(m_pSosed->m_eAttackSpeed);
+		m_pSosed->ResetAnims();
+		// falls through
+	case EBehaviorState::BS_MOVE_NOVISIB:
+		if (!bSee)
+		{
+			CreateBehavior<UBehMove>(this)->FastInit(m_pSosed->GetLastTransformHuman().GetLocation(), 360.0f);
+			m_eState = EBehaviorState::BS_MOVE;
+			m_pSosed->SetHeadSeeObject(nullptr);
+			return;
+		}
+		CreateBehavior<UBehMove>(this)->FastInit2(m_pHuman, 360.0f);
+		m_eState = EBehaviorState::BS_MOVE_VISIB;
+		break;
+	default:
+		break;
+	}
+}
+
+void UBehAttack::OnVisibleHuman(AHuman* pHuman)
+{
+	const EHumanState eHumanState = pHuman->GetState();
+	switch (m_eState)
+	{
+	case EBehaviorState::BS_AFRAID:
+	case EBehaviorState::BS_IN_TRAP:
+		break;
+	case EBehaviorState::BS_MOVE_VISIB:
+		if (eHumanState != EHumanState::ES_CUPBOARD && eHumanState != EHumanState::ES_UNDERBED)
+		{
+			const TArray<UBehavior*>& Behaviors = m_pSosed->GetBehaviors();
+			if (Behaviors.Num() > 1)
+			{
+				if (Behaviors[0]->GetClassType() == EBehaviorClassType::BEH_ATTACK && Behaviors[1]->GetClassType() == EBehaviorClassType::BEH_MOVE && m_pSosed->IsTraceCapsuleToHuman())
+				{
+					m_pSosed->DestroyBehaviorTo(this);
+				}
+			}
+			else if (Behaviors.Num() == 1)
+			{
+				Hunting();
+			}
+		}
+		break;
+	default:
+		Hunting();
+		m_eState = EBehaviorState::BS_MOVE_VISIB;
+		break;
+	}
+	m_pSosed->SetHeadSeeObject(m_pHuman);
+	if (m_pSosed->CanThrowGlue() && m_pSosed->IsVisibleHuman())
+	{
+		m_pSosed->ThrowGlue(pHuman);
+	}
+}
+
+void UBehAttack::OnLoseHuman()
+{
+	if (m_eState != EBehaviorState::BS_AFRAID && m_eState != EBehaviorState::BS_IN_TRAP)
+	{
+		Hunting();
+		m_eState = EBehaviorState::BS_MOVE_VISIB;
+	}
+}
+
+bool UBehAttack::OnHide(AFlatActor* pObject)
+{
+	if (alwaysVisibling || m_pSosed->IsVisibleHuman())
+	{
+		if (ABed* pBed = Cast<ABed>(pObject))
+		{
+			InsertBehavior<UBehCheckBed>(this, this)->Initialize(pBed);
+		}
+		else if (ACupboard* pCupboard = Cast<ACupboard>(pObject))
+		{
+			InsertBehavior<UBehCheckCupboard>(this, this)->Initialize(pCupboard);
+		}
+	}
+	return true;
+}
+
+/** Something was thrown in the neighbor's face. */
+bool UBehAttack::OnCollide(AFlatActor* pObject)
+{
+	if (m_pSosed->GetBlindState() != E_BLIND::EB_UPPED)
+	{
+		m_pSosed->SetBlindState(E_BLIND::EB_UPPING);
 	}
 	m_pSosed->SetSpeed(m_pSosed->m_eIdleSpeed);
 	return true;
@@ -49,268 +320,11 @@ bool UBehAttack::OnCrash(AFlatActor* pActor)
 
 void UBehAttack::OnDestroy()
 {
-	m_pSosed->m_fBlind = 0.0f;
-	m_pSosed->OnSeeHuman.Remove(m_hSeeHuman);
-	m_pSosed->OnLostHuman.Remove(m_hLostHuman);
-}
-
-void UBehAttack::OnStart()
-{
-	m_pSosed->SetSpeed(m_pSosed->m_eAttackSpeed);
-	m_nState = 33;
-	m_pSosed->RotateTo(m_pHuman->GetActorLocation());
-	UBehAnim* pAnim = CreateBehavior<UBehAnim>(this);
-	pAnim->m_pAnimation = m_pSosed->Animations.Afraid;
-	pAnim->m_nCount = 1;
-	pAnim->m_bRestore = false;
-	m_hSeeHuman = m_pSosed->OnSeeHuman.AddUObject(this, &UBehAttack::OnVisibleHuman);
-	m_hLostHuman = m_pSosed->OnLostHuman.AddUObject(this, &UBehAttack::OnLostHuman);
-}
-
-void UBehAttack::GoToHuman()
-{
-	const int32 nBehaviors = m_pSosed->m_Behaviors.Num();
-	if (!m_pSosed->IsTargetReachable())
+	if (m_pSosed)
 	{
-		if (nBehaviors < 2 || m_pSosed->m_Behaviors[1]->GetClassType() != BEH_MOVE)
-		{
-			UBehMove* pMove = InsertBehavior<UBehMove>(this, this);
-			pMove->m_pTarget = m_pHuman;
-			pMove->m_fYaw = 360.0f;
-		}
-		else if (m_pSosed->m_Behaviors[1])
-		{
-			Cast<UBehMove>(m_pSosed->m_Behaviors[1])->SetTarget(m_pHuman);
-		}
-	}
-	else if (nBehaviors < 2 || m_pSosed->m_Behaviors[1]->GetClassType() != BEH_INTERCEPT)
-	{
-		InsertBehavior<UBehIntercept>(this, this);
-	}
-}
-
-// States:
-//   33 the afraid animation: after him (34)
-//   34 after him (the walk or the cut off ended): lost: to where he was seen last (4); hiding: nothing; above him and
-//      close: a jump towards him (55); else after him again
-//    4 there: lost: a look around (36); seen: after him (34)
-//   36 looked around: lost: done, the Neighbor hunts; he stands where the player was seen last: the door nearest to it
-//      (within 100 in height; he turns to each one nearer than the last; one within 1000 or in his sight), a camera
-//      there, and the beds and cupboards around it (with nothing in between) first
-//   38 a hiding place checked: lost: done; seen: after him (34)
-//   47 out of the trap: a jump, his attack speed, the animation blueprint back; then as 35
-//   35 lost: to where he was seen last (4), his head free; seen: after him (34)
-void UBehAttack::OnReturn(EExitCode eExitCode)
-{
-	if (eExitCode == BREAK_CODE)
-	{
-		return;
-	}
-	bool bSee = m_bAlwaysSee || m_pSosed->m_bVisibleHuman;
-	int32 nHideState = m_pHuman->GetState();
-	switch (m_nState)
-	{
-	case 4:
-	{
-		if (!bSee)
-		{
-			CreateBehavior<UBehLookAround>(this);
-			m_nState = 36;
-			return;
-		}
-		UBehMove* pMove = CreateBehavior<UBehMove>(this);
-		pMove->m_pTarget = m_pHuman;
-		pMove->m_fYaw = 360.0f;
-		m_nState = 34;
-		break;
-	}
-	case 33:
-		m_pSosed->ResetAnimation();
-		GoToHuman();
-		m_nState = 34;
-		break;
-	case 34:
-	{
-		if (!bSee)
-		{
-			UBehMove* pMove = CreateBehavior<UBehMove>(this);
-			pMove->m_vLocation = m_pSosed->m_HumanTransform.GetLocation();
-			pMove->m_fYaw = 360.0f;
-			m_nState = 4;
-			return;
-		}
-		if (nHideState == 2 || nHideState == 3)
-		{
-			return;
-		}
-		const FVector vDelta = m_pHuman->GetActorLocation() - m_pSosed->GetActorLocation();
-		if (vDelta.Size2D() >= 200.0f || vDelta.Z <= 100.0f)
-		{
-			GoToHuman();
-			return;
-		}
-		m_nState = 55;
-		m_pSosed->Jump();
-		m_pSosed->AddMovementInput(vDelta.GetSafeNormal(), 1.0f, false);
-		break;
-	}
-	case 36:
-		if (!bSee)
-		{
-			m_eExitCode = SUCCESS_CODE;
-			m_pSosed->SetState(ENeighborState::NS_HUNT);
-			InsertBehavior<UBehHunt>(NULL, NULL);
-			const FVector vHuman = m_pSosed->m_HumanTransform.GetLocation();
-			if (FVector::Dist(vHuman, m_pSosed->GetActorLocation()) <= 50.0f)
-			{
-				ADoor* pNearest = NULL;
-				float fMinDistance = FLT_MAX;
-				for (TGameObjectIterator<ADoor> It; It; ++It)
-				{
-					if (It->IsActorInitialized() && It->HasActorBegunPlay())
-					{
-						FVector vDoor = vHuman - It->GetActorLocation();
-						float fDistance = vDoor.Size();
-						if (fDistance < fMinDistance && FMath::Abs(vDoor.Z) < 100.0f)
-						{
-							m_pSosed->RotateTo(It->GetActorLocation());
-							if (fDistance < 1000.0f || m_pSosed->ScannerComponent->IsVisibleActor(*It))
-							{
-								pNearest = *It;
-								fMinDistance = fDistance;
-							}
-						}
-					}
-				}
-				if (pNearest)
-				{
-					FScanResult DoorResult;
-					DoorResult.m_nType = 1;
-					DoorResult.m_fLoudness = 0.0f;
-					DoorResult.m_pObject = pNearest;
-					m_pSosed->m_ScanTasks[4].Insert(FScanTask(DoorResult, 0, true), 0);
-					FScanResult HumanResult;
-					HumanResult.m_vLocation = vHuman;
-					m_pSosed->m_ScanTasks[1].Insert(FScanTask(HumanResult, 1, true), 0);
-				}
-				// the hiding places around that place, with nothing in between
-				bool bHidingPlace = false;
-				// (the original draws this box in red for 4 seconds here; nothing in its Shipping build)
-				const FCollisionShape Shape = FCollisionShape::MakeBox(FVector(400.0f, 400.0f, 100.0f));
-				TArray<FOverlapResult> Overlaps;
-				m_pSosed->GetWorld()->OverlapMultiByChannel(Overlaps, vHuman, FRotator::ZeroRotator.Quaternion(), ECC_GameTraceChannel2, Shape);
-				for (int32 i = 0; i < Overlaps.Num(); i++)
-				{
-					AActor* pActor = Overlaps[i].GetActor();
-					AFlatActor* pFlat = Cast<AFlatActor>(pActor);
-					if (pFlat && (pFlat->IsA<ABed>() || pFlat->IsA<ACupboard>()))
-					{
-						FHitResult Hit;
-						FCollisionQueryParams Params;
-						Params.AddIgnoredActor(m_pSosed);
-						Params.AddIgnoredActor(m_pHuman);
-						Params.AddIgnoredActor(pFlat);
-						if (!GetWorld()->LineTraceSingleByChannel(Hit, vHuman, pFlat->GetActorLocation(), ECC_PhysicsBody, Params) && !m_pSosed->HasScanTask(pFlat))
-						{
-							FScanResult Result;
-							Result.m_pObject = pFlat;
-							m_pSosed->m_ScanTasks[1].Insert(FScanTask(Result, 0, true), 0);
-							bHidingPlace = true;
-						}
-					}
-				}
-				// they come before what he hears now
-				if (bHidingPlace && m_pSosed->m_ScanTasks[0].Num() != 0)
-				{
-					m_pSosed->AddScanTaskBack(1, m_pSosed->m_ScanTasks[0][0]);
-					m_pSosed->m_ScanTasks[0].Reset();
-				}
-			}
-		}
-		break;
-	case 38:
-	{
-		if (!bSee)
-		{
-			m_eExitCode = SUCCESS_CODE;
-			return;
-		}
-		UBehMove* pMove = CreateBehavior<UBehMove>(this);
-		pMove->m_pTarget = m_pHuman;
-		pMove->m_fYaw = 360.0f;
-		m_nState = 34;
-		break;
-	}
-	case 47:
-		m_pSosed->Jump();
-		SetSosedSpeed(m_pSosed->m_eAttackSpeed);
-		m_pSosed->ResetAnimation();
-	case 35:
-	{
-		UBehMove* pMove = CreateBehavior<UBehMove>(this);
-		if (!bSee)
-		{
-			pMove->m_vLocation = m_pSosed->m_HumanTransform.GetLocation();
-			pMove->m_fYaw = 360.0f;
-			m_nState = 4;
-			m_pSosed->m_pHeadSeeObject = NULL;
-			return;
-		}
-		pMove->m_pTarget = m_pHuman;
-		pMove->m_fYaw = 360.0f;
-		m_nState = 34;
-		break;
-	}
-	}
-}
-
-// Seen (the scanner, ASosed::OnSeePawn): his head on the player; glue thrown when it can be. Walking to him (34, not
-// hiding) and able to reach him now: the walk interrupted. In any other state but the afraid animation (33) and the
-// trap (47): after him at once
-void UBehAttack::OnVisibleHuman(AHuman* pHuman)
-{
-	int32 nHideState = pHuman->GetState();
-	if (m_nState != 33)
-	{
-		if (m_nState == 34)
-		{
-			if (nHideState != 2 && nHideState != 3)
-			{
-				const int32 nBehaviors = m_pSosed->m_Behaviors.Num();
-				if (nBehaviors < 2)
-				{
-					if (nBehaviors == 1)
-					{
-						GoToHuman();
-					}
-				}
-				else if (m_pSosed->m_Behaviors[0]->GetClassType() == BEH_ATTACK && m_pSosed->m_Behaviors[1]->GetClassType() == BEH_MOVE && m_pSosed->IsTargetReachable())
-				{
-					m_pSosed->CutBehaviors(this);
-				}
-			}
-		}
-		else if (m_nState != 47)
-		{
-			GoToHuman();
-			m_nState = 34;
-		}
-	}
-	m_pSosed->m_pHeadSeeObject = m_pHuman;
-	if (m_pSosed->CanThrowGlue() && m_pSosed->m_bVisibleHuman)
-	{
-		m_pSosed->OnThrowGlue(pHuman);
-		m_pSosed->m_fThrowGlue = m_pSosed->m_fParamDelayThrowGlue;
-	}
-}
-
-// Lost: after him still (to where he went)
-void UBehAttack::OnLostHuman()
-{
-	m_pHuman->GetState();
-	if (m_nState != 33 && m_nState != 47)
-	{
-		GoToHuman();
-		m_nState = 34;
+		m_pSosed->SetBlind(0.0f);
+		m_pSosed->OnVisibleHuman.Remove(DelegateHandleVisible);
+		m_pSosed->OnLoseHuman.Remove(DelegateHandleLose);
+		m_pSosed->SetHeadSeeObject(nullptr);
 	}
 }

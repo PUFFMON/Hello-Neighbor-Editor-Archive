@@ -1,23 +1,31 @@
-// UInventory: size 0x298 in the original build, class flags 0x20901080, config Engine
-
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
 #pragma once
 
-#include "HNTypes.h"
+#include "HelloNeighborReborn.h"
+#include "Blueprint/UserWidget.h"
 #include "Inventory.generated.h"
 
 class AFlatActor;
 class AHuman;
 class UImage;
 
-// An item taken out of the inventory that the player's capsule still ignores for a moment (size 0x10)
-struct FInventoryIgnore
+struct FIgnoreMove
 {
-	AFlatActor* pActor;   // 0x0
-	float fTime;   // 0x8
+	AFlatActor* pObject;
+	float timeLeft;
+
+	FIgnoreMove(AFlatActor* Param0, float Param1)
+	{
+		pObject = Param0;
+		timeLeft = Param1;
+	}
+	FIgnoreMove()
+	{
+		pObject = nullptr;
+		timeLeft = 0.0f;
+	}
 };
 
-// The player's inventory widget: the slot images (the blueprint adds them with AddSlot) and the items in them; the
-// selected item is held in the hand
 UCLASS()
 class HELLONEIGHBORREBORN_API UInventory : public UUserWidget
 {
@@ -26,47 +34,64 @@ class HELLONEIGHBORREBORN_API UInventory : public UUserWidget
 public:
 	UInventory(const FObjectInitializer& ObjectInitializer);
 
+	enum ESlots
+	{
+		NOT_FREE_SLOT = -1,
+		SLOT1 = 0,
+		SLOT2 = 1,
+		SLOT3 = 2,
+		SLOT4 = 3,
+		MAX_SLOTS = 4,
+	};
+
+private:
+	// The images belong to the widget, so this list has no UPROPERTY (the game has none either).
+	TArray<UImage*> m_Slots;
+
+
+public:
 	virtual void PostInitProperties() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
+	ESlots GetFreeSlot();
+	AFlatActor* GetObjectBySlot(ESlots NumSlot) const;
 
-	// Puts the item into a free slot, selected and in the hand (the item in the hand goes back into its slot); false
-	// when no slot is free or the item has no icon
-	bool Add(AFlatActor* pItem);
-	// Selects a slot: its item in the hand
-	void SelectSlot(int32 NumSlot);
-	// Takes the selected item out (its slot empty), with the slot of the next item (after it, else before it; -1: none)
-	AFlatActor* Retrieve(int32* pNextSlot);
-	// The selected item (null: none)
-	AFlatActor* GetCurrentItem();
-	// The first empty slot (-1: none)
-	int32 GetFreeSlot();
-	// The inventory widget of the player (null: none)
-	static UInventory* GetInventory(AHuman* pHuman);
-	// The item in a slot (null: none or no such slot)
-	AFlatActor* GetItem(int32 Index);
-	// The item taken out of its slot (the slot image emptied); false: not in the inventory
-	bool RestoreSlot(AFlatActor* pItem);
+	UFUNCTION(BlueprintPure, Category = "Inventory", meta = (DisplayName = "GetCurrentObject"))
+	AFlatActor* GetCurrentObject() const;
 
-	// The slot images
-	TArray<UImage*> m_Slots;   // 0x248
-	// The items in the slots (null: empty)
-	TArray<AFlatActor*> m_Items;   // 0x258
-	// The selected slot (-1: none)
-	int32 m_nSelected;   // 0x268
-	// Items taken out that the player's capsule still ignores
-	TDoubleLinkedList<FInventoryIgnore> m_IgnoreItems;   // 0x270
-	AHuman* m_pHuman;   // 0x290
+	ESlots GetSlotByObject(AFlatActor* pObject);
+	bool AddObject(AFlatActor* pObject);
+
+	UFUNCTION(BlueprintCallable, Category = "Inventory", meta = (DisplayName = "RemoveObject"))
+	bool RemoveObject(AFlatActor* Object);
+
+	AFlatActor* RemoveSelectObject(bool bNeedFree, ESlots* pNextSlot);
+	void SelectSlot(ESlots NumSlot);
+	ESlots GetSelectSlot() const { return m_eSelectSlot; }
+	void Load(const FJsonObject* pJsonObject);
+	void Save(FJsonObject* pJsonObject) const;
+
+	UFUNCTION(BlueprintPure, Category = "Inventory", meta = (DisplayName = "GetActorsInSlots"))
+	const TArray<AFlatActor*>& GetActorsInSlots() const { return m_ActorSlots; }
 
 
 protected:
-	UFUNCTION(BlueprintCallable, Category = "Default")
-	void AddSlot(UImage* Image);   // flags 0x04080401, parms 0x8
+	UFUNCTION(BlueprintImplementableEvent, Category = "Inventory", meta = (DisplayName = "ShowInventory"))
+	void ShowInventory(int32 SelectSlot);
+
+
+public:
+	AHuman* GetHuman() const { return m_pHuman; }
+
+private:
+	TArray<AFlatActor*> m_ActorSlots;
+	ESlots m_eSelectSlot;
+	TDoubleLinkedList<FIgnoreMove> ignoreMoves;
+	AHuman* m_pHuman;
 
 protected:
-	UFUNCTION(BlueprintImplementableEvent, Category = "Default")
-	void HideInventory();   // flags 0x08080800, parms 0x0
+	UFUNCTION(BlueprintCallable, Category = "HelloNeighbor")
+	void AddSlot(UImage* Image);
 
-protected:
-	UFUNCTION(BlueprintImplementableEvent, Category = "Default")
-	void ShowInventory(int32 SelectSlot);   // flags 0x08080800, parms 0x4
+	UFUNCTION(BlueprintImplementableEvent, Category = "Inventory", meta = (DisplayName = "HideInventory"))
+	void HideInventory();
 };

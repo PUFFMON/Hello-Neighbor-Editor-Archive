@@ -1,16 +1,15 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Bulb.h"
-#include "Framework/FlatStatics.h"
+#include "Framework/Util.h"
 #include "Gameplay/Objects/BulbHolder.h"
 #include "Gameplay/Objects/Components/ApplyComponent.h"
 #include "Gameplay/Objects/Components/ElectricComponent.h"
-#include "Gameplay/Objects/Components/FlatComponent.h"
-#include "Gameplay/Objects/Components/HelperComponent.h"
-#include "Gameplay/Sosed/Sosed.h"
 
 ABulb::ABulb()
-	: m_bTicked(false)
 {
+	m_bStartGame = false;
 	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticMeshComponent"));
 	RootComponent = StaticMeshComponent;
 	StaticMeshComponent->SetCanEverAffectNavigation(false);
@@ -18,33 +17,30 @@ ABulb::ABulb()
 	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel3, ECR_Ignore);
 	ApplyComponent = CreateDefaultSubobject<UApplyComponent>(TEXT("ApplyComponent"));
-	ApplyComponent->OnApply.BindUObject(this, &ABulb::OnApply);
-	FlatComponent->OnModeChanged.AddUObject(this, &ABulb::OnChangeMode);
+	ApplyComponent->OnApplyDelegate.BindUObject(this, &ABulb::OnApply);
+	FlatComponent->OnChangeModeDelegate.AddUObject(this, &ABulb::OnChangeMode);
 	FlatComponent->Type = EFlatType::FT_Physic;
-	HelperComponent->OnTransformSave.AddUObject(this, &ABulb::OnTransformSave);
-	HelperComponent->OnTransformSet.AddUObject(this, &ABulb::OnTransformSet);
-	HelperComponent->OnTransformCheck.AddUObject(this, &ABulb::OnTransformCheck);
-	HelperComponent->OnWriteState.AddUObject(this, &ABulb::OnWriteState);
-	HelperComponent->OnReadState.AddUObject(this, &ABulb::OnReadState);
-	m_Points.SetNum(9);
+	m_BoundBoxLight.SetNum(9);
 }
 
 void ABulb::BeginPlay()
 {
-	AFlatActor::BeginPlay();
-	trueBulbHolder[0] = BulbHolder;
-	CalculateLight();
-}
-
-void ABulb::Tick(float DeltaSeconds)
-{
-	AFlatActor::Tick(DeltaSeconds);
-	m_bTicked = true;
+	Super::BeginPlay();
+	CalculateBoundBox();
+	if (BulbHolder)
+	{
+		ULightComponent* pLight = nullptr;
+		GetLight(pLight);
+		if (pLight)
+		{
+			pLight->SetCastShadows(BulbHolder->BulbCastShadow);
+		}
+	}
 }
 
 void ABulb::PostBeginPlay()
 {
-	ElectricComponent->UpdateElectricity();
+	ElectricComponent->UpdateConnections();
 	if (HasElectricity())
 	{
 		OnLight();
@@ -55,111 +51,10 @@ void ABulb::PostBeginPlay()
 	}
 }
 
-// The light went off or on: after the first Tick, a change the Neighbor can notice when the player switched something
-// up the connections
-void ABulb::OffLight()
+void ABulb::Tick(float DeltaTime)
 {
-	LightOff();
-	if (m_bTicked && FindNotifier())
-	{
-		ChangeState(CS_CHANGE1);
-	}
-}
-
-void ABulb::OnLight()
-{
-	LightOn();
-	if (m_bTicked && FindNotifier())
-	{
-		ChangeState(CS_CHANGE1);
-	}
-}
-
-void ABulb::SetBulbHolder(ABulbHolder* pHolder)
-{
-	for (int32 i = 0; i < ElectricComponent->m_ConnectTo.Num(); i++)
-	{
-		ABulbHolder* pOldHolder = Cast<ABulbHolder>(ElectricComponent->m_ConnectTo[i]);
-		if (pOldHolder)
-		{
-			ElectricComponent->Disconnect(pOldHolder);
-			i = 0;
-		}
-	}
-	BulbHolder = pHolder;
-	if (BulbHolder)
-	{
-		FRotator Rotation = BulbHolder->GetActorRotation() + BulbHolder->BulbDeltaRotation;
-		SetActorLocation(BulbHolder->GetActorLocation() + Rotation.RotateVector(BulbHolder->BulbDeltaLocation));
-		SetActorRotation(BulbHolder->GetActorRotation() + BulbHolder->BulbDeltaRotation);
-		ElectricComponent->Connect(BulbHolder);
-		FlatComponent->SetMode(EFlatMode::FM_Fixed);
-	}
-	else
-	{
-		FlatComponent->SetMode(EFlatMode::FM_Free);
-	}
-}
-
-void ABulb::OnTransformCheck(int32 Index, bool* pResult)
-{
-	if (*pResult)
-	{
-		*pResult = trueBulbHolder[Index] == BulbHolder;
-	}
-}
-
-void ABulb::OnTransformSave(int32 Index)
-{
-	trueBulbHolder[Index] = BulbHolder;
-}
-
-void ABulb::OnTransformSet(int32 Index, bool bInstant)
-{
-	SetBulbHolder(trueBulbHolder[Index]);
-}
-
-void ABulb::OnWriteState(FArchive& Ar)
-{
-	for (int32 i = 0; i < 2; i++)
-	{
-		FString Name;
-		if (trueBulbHolder[i])
-		{
-			Name = trueBulbHolder[i]->GetName();
-		}
-		Ar << Name;
-	}
-}
-
-void ABulb::OnReadState(FArchive& Ar)
-{
-	for (int32 i = 0; i < 2; i++)
-	{
-		FString Name;
-		Ar << Name;
-		if (Name.Len() > 0)
-		{
-			trueBulbHolder[i] = Cast<ABulbHolder>(UFlatStatics::FindActor(Name));
-			check(trueBulbHolder[ i ]);
-		}
-		else
-		{
-			trueBulbHolder[i] = nullptr;
-		}
-	}
-}
-
-// Applied to a bulb holder: screwed into it
-bool ABulb::OnApply(AActor* pActor, AFlatActor* pFlat, UPrimitiveComponent* pComponent)
-{
-	ABulbHolder* pHolder = Cast<ABulbHolder>(pFlat);
-	if (pHolder)
-	{
-		SetBulbHolder(pHolder);
-		return true;
-	}
-	return false;
+	Super::Tick(DeltaTime);
+	m_bStartGame = true;
 }
 
 void ABulb::ChangeConnection()
@@ -175,149 +70,169 @@ void ABulb::ChangeConnection()
 	}
 }
 
-// Whether the light reaches the Neighbor (debug: draws the lit space; nothing calls it in this build)
-bool ABulb::IsSosedInLight()
+bool ABulb::OnApply(AActor* pApplyMaker, AFlatActor* pTarget, UPrimitiveComponent* pComponent)
 {
-	if (!m_bTicked)
+	ABulbHolder* pBulbHolder = Cast<ABulbHolder>(pTarget);
+	if (pBulbHolder)
 	{
-		return false;
+		SetBulbHolder(pBulbHolder);
+		return true;
 	}
-	bool bLighted = false;
-	ULightComponent* pLight = nullptr;
-	GetLight(pLight);
-	check(pLight);
-	if (!pLight)
-	{
-		return false;
-	}
-	ASosed* pSosed = ASosed::FindSosed();
-	FVector SosedLocation = pSosed->GetActorLocation();
-	float fRadius = 1.0f;
-
-	// the Neighbor is within the light's reach and nothing stands between them
-	if (pLight->AffectsPrimitive(pSosed->GetCapsuleComponent()))
-	{
-		FHitResult Hit;
-		FCollisionQueryParams Params;
-		Params.bTraceComplex = true;
-		Params.AddIgnoredActor(this);
-		Params.AddIgnoredActor(pSosed);
-		GetWorld()->LineTraceSingleByChannel(Hit, pLight->GetComponentLocation(), SosedLocation, ECC_PhysicsBody, Params);
-		if (!GetWorld()->LineTraceTestByChannel(pLight->GetComponentLocation(), SosedLocation, ECC_Visibility, Params))
-		{
-			bLighted = true;
-		}
-	}
-	DrawDebugLine(GetWorld(), pLight->GetComponentLocation(), SosedLocation, FColor::Yellow);
-
-	// else the Neighbor sees a corner of the lit space below the light
-	if (!bLighted)
-	{
-		FVector Location = pLight->GetComponentLocation();
-		FHitResult Hit;
-		FCollisionQueryParams Params;
-		Params.AddIgnoredActor(this);
-		if (GetWorld()->LineTraceSingleByChannel(Hit, Location, Location - FVector(0.0f, 0.0f, 10000.0f), ECC_PhysicsBody, Params))
-		{
-			// a spot light lights a square as wide as its cone at the floor
-			USpotLightComponent* pSpotLight = Cast<USpotLightComponent>(pLight);
-			if (pSpotLight)
-			{
-				fRadius = FVector::Dist(Hit.ImpactPoint, Location) * FMath::Sin(FMath::DegreesToRadians(pSpotLight->OuterConeAngle));
-			}
-
-			// the corners at the light (0-3) and at the floor (4-7)
-			FVector Points[8];
-			for (int32 i = 0; i < 2; i++)
-			{
-				Points[i * 4 + 0] = FVector(Location.X + fRadius, Location.Y + fRadius, i == 0 ? Location.Z : Hit.ImpactPoint.Z);
-				Points[i * 4 + 1] = FVector(Location.X + fRadius, Location.Y - fRadius, i == 0 ? Location.Z : Hit.ImpactPoint.Z);
-				Points[i * 4 + 2] = FVector(Location.X - fRadius, Location.Y - fRadius, i == 0 ? Location.Z : Hit.ImpactPoint.Z);
-				Points[i * 4 + 3] = FVector(Location.X - fRadius, Location.Y + fRadius, i == 0 ? Location.Z : Hit.ImpactPoint.Z);
-			}
-
-			// the box
-			DrawDebugLine(GetWorld(), Points[0], Points[1], FColor::Yellow, false, 10.0f);
-			DrawDebugLine(GetWorld(), Points[1], Points[2], FColor::Yellow, false, 10.0f);
-			DrawDebugLine(GetWorld(), Points[2], Points[3], FColor::Yellow, false, 10.0f);
-			DrawDebugLine(GetWorld(), Points[3], Points[0], FColor::Yellow, false, 10.0f);
-
-			DrawDebugLine(GetWorld(), Points[4], Points[5], FColor::Yellow, false, 10.0f);
-			DrawDebugLine(GetWorld(), Points[5], Points[6], FColor::Yellow, false, 10.0f);
-			DrawDebugLine(GetWorld(), Points[6], Points[7], FColor::Yellow, false, 10.0f);
-			DrawDebugLine(GetWorld(), Points[7], Points[4], FColor::Yellow, false, 10.0f);
-
-			DrawDebugLine(GetWorld(), Points[0], Points[4], FColor::Yellow, false, 10.0f);
-			DrawDebugLine(GetWorld(), Points[1], Points[5], FColor::Yellow, false, 10.0f);
-			DrawDebugLine(GetWorld(), Points[2], Points[6], FColor::Yellow, false, 10.0f);
-			DrawDebugLine(GetWorld(), Points[3], Points[7], FColor::Yellow, false, 10.0f);
-
-			// a corner the Neighbor sees
-			FHitResult SosedHit;
-			FCollisionQueryParams SosedParams;
-			SosedParams.AddIgnoredActor(pSosed);
-			for (int32 i = 0; i < 8; i++)
-			{
-				if (!GetWorld()->LineTraceSingleByChannel(SosedHit, SosedLocation, Points[i], ECC_PhysicsBody, SosedParams))
-				{
-					bLighted = true;
-					break;
-				}
-			}
-		}
-	}
-	return bLighted;
+	return false;
 }
 
-// Taken out of its holder (no longer fixed): unscrewed
-void ABulb::OnChangeMode(EFlatMode OldMode, EFlatMode NewMode)
+void ABulb::OnChangeMode(EFlatMode oldMode, EFlatMode newMode)
 {
-	if (BulbHolder && OldMode == EFlatMode::FM_Fixed && NewMode != EFlatMode::FM_Fixed)
+	if (BulbHolder && oldMode == EFlatMode::FM_Fixed && newMode != oldMode)
 	{
-		for (int32 i = 0; i < ElectricComponent->m_ConnectTo.Num(); i++)
+		for (int32 i = 0; i < ElectricComponent->m_ConnectTo.Num(); ++i)
 		{
-			ABulbHolder* pHolder = Cast<ABulbHolder>(ElectricComponent->m_ConnectTo[i]);
-			if (pHolder)
+			ABulbHolder* pBulbHolder = Cast<ABulbHolder>(ElectricComponent->m_ConnectTo[i]);
+			if (pBulbHolder)
 			{
-				ElectricComponent->Disconnect(pHolder);
-				i = 0;
+				ElectricComponent->DisconnectFrom(pBulbHolder);
 			}
 		}
 		BulbHolder = nullptr;
+		ChangeConnection();
 	}
 }
 
-void ABulb::CalculateLight()
+void ABulb::SetBulbHolder(ABulbHolder* _BulbHolder)
 {
+	for (int32 i = 0; i < ElectricComponent->m_ConnectTo.Num(); ++i)
+	{
+		ABulbHolder* pBulbHolder = Cast<ABulbHolder>(ElectricComponent->m_ConnectTo[i]);
+		if (pBulbHolder)
+		{
+			ElectricComponent->DisconnectFrom(pBulbHolder);
+		}
+	}
+	BulbHolder = _BulbHolder;
+	if (BulbHolder)
+	{
+		ULightComponent* pLight = nullptr;
+		GetLight(pLight);
+		if (pLight)
+		{
+			pLight->SetCastShadows(BulbHolder->BulbCastShadow);
+		}
+		const FRotator Rotation = BulbHolder->GetActorRotation() + BulbHolder->BulbDeltaRotation;
+		SetActorLocation(BulbHolder->GetActorLocation() + Rotation.RotateVector(BulbHolder->BulbDeltaLocation));
+		SetActorRotation(BulbHolder->GetActorRotation() + BulbHolder->BulbDeltaRotation);
+		ElectricComponent->ConnectTo(BulbHolder);
+		FlatComponent->SetMode(EFlatMode::FM_Fixed);
+	}
+	else
+	{
+		FlatComponent->SetMode(EFlatMode::FM_Free);
+	}
+}
+
+#if WITH_EDITOR
+void ABulb::PostEditChangeProperty(FPropertyChangedEvent& e)
+{
+	if (e.Property && e.Property->GetFName() == TEXT("BulbHolder"))
+	{
+		SetBulbHolder(BulbHolder);
+	}
+	Super::PostEditChangeProperty(e);
+}
+#endif
+
+bool ABulb::IsSosedVisible()
+{
+	if (!m_bStartGame)
+	{
+		return false;
+	}
 	ULightComponent* pLight = nullptr;
 	GetLight(pLight);
-	check(pLight);
-	FVector Location = pLight->GetComponentLocation();
-	FHitResult Hit;
-	float fRadius = 1.0f;
-	FCollisionQueryParams Params;
-	Params.AddIgnoredActor(this);
-	if (GetWorld()->LineTraceSingleByChannel(Hit, Location, Location - FVector(0.0f, 0.0f, 10000.0f), ECC_PhysicsBody, Params))
+	ASosed* pSosed = ASosed::FindSosed();
+	if (!pLight || !pSosed)
 	{
-		FVector Center = (Hit.ImpactPoint + Location) * 0.5f;
-		USpotLightComponent* pSpotLight = Cast<USpotLightComponent>(pLight);
-		if (pSpotLight)
+		return false;
+	}
+	const FVector vSosedPos = pSosed->GetActorLocation();
+	if (pLight->AffectsPrimitive(pSosed->GetCapsuleComponent()))
+	{
+		FCollisionQueryParams params;
+		params.bTraceComplex = true;
+		params.AddIgnoredActor(this);
+		params.AddIgnoredActor(pSosed);
+		if (!GetWorld()->LineTraceTestByChannel(pLight->GetComponentLocation(), vSosedPos, ECC_Visibility, params))
 		{
-			fRadius = FVector::Dist(Hit.ImpactPoint, Location) * FMath::Sin(FMath::DegreesToRadians(pSpotLight->OuterConeAngle));
+			return true;
 		}
-		m_Points[8] = Center;
-		for (int32 i = 0; i < 2; i++)
+	}
+	// The neighbor sees a corner of the lit space.
+	for (int32 i = 0; i < 8; ++i)
+	{
+		FHitResult hit;
+		FCollisionQueryParams params;
+		params.AddIgnoredActor(pSosed);
+		if (!GetWorld()->LineTraceSingleByChannel(hit, vSosedPos, m_BoundBoxLight[i], ECC_PhysicsBody, params))
 		{
-			m_Points[i * 4 + 0] = FVector(Location.X + fRadius, Location.Y + fRadius, i == 0 ? Location.Z : Hit.ImpactPoint.Z);
-			m_Points[i * 4 + 1] = FVector(Location.X + fRadius, Location.Y - fRadius, i == 0 ? Location.Z : Hit.ImpactPoint.Z);
-			m_Points[i * 4 + 2] = FVector(Location.X - fRadius, Location.Y - fRadius, i == 0 ? Location.Z : Hit.ImpactPoint.Z);
-			m_Points[i * 4 + 3] = FVector(Location.X - fRadius, Location.Y + fRadius, i == 0 ? Location.Z : Hit.ImpactPoint.Z);
+			return true;
 		}
-		for (int32 i = 0; i < 8; i++)
+	}
+	return false;
+}
+
+void ABulb::OnLight()
+{
+	LightOn();
+	if (m_bStartGame && FindHumanChangeActor())
+	{
+		ChangeState(CS_CHANGE1);
+	}
+}
+
+void ABulb::OffLight()
+{
+	LightOff();
+	if (m_bStartGame && FindHumanChangeActor())
+	{
+		ChangeState(CS_CHANGE1);
+	}
+}
+
+void ABulb::CalculateBoundBox()
+{
+	float fRadius = 1.0f;
+	ULightComponent* pLight = nullptr;
+	GetLight(pLight);
+	// our addition: the game would crash here with one of its four unfinished bulbs that have no light
+	if (!pLight)
+	{
+		return;
+	}
+	const FVector vPos = pLight->GetComponentLocation();
+	FHitResult hit;
+	FCollisionQueryParams params;
+	params.AddIgnoredActor(this);
+	if (GetWorld()->LineTraceSingleByChannel(hit, vPos, vPos - FVector(0.0f, 0.0f, 10000.0f), ECC_PhysicsBody, params))
+	{
+		USpotLightComponent* pSpot = Cast<USpotLightComponent>(pLight);
+		if (pSpot)
 		{
-			if (GetWorld()->LineTraceSingleByChannel(Hit, Center, m_Points[i], ECC_PhysicsBody, Params))
+			fRadius = FVector::Dist(hit.ImpactPoint, vPos) * FMath::Sin(FMath::DegreesToRadians(pSpot->OuterConeAngle));
+		}
+		m_BoundBoxLight[8] = (hit.ImpactPoint + vPos) * 0.5f;
+		m_BoundBoxLight[0] = FVector(vPos.X + fRadius, vPos.Y + fRadius, vPos.Z);
+		m_BoundBoxLight[1] = FVector(vPos.X + fRadius, vPos.Y - fRadius, vPos.Z);
+		m_BoundBoxLight[2] = FVector(vPos.X - fRadius, vPos.Y - fRadius, vPos.Z);
+		m_BoundBoxLight[3] = FVector(vPos.X - fRadius, vPos.Y + fRadius, vPos.Z);
+		m_BoundBoxLight[4] = FVector(vPos.X + fRadius, vPos.Y + fRadius, hit.ImpactPoint.Z);
+		m_BoundBoxLight[5] = FVector(vPos.X + fRadius, vPos.Y - fRadius, hit.ImpactPoint.Z);
+		m_BoundBoxLight[6] = FVector(vPos.X - fRadius, vPos.Y - fRadius, hit.ImpactPoint.Z);
+		m_BoundBoxLight[7] = FVector(vPos.X - fRadius, vPos.Y + fRadius, hit.ImpactPoint.Z);
+		const FVector vCenter = (hit.ImpactPoint + vPos) * 0.5f;
+		for (int32 i = 0; i < 8; ++i)
+		{
+			if (GetWorld()->LineTraceSingleByChannel(hit, vCenter, m_BoundBoxLight[i], ECC_PhysicsBody, params))
 			{
-				m_Points[i] = Hit.ImpactPoint;
+				m_BoundBoxLight[i] = hit.ImpactPoint;
 			}
 		}
 	}

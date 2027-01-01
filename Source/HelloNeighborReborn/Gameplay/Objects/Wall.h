@@ -1,14 +1,12 @@
-// AWall: size 0x4F0 in the original build, class flags 0x20900080, config Engine
-
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
 #pragma once
 
+#include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/FlatActor.h"
 #include "Wall.generated.h"
 
 class UStaticMeshComponent;
 
-// A piece of wall held in place (FM_Hold) until a perforator drills it out: it slides out 50 units, falls free and is
-// deleted a second later
 UCLASS()
 class HELLONEIGHBORREBORN_API AWall : public AFlatActor
 {
@@ -17,20 +15,22 @@ class HELLONEIGHBORREBORN_API AWall : public AFlatActor
 public:
 	AWall();
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wall")
+	UStaticMeshComponent* StaticMeshComponent;
+
 	virtual void BeginPlay() override;
-	virtual void Tick(float DeltaSeconds) override;
-	virtual bool IsTakeable() override;
+	virtual void Tick(float DeltaTime) override;
+	void Eject(const FVector& direction);
+	enum E_STATE
+	{
+		ES_NONE,
+		ES_EJECTING,
+		ES_FREE,
+	};
 
-	// Drills the piece out along Direction (only while held in place)
-	void Drill(const FVector& Direction);
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UStaticMeshComponent* StaticMeshComponent;   // 0x4C8
-
-	// 0: in place, 1: sliding out, 2: falling (deleted when m_fTimer runs out)
-	int32 m_nState;   // 0x4D0
-	FVector m_vDirection;   // 0x4D4
-	float m_fDistance;   // 0x4E0
-	float m_fTimer;   // 0x4E4
-
+private:
+	E_STATE state;
+	FVector ejectDir;
+	float ejectDistance;
+	float timeLeft;
 };

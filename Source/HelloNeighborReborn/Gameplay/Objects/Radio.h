@@ -1,18 +1,25 @@
-// ARadio: size 0x510 in the original build, class flags 0x20900080, config Engine
-
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
 #pragma once
 
+#include "HelloNeighborReborn.h"
+#include "Gameplay/Objects/Components/FlatComponent.h"
 #include "Gameplay/Objects/FlatActor.h"
 #include "Radio.generated.h"
 
-class UActionComponent;
+class AActor;
 class UAnimationAsset;
 class UAudioComponent;
 class UInteractiveComponent;
+class UPrimitiveComponent;
 class UStaticMeshComponent;
 
-// A radio: switched on (used, or interacted with) it plays its sound, which the Neighbor hears once a second unless he
-// switched it on himself
+UENUM(BlueprintType)
+enum ERadioState
+{
+	RADIO_ON,
+	RADIO_OFF,
+};
+
 UCLASS()
 class HELLONEIGHBORREBORN_API ARadio : public AFlatActor
 {
@@ -20,47 +27,38 @@ class HELLONEIGHBORREBORN_API ARadio : public AFlatActor
 
 public:
 	ARadio();
-
 	virtual void BeginPlay() override;
-	virtual void Tick(float DeltaSeconds) override;
+	virtual void Tick(float DeltaTime) override;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UStaticMeshComponent* StaticMeshComponent;   // 0x4C8
+	UFUNCTION(BlueprintPure, Category = "Radio")
+	ERadioState GetRadioState() const { return m_eState; }
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UActionComponent* ActionComponent;   // 0x4D0
+	UFUNCTION(BlueprintCallable, Category = "Radio")
+	void SetRadioState(ERadioState NewState);
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FSound Sound;   // 0x4D8
+	UFUNCTION(BlueprintImplementableEvent, Category = "HelloNeighbor")
+	void OnChangeRadioState(ERadioState NewState);
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAudioComponent* AudioComponent;   // 0x4E8
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Radio")
+	UStaticMeshComponent* StaticMeshComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UInteractiveComponent* InteractiveComponent;   // 0x4F0
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Radio")
+	FSound Sound;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* AnimOnOff;   // 0x4F8
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Radio")
+	UAudioComponent* AudioComponent;
 
-	ERadioState m_eState;   // 0x500
-	// Time since the Neighbor last heard the radio
-	float m_fTimer;   // 0x504
-	// The Neighbor switched it
-	bool m_bBySosed;   // 0x508
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Radio")
+	UInteractiveComponent* InteractiveComponent;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ActorAnimation")
+	UAnimationAsset* AnimOnOff;
+
 
 private:
-	void OnAction(AActor* pActor, UPrimitiveComponent* pComponent);
-	void OnInteractChanged(AActor* pActor);
-
-public:
-	UFUNCTION(BlueprintPure, Category = "Default")
-	TEnumAsByte<ERadioState> GetRadioState() const { return m_eState; }   // flags 0x54020401, parms 0x1
-
-public:
-	UFUNCTION(BlueprintImplementableEvent, Category = "Default")
-	void OnChangeRadioState(ERadioState NewState);   // flags 0x08020800, parms 0x1
-
-public:
-	UFUNCTION(BlueprintCallable, Category = "Default")
-	void SetRadioState(ERadioState NewState);   // flags 0x04020401, parms 0x1
+	virtual void OnAction(AActor* pActionMaker, UPrimitiveComponent* SpecialComponent) override;
+	void OnInteractChange(AActor* pInteractMaker);
+	ERadioState m_eState;
+	float repeatSoundTimer;
+	bool switchBySosed;
 };

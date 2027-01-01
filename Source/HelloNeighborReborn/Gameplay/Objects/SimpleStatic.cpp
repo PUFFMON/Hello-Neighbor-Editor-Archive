@@ -1,7 +1,8 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/SimpleStatic.h"
-#include "AI/NavigationOctree.h"
-#include "Gameplay/Sosed/Navigation/NavArea_Long.h"
+#include "Framework/Util.h"
 
 ASimpleStatic::ASimpleStatic()
 {
@@ -12,19 +13,8 @@ ASimpleStatic::ASimpleStatic()
 	StaticMeshComponent->SetCanEverAffectNavigation(false);
 }
 
-void ASimpleStatic::BeginPlay()
-{
-	Super::BeginPlay();
-}
-
-void ASimpleStatic::Tick(float DeltaSeconds)
-{
-	Super::Tick(DeltaSeconds);
-}
-
 void ASimpleStatic::GetNavigationData(FNavigationRelevantData& Data) const
 {
-	Data.Modifiers.Add(FAreaNavModifier(GetComponentsBoundingBox(), FTransform::Identity, UNavArea_Long::StaticClass()));
 }
 
 FBox ASimpleStatic::GetNavigationBounds() const
@@ -32,7 +22,12 @@ FBox ASimpleStatic::GetNavigationBounds() const
 	return GetComponentsBoundingBox();
 }
 
-bool ASimpleStatic::IsNavigationRelevant() const
+void ASimpleStatic::BeginPlay()
 {
-	return true;
+	Super::BeginPlay();
+}
+
+void ASimpleStatic::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
 }

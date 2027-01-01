@@ -1,10 +1,10 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Components/MovingComponent.h"
 
-UMovingComponent::UMovingComponent(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
+UMovingComponent::UMovingComponent(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
-	bWantsBeginPlay = true;
 	PrimaryComponentTick.bCanEverTick = true;
 }
 
@@ -18,15 +18,10 @@ void UMovingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActo
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 }
 
-EMovingState UMovingComponent::GetMovingState() const
-{
-	return (EMovingState)m_nMovingState;
-}
-
 void UMovingComponent::SetMovingState(EMovingState State)
 {
-	if ((int32)State != m_nMovingState)
+	if (m_eState != State)
 	{
-		m_nMovingState = (int32)State;
+		m_eState = State;
 	}
 }

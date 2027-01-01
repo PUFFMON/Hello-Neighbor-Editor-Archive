@@ -1,115 +1,103 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Bucket.h"
-#include "Framework/FlatStatics.h"
-#include "Gameplay/Human/Human.h"
+#include "Framework/Util.h"
 #include "Gameplay/Objects/Door.h"
-#include "Gameplay/Objects/Components/FlatComponent.h"
-#include "Gameplay/Objects/Components/HelperComponent.h"
+#include "Gameplay/Human/Human.h"
 
 ABucket::ABucket()
-	: m_pDoor(nullptr)
-	, m_fLastSpeed(0.0f)
 {
+	m_pDoor = nullptr;
+	m_fVelocity = 0.0f;
 	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticMeshComponent"));
 	RootComponent = StaticMeshComponent;
 	StaticMeshComponent->SetCanEverAffectNavigation(false);
-	HelperComponent->OnTransformSave.AddUObject(this, &ABucket::OnTransformSave);
-	HelperComponent->OnTransformSet.AddUObject(this, &ABucket::OnTransformSet);
-	HelperComponent->OnTransformCheck.AddUObject(this, &ABucket::OnTransformCheck);
-	HelperComponent->OnWriteState.AddUObject(this, &ABucket::OnWriteState);
-	HelperComponent->OnReadState.AddUObject(this, &ABucket::OnReadState);
 	FlatComponent->Type = EFlatType::FT_Physic;
 }
 
-void ABucket::BeginPlay()
+void ABucket::Tick(float DeltaTime)
 {
-	Super::BeginPlay();
-	trueDoor[0] = m_pDoor;
-}
-
-void ABucket::Tick(float DeltaSeconds)
-{
-	Super::Tick(DeltaSeconds);
-	const float fSpeed = GetVelocity().Size();
-	if (fSpeed <= 50.0f)
+	Super::Tick(DeltaTime);
+	const float fVelocity = GetVelocity().Size();
+	if (fVelocity > 50.0f)
 	{
-		// it stopped: off the door
-		if (m_pDoor && m_fLastSpeed > 50.0f)
+		if (m_pDoor)
 		{
-			m_pDoor->SetBucket(nullptr);
+			AHuman* pHuman = AHuman::FindHuman();
+			FCollisionQueryParams CollisionParms;
+			CollisionParms.AddIgnoredActor(this);
+			FHitResult hit;
+			const FVector vPos = GetActorLocation();
+			if (GetWorld()->LineTraceSingleByChannel(hit, vPos, pHuman->GetActorLocation(), ECC_Visibility, CollisionParms)
+				&& hit.GetActor() == pHuman && (hit.ImpactPoint - vPos).Size() < 200.0f)
+			{
+				m_pDoor->SetBucket(nullptr);
+			}
 		}
 	}
-	else if (m_pDoor)
+	else if (m_pDoor && m_fVelocity > 50.0f && fVelocity <= 50.0f)
 	{
-		// moving: off the door when the player is in sight within 200
-		AHuman* pHuman = AHuman::FindHuman();
-		FCollisionQueryParams Params;
-		Params.AddIgnoredActor(this);
-		const FVector vStart = GetActorLocation();
-		FHitResult Hit;
-		if (GetWorld()->LineTraceSingleByChannel(Hit, vStart, pHuman->GetActorLocation(), ECC_Visibility, Params) &&
-			Hit.GetActor() == pHuman && (vStart - Hit.ImpactPoint).Size() < 200.0f)
-		{
-			m_pDoor->SetBucket(nullptr);
-		}
+		m_pDoor->SetBucket(nullptr);
 	}
-	m_fLastSpeed = fSpeed;
+	m_fVelocity = fVelocity;
 }
 
-// Into the inventory: off the door
-void ABucket::GoToInventory(AHuman* pHuman)
+bool ABucket::IsNeedSave() const
 {
+	return m_pDoor == nullptr;
+}
+
+void ABucket::Load(const FJsonObject* pJsonObject)
+{
+	if (!pJsonObject)
+	{
+		UE_LOG(LogTemp, Error, TEXT("ABucket::Load() pJsonObject == nullptr"));
+		return;
+	}
+	Super::Load(pJsonObject);
+}
+
+void ABucket::Save(FJsonObject* pJsonObject) const
+{
+	if (!pJsonObject)
+	{
+		UE_LOG(LogTemp, Error, TEXT("ABucket::Save() pJsonObject == nullptr"));
+		return;
+	}
+	Super::Save(pJsonObject);
+}
+
+void ABucket::Grab(AActor* pGrabObject)
+{
+	Super::Grab(pGrabObject);
 	if (m_pDoor)
 	{
 		m_pDoor->SetBucket(nullptr);
 	}
 }
 
-void ABucket::OnTransformCheck(int32 Index, bool* pResult)
+void ABucket::SetDoor(ADoor* pDoor)
 {
-	if (pResult)
+	m_pDoor = pDoor;
+}
+
+#if WITH_EDITOR
+void ABucket::PreEditChange(UProperty* e)
+{
+	if (e && e->GetFName() == TEXT("m_pDoor"))
 	{
-		*pResult = m_pDoor == trueDoor[Index];
+		SetDoor(nullptr);
 	}
+	Super::PreEditChange(e);
 }
 
-void ABucket::OnTransformSave(int32 Index)
+void ABucket::PostEditChangeProperty(FPropertyChangedEvent& e)
 {
-	trueDoor[Index] = m_pDoor;
-}
-
-void ABucket::OnTransformSet(int32 Index, bool bInstant)
-{
-	m_pDoor = trueDoor[Index];
-}
-
-void ABucket::OnWriteState(FArchive& Ar)
-{
-	for (int32 i = 0; i < 2; i++)
+	if (e.Property && e.Property->GetFName() == TEXT("m_pDoor"))
 	{
-		FString Name;
-		if (trueDoor[i])
-		{
-			Name = trueDoor[i]->GetName();
-		}
-		Ar << Name;
+		SetDoor(m_pDoor);
 	}
+	Super::PostEditChangeProperty(e);
 }
-
-void ABucket::OnReadState(FArchive& Ar)
-{
-	for (int32 i = 0; i < 2; i++)
-	{
-		FString Name;
-		Ar << Name;
-		if (Name.Len() > 0)
-		{
-			trueDoor[i] = Cast<ADoor>(UFlatStatics::FindActor(Name));
-			check(trueDoor[i] != NULL);
-		}
-		else
-		{
-			trueDoor[i] = nullptr;
-		}
-	}
-}
+#endif

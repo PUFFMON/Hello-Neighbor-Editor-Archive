@@ -1,5 +1,8 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Water.h"
+#include "Framework/Util.h"
 #include "HelloNeighborRebornGameMode.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Gameplay/Objects/Components/FlatComponent.h"
@@ -16,14 +19,11 @@ AWater::AWater()
 	Mode = EWaterMode::WM_Liquid;
 }
 
-// The physics volume of the water is the one centered on it (within 50 units), off with the water; the objects in the
-// water at the start are found at the first Tick (once the level's actors are initialized), the others by overlaps;
-// restoring the level forgets them (they are found again by their overlaps)
 void AWater::BeginPlay()
 {
-	AElectric::BeginPlay();
-	pPhysicsVolume = NULL;
-	for (TGameObjectIterator<APhysicsVolume> It; It; ++It)
+	Super::BeginPlay();
+	pPhysicsVolume = nullptr;
+	for (TObjectIterator<APhysicsVolume> It; It; ++It)
 	{
 		if (It->IsActorInitialized())
 		{
@@ -35,34 +35,33 @@ void AWater::BeginPlay()
 			}
 		}
 	}
-	check(pPhysicsVolume != NULL);
-	m_bTicked = false;
+	firstCheck = false;
 	SetMode(Mode);
 	AHelloNeighborRebornGameMode* pGameMode = Cast<AHelloNeighborRebornGameMode>(GetWorld()->GetAuthGameMode());
 	if (pGameMode)
 	{
-		pGameMode->OnRestoreLevel.AddUObject(this, &AWater::Refresh);
+		pGameMode->OnRefreshDelegate.AddUObject(this, &AWater::Refresh);
 	}
 }
 
 void AWater::Tick(float DeltaSeconds)
 {
-	AElectric::Tick(DeltaSeconds);
-	if (!m_bTicked)
+	Super::Tick(DeltaSeconds);
+	if (!firstCheck)
 	{
-		m_bTicked = true;
-		for (TGameObjectIterator<AFlatActor> It; It; ++It)
+		firstCheck = true;
+		for (TObjectIterator<AFlatActor> It; It; ++It)
 		{
 			if (It->IsActorInitialized() && !It->IsPendingKill() && It->IsValidLowLevel() && It->GetPrimitiveComponent()->IsSimulatingPhysics() && GetPrimitiveComponent()->Bounds.GetBox().Intersect(It->GetPrimitiveComponent()->Bounds.GetBox()))
 			{
-				m_Objects.AddUnique(*It);
+				swimmings.AddUnique(*It);
 				if (Mode == EWaterMode::WM_Liquid)
 				{
-					It->WaterComponent->JoinWater(this);
+					It->WaterComponent->LiquidBegin(this);
 				}
 				else if (Mode == EWaterMode::WM_Ice)
 				{
-					It->WaterComponent->IceEnter(this);
+					It->WaterComponent->IceBegin(this);
 				}
 			}
 		}
@@ -74,8 +73,8 @@ void AWater::NotifyActorBeginOverlap(AActor* OtherActor)
 	AFlatActor* pFlat = Cast<AFlatActor>(OtherActor);
 	if (pFlat && pFlat->GetFlatComponent()->Type == EFlatType::FT_Physic && Mode == EWaterMode::WM_Liquid)
 	{
-		m_Objects.AddUnique(pFlat);
-		pFlat->WaterComponent->JoinWater(this);
+		swimmings.AddUnique(pFlat);
+		pFlat->WaterComponent->LiquidBegin(this);
 	}
 }
 
@@ -84,8 +83,8 @@ void AWater::NotifyActorEndOverlap(AActor* OtherActor)
 	AFlatActor* pFlat = Cast<AFlatActor>(OtherActor);
 	if (pFlat && pFlat->GetFlatComponent()->Type == EFlatType::FT_Physic && Mode == EWaterMode::WM_Liquid)
 	{
-		pFlat->WaterComponent->LeaveWater(this);
-		m_Objects.Remove(pFlat);
+		pFlat->WaterComponent->LiquidEnd(this);
+		swimmings.Remove(pFlat);
 	}
 }
 
@@ -97,9 +96,9 @@ void AWater::SetMode(EWaterMode NewMode)
 		CubeComponent->SetCollisionProfileName(TEXT("OverlapAll"));
 		CubeComponent->SetMaterial(0, WaterMaterial);
 		CubeComponent->SetVisibility(true);
-		for (int32 i = 0; i < m_Objects.Num(); i++)
+		for (int32 i = 0; i < swimmings.Num(); i++)
 		{
-			m_Objects[i]->WaterComponent->JoinWater(this);
+			swimmings[i]->WaterComponent->LiquidBegin(this);
 		}
 	}
 	else if (NewMode == EWaterMode::WM_Ice)
@@ -107,19 +106,19 @@ void AWater::SetMode(EWaterMode NewMode)
 		CubeComponent->SetCollisionProfileName(TEXT("BlockAll"));
 		CubeComponent->SetMaterial(0, IceMaterial);
 		CubeComponent->SetVisibility(true);
-		for (int32 i = 0; i < m_Objects.Num(); i++)
+		for (int32 i = 0; i < swimmings.Num(); i++)
 		{
-			m_Objects[i]->WaterComponent->IceEnter(this);
+			swimmings[i]->WaterComponent->IceBegin(this);
 		}
 	}
 	else
 	{
 		CubeComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		CubeComponent->SetVisibility(false);
-		for (int32 i = 0; i < m_Objects.Num(); i++)
+		for (int32 i = 0; i < swimmings.Num(); i++)
 		{
-			m_Objects[i]->WaterComponent->LeaveWater(this);
-			m_Objects[i]->WaterComponent->IceExit(this);
+			swimmings[i]->WaterComponent->LiquidEnd(this);
+			swimmings[i]->WaterComponent->IceEnd(this);
 		}
 	}
 	if (pPhysicsVolume)
@@ -130,5 +129,25 @@ void AWater::SetMode(EWaterMode NewMode)
 
 void AWater::Refresh()
 {
-	m_Objects.SetNum(0);
+	swimmings.SetNum(0);
 }
+
+void AWater::ElectricityOn()
+{
+}
+
+void AWater::ElectricityOff()
+{
+}
+
+#if WITH_EDITOR
+void AWater::PostEditChangeProperty(FPropertyChangedEvent& e)
+{
+	if (e.Property && e.Property->GetFName() == TEXT("Mode"))
+	{
+		SetMode(Mode);
+	}
+	Super::PostEditChangeProperty(e);
+}
+
+#endif

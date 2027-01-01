@@ -1,11 +1,10 @@
-// UBehWait: size 0x80 in the original build, class flags 0x20100080, config Engine
-
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
 #pragma once
 
+#include "HelloNeighborReborn.h"
 #include "Gameplay/Sosed/Behaviors/Base/Behavior.h"
 #include "BehWait.generated.h"
 
-// Waits for a time
 UCLASS()
 class HELLONEIGHBORREBORN_API UBehWait : public UBehavior
 {
@@ -14,9 +13,11 @@ class HELLONEIGHBORREBORN_API UBehWait : public UBehavior
 public:
 	UBehWait();
 
+	void Initialize(float fDelay);
+
+protected:
 	virtual void OnTick(float DeltaTime) override;
 
-	// The time left
-	float m_fTime;   // 0x78
-
+private:
+	float m_fTimer;
 };

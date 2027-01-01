@@ -1,18 +1,17 @@
-// ABath: size 0x510 in the original build, class flags 0x20900080, config Engine
-
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
 #pragma once
 
+#include "HelloNeighborReborn.h"
+#include "Gameplay/HelpStruct.h"
 #include "Gameplay/Objects/FlatActor.h"
 #include "Bath.generated.h"
 
-class UActionComponent;
+class ACharacter;
 class UAnimNotify;
 class UAnimSequenceBase;
 class UAnimationAsset;
-class UHideHumanComponent;
 class UStaticMeshComponent;
 
-// A bath: the player hides in it, the Neighbor washes in it (the animations)
 UCLASS()
 class HELLONEIGHBORREBORN_API ABath : public AFlatActor
 {
@@ -21,36 +20,38 @@ class HELLONEIGHBORREBORN_API ABath : public AFlatActor
 public:
 	ABath();
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly)
-	UStaticMeshComponent* StaticMeshComponent;   // 0x4C8
+	UFUNCTION(BlueprintImplementableEvent, Category = "HelloNeighbor")
+	void EventAnimNotify(const UAnimNotify* AnimNotify, UAnimSequenceBase* Animation);
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly)
-	UHideHumanComponent* HideHumanComponent;   // 0x4D0
+	UFUNCTION(BlueprintPure, Category = "Bath", meta = (DisplayName = "GetWaterTapState"))
+	ETumblerState GetWaterTapState() const { return m_eWaterTapState; }
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UActionComponent* ActionComponent;   // 0x4D8
+	UFUNCTION(BlueprintCallable, Category = "Bath", meta = (DisplayName = "SetWaterTapState"))
+	void SetWaterTapState(ETumblerState State, ACharacter* Character);
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* AnimBathWash;   // 0x4E0
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Bath")
+	UStaticMeshComponent* StaticMeshComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* AnimBathIn;   // 0x4E8
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ActorAnimation")
+	UAnimationAsset* AnimBathWash;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* AnimBathOut;   // 0x4F0
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ActorAnimation")
+	UAnimationAsset* AnimBathIn;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* AnimBathOpenTap;   // 0x4F8
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ActorAnimation")
+	UAnimationAsset* AnimBathOut;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* AnimBathCloseTap;   // 0x500
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ActorAnimation")
+	UAnimationAsset* AnimBathOpenTap;
 
-private:
-	// The player hides in the bath
-	void OnAction(AActor* pActor, UPrimitiveComponent* pComponent);
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ActorAnimation")
+	UAnimationAsset* AnimBathCloseTap;
 
 
-public:
-	UFUNCTION(BlueprintImplementableEvent, Category = "Default")
-	void EventAnimNotify(const UAnimNotify* AnimNotify, UAnimSequenceBase* Animation);   // flags 0x08020800, parms 0x10
+protected:
+	UFUNCTION(BlueprintImplementableEvent, Category = "HelloNeighbor", meta = (DisplayName = "OnChangeWaterTapState"))
+	void OnChangeWaterTapState(ETumblerState NewState);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bath", meta = (DisplayName = "WaterTapState"))
+	ETumblerState m_eWaterTapState;
 };

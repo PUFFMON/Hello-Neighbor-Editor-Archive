@@ -1,15 +1,12 @@
-// APortalCamera: size 0x3C0 in the original build, class flags 0x20900080, config Engine
-
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
 #pragma once
 
-#include "HNTypes.h"
+#include "HelloNeighborReborn.h"
 #include "PortalCamera.generated.h"
 
 class AHuman;
 class APortalWall;
 
-// Renders the view through a portal wall (APortalWall spawns it near the player): follows the player's camera, moved
-// to the wall the portal leads to (Wall->ToWall)
 UCLASS()
 class HELLONEIGHBORREBORN_API APortalCamera : public ASceneCapture2D
 {
@@ -18,14 +15,14 @@ class HELLONEIGHBORREBORN_API APortalCamera : public ASceneCapture2D
 public:
 	APortalCamera();
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PortalCamera")
+	APortalWall* Wall;
+
 	virtual void BeginPlay() override;
-	virtual void Tick(float DeltaSeconds) override;
+	virtual void Tick(float DeltaTime) override;
+	void SetStartRotation(const FRotator& rotator);
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	APortalWall* Wall;   // 0x3A0
-
-	// Added to the player's camera rotation (copied from the wall)
-	FRotator m_DeltaRotation;   // 0x3A8
-
-	AHuman* m_pHuman;   // 0x3B8
+private:
+	FRotator startRotation;
+	AHuman* pHuman;
 };

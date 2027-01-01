@@ -1,15 +1,14 @@
-// AFlashlight: size 0x540 in the original build, class flags 0x20900080, config Engine
-
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
 #pragma once
 
+#include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Tumbler.h"
 #include "Flashlight.generated.h"
 
+class AActor;
 class UInteractiveComponent;
-class USpotLightComponent;
+class USpotComponent;
 
-// A flashlight: switched on the blueprint lights its spot light (off at first); while on, points along its beam are
-// kept up to date (to what it hits, at most its reach)
 UCLASS()
 class HELLONEIGHBORREBORN_API AFlashlight : public ATumbler
 {
@@ -17,21 +16,20 @@ class HELLONEIGHBORREBORN_API AFlashlight : public ATumbler
 
 public:
 	AFlashlight();
-
-	virtual void Tick(float DeltaSeconds) override;
-
-protected:
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	USpotLightComponent* SpotlightComponent;   // 0x520
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UInteractiveComponent* InteractiveComponent;   // 0x528
-
-public:
-	// The points along the beam
-	TArray<FVector> m_Points;   // 0x530
+	virtual void Tick(float DeltaTime) override;
+	const TArray<FVector>& GetLightPoint() const { return m_LightPoint; }
 
 private:
-	void OnInteractChanged(AActor* pActor);
+	void OnInteractChange(AActor* pInteractMaker);
 
+protected:
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flashlight")
+	USpotComponent* SpotComponent;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flashlight")
+	UInteractiveComponent* InteractiveComponent;
+
+
+private:
+	TArray<FVector> m_LightPoint;
 };

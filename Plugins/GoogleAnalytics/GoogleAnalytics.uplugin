@@ -1,0 +1,18 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "2.5.0",
+	"FriendlyName": "Google Analytics Provider (stand-in)",
+	"Description": "Do-nothing stand-in for the Google Analytics plugin, so that the project compiles and its blueprints load. It never sends anything.",
+	"Category": "Analytics",
+	"EnabledByDefault": false,
+	"CanContainContent": false,
+	"Installed": false,
+	"Modules": [
+		{
+			"Name": "GoogleAnalytics",
+			"Type": "Runtime",
+			"LoadingPhase": "PostConfigInit"
+		}
+	]
+}

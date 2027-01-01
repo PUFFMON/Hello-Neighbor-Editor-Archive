@@ -1,43 +1,43 @@
-// AGestMgr: size 0x3E8 in the original build, class flags 0x20900080, config Engine
-
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
 #pragma once
 
-#include "HNTypes.h"
+#include "HelloNeighborReborn.h"
+#include "GameFramework/Actor.h"
 #include "GestMgr.generated.h"
 
-// A mouse gesture event of one tick, size 0x14
-struct FGestEvent
+enum class EGestType : uint8
 {
-	FVector2D Position;   // 0x0
-	FVector2D Delta;   // 0x8
-	// 0: pressed, 1: released, 2: held (every tick while pressed and at the release), 3: clicked (released within 5
-	// pixels of where it was pressed)
-	uint8 Type;   // 0x10
-
-	FGestEvent(const FVector2D& InPosition, uint8 InType)
-		: Position(InPosition), Delta(FVector2D::ZeroVector), Type(InType)
-	{
-	}
+	EGT_Begin,
+	EGT_End,
+	EGT_Touch,
+	EGT_Click,
+	EGT_MAX,
 };
 
-// One mouse button: its events of this tick (indexed by type, null when none), size 0x30
-struct FGestState
+enum class EButtonType : uint8
 {
-	bool bPressed;   // 0x0
-	FVector2D StartPosition;   // 0x4
-	FGestEvent* Events[4];   // 0x10
-
-	FGestState()
-		: bPressed(false)
-	{
-		Events[0] = nullptr;
-		Events[1] = nullptr;
-		Events[2] = nullptr;
-		Events[3] = nullptr;
-	}
+	EBT_Left,
+	EBT_Right,
+	EBT_MAX,
 };
 
-// Turns the mouse buttons (left, right) into gesture events each tick; whoever uses the events of a tick empties them
+struct CGest
+{
+	FVector2D posite;
+	FVector2D delta;
+	EGestType getsType;
+
+	CGest(EGestType _getsType, const FVector2D& _posite, const FVector2D& _delta);
+	CGest(EGestType _getsType, const FVector2D& _posite);
+	const FVector2D& GetPosite();
+	float GetPositeX();
+	float GetPositeY();
+	const FVector2D& GetDelta();
+	float GetDeltaX();
+	float GetDeltaY();
+	EGestType GetType();
+};
+
 UCLASS()
 class HELLONEIGHBORREBORN_API AGestMgr : public AActor
 {
@@ -45,12 +45,19 @@ class HELLONEIGHBORREBORN_API AGestMgr : public AActor
 
 public:
 	AGestMgr();
-
-	virtual void Tick(float DeltaSeconds) override;
-
+	virtual void Tick(float DeltaTime) override;
+	CGest* GetGest(EGestType gestType, EButtonType buttonType);
+	void DropAll();
+	void SetCursorPosite(float x, float y);
+	void SetCursorPosite(const FVector2D& posite);
 	static AGestMgr* FindGestMgr();
-	// Deletes the events of this tick
-	void Empty();
+	struct FGestData
+	{
+		bool pressed;
+		FVector2D beginPosite;
+		CGest* gests[4];
+	};
 
-	FGestState m_States[2];   // 0x388
+private:
+	FGestData gestsData[2];
 };

@@ -1,11 +1,13 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/TV.h"
-#include "Framework/FlatStatics.h"
-#include "Gameplay/Objects/Components/FlatComponent.h"
+#include "Framework/Util.h"
+#include "Gameplay/Objects/Components/ElectricComponent.h"
 
 ATV::ATV()
-	: m_fTimer(0.5f)
 {
+	m_fNotifyTimer = 0.5f;
 	AudioComponent = CreateDefaultSubobject<UAudioComponent>(TEXT("AudioComponent"));
 	AudioComponent->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
 	FlatComponent->Type = EFlatType::FT_Physic;
@@ -17,15 +19,15 @@ void ATV::BeginPlay()
 	AudioComponent->SetSound(Sound.Sound);
 }
 
-void ATV::Tick(float DeltaSeconds)
+void ATV::Tick(float DeltaTime)
 {
-	Super::Tick(DeltaSeconds);
-	if (m_eState == ETumblerState::TUMBLER_ON && m_bByHuman && HasElectricity() && !m_bInspected)
+	Super::Tick(DeltaTime);
+	if (m_eState == ETumblerState::TUMBLER_ON && m_bHumanChangeState && HasElectricity() && !GetIgnoreLoopSound())
 	{
-		m_fTimer -= DeltaSeconds;
-		if (m_fTimer <= 0.0f)
+		m_fNotifyTimer -= DeltaTime;
+		if (m_fNotifyTimer <= 0.0f)
 		{
-			m_fTimer = 0.5f;
+			m_fNotifyTimer = 0.5f;
 			PlaySound(Sound, false, true);
 		}
 	}
@@ -36,7 +38,7 @@ void ATV::ChangeConnection()
 	Super::ChangeConnection();
 	if (HasElectricity())
 	{
-		m_fTimer = UFlatStatics::Random(0.5f);
+		m_fNotifyTimer = RandFloat(0.5f);
 		if (m_eState == ETumblerState::TUMBLER_ON)
 		{
 			AudioComponent->Play();

@@ -1,6 +1,8 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/BulbHolder.h"
-#include "Gameplay/Objects/Components/FlatComponent.h"
+#include "Framework/Util.h"
 
 ABulbHolder::ABulbHolder()
 {

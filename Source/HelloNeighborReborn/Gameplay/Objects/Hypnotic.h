@@ -1,14 +1,15 @@
-// AHypnotic: size 0x4E0 in the original build, class flags 0x20900080, config Engine
-
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
 #pragma once
 
+#include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/FlatActor.h"
 #include "Hypnotic.generated.h"
 
+class AActor;
 class UApplyComponent;
+class UPrimitiveComponent;
 class UStaticMeshComponent;
 
-// A hypnotic: used on a drink it makes the drink hypnotic and is used up
 UCLASS()
 class HELLONEIGHBORREBORN_API AHypnotic : public AFlatActor
 {
@@ -17,16 +18,15 @@ class HELLONEIGHBORREBORN_API AHypnotic : public AFlatActor
 public:
 	AHypnotic();
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hypnotic")
+	UStaticMeshComponent* StaticMeshComponent;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hypnotic")
+	UApplyComponent* ApplyComponent;
+
 	virtual void BeginPlay() override;
-	virtual void Tick(float DeltaSeconds) override;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UStaticMeshComponent* StaticMeshComponent;   // 0x4C8
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UApplyComponent* ApplyComponent;   // 0x4D0
+	virtual void Tick(float DeltaTime) override;
 
 private:
-	bool OnApply(AActor* pActor, AFlatActor* pTarget, UPrimitiveComponent* pComponent);
-
+	bool OnApply(AActor* pApplyMaker, AFlatActor* pTarget, UPrimitiveComponent* pComponent);
 };

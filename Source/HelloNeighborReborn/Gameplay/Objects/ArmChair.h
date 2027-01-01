@@ -1,7 +1,7 @@
-// AArmChair: size 0x570 in the original build, class flags 0x20900080, config Engine
-
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
 #pragma once
 
+#include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Chair.h"
 #include "ArmChair.generated.h"
 
@@ -13,15 +13,14 @@ class HELLONEIGHBORREBORN_API AArmChair : public AChair
 	GENERATED_BODY()
 
 public:
+	AArmChair() {}
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* AnimSleep;   // 0x550
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ActorAnimation")
+	UAnimationAsset* AnimSleep;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* AnimLayDown;   // 0x558
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ActorAnimation")
+	UAnimationAsset* AnimLayDown;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* AnimWeakUp;   // 0x560
-
-
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ActorAnimation")
+	UAnimationAsset* AnimWeakUp;
 };

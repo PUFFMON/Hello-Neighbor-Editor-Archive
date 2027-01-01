@@ -1,14 +1,14 @@
-// ARemoveTV: size 0x4E0 in the original build, class flags 0x20900080, config Engine
-
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
 #pragma once
 
+#include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/FlatActor.h"
 #include "RemoveTV.generated.h"
 
+class AActor;
 class UInteractiveComponent;
 class UStaticMeshComponent;
 
-// A TV remote: used (by the player or the Neighbor) it switches the TVs in sight within 30 degrees of the user's view
 UCLASS()
 class HELLONEIGHBORREBORN_API ARemoveTV : public AFlatActor
 {
@@ -17,16 +17,14 @@ class HELLONEIGHBORREBORN_API ARemoveTV : public AFlatActor
 public:
 	ARemoveTV();
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RemoveTV")
+	UStaticMeshComponent* StaticMeshComponent;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RemoveTV")
+	UInteractiveComponent* InteractiveComponent;
+
 	virtual void BeginPlay() override;
-	virtual void Tick(float DeltaSeconds) override;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UStaticMeshComponent* StaticMeshComponent;   // 0x4C8
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UInteractiveComponent* InteractiveComponent;   // 0x4D0
 
 private:
-	void OnChangeInteract(AActor* pActor);
-
+	void OnChangeInteract(AActor* pInteractMaker);
 };

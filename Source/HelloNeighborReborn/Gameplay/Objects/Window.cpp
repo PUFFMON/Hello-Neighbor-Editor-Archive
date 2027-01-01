@@ -1,13 +1,27 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Window.h"
+#include "Framework/Util.h"
 #include "AI/Navigation/NavLinkProxy.h"
 #include "Components/DestructibleComponent.h"
 #include "PhysicsEngine/DestructibleActor.h"
 #include "Gameplay/Objects/Components/FlatComponent.h"
-#include "Gameplay/Objects/Components/HelperComponent.h"
-#include "Gameplay/Room.h"
-#include "Gameplay/Sosed/Navigation/NavArea_WindowLong.h"
+#include "Gameplay/Sosed/Room.h"
+#include "Gameplay/Sosed/NavArea_WindowLong.h"
 #include "Gameplay/Sosed/Sosed.h"
+
+AWindow::FCollision::FCollision(AActor* _pActor, float _timer)
+{
+	pActor = _pActor;
+	timer = _timer;
+}
+
+AWindow::FCollision::FCollision()
+{
+	pActor = nullptr;
+	timer = 0.0f;
+}
 
 AWindow::AWindow()
 {
@@ -48,124 +62,120 @@ AWindow::AWindow()
 	GlassMeshComponent3->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 	GlassMeshComponent3->SetCollisionResponseToChannel(ECC_GameTraceChannel4, ECR_Ignore);
 	GlassMeshComponent3->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
-	HelperComponent->OnTransformSave.AddUObject(this, &AWindow::OnTransformSave);
-	HelperComponent->OnTransformSet.AddUObject(this, &AWindow::OnTransformSet);
-	HelperComponent->OnTransformCheck.AddUObject(this, &AWindow::OnTransformCheck);
-	HelperComponent->OnWriteState.AddUObject(this, &AWindow::OnWriteState);
-	HelperComponent->OnReadState.AddUObject(this, &AWindow::OnReadState);
 	FlatComponent->Type = EFlatType::FT_Movable;
 	bCrashed1 = false;
 	bCrashed2 = false;
 	bCrashed3 = false;
 	bBoarded = false;
+	m_CrashedWindow.SetNum(3);
 }
 
 void AWindow::BeginDestroy()
 {
-	AActor::BeginDestroy();
-	for (int32 i = 0; i < m_NavLinks.Num(); i++)
+	Super::BeginDestroy();
+	for (int32 i = 0; i < pathProxys.Num(); i++)
 	{
-		if (m_NavLinks[i]->IsValidLowLevel() && !m_NavLinks[i]->IsPendingKill())
+		if (pathProxys[i]->IsValidLowLevel() && !pathProxys[i]->IsPendingKill())
 		{
-			m_NavLinks[i]->Destroy();
+			pathProxys[i]->Destroy();
 		}
 	}
-	m_NavLinks.SetNum(0);
+	pathProxys.SetNum(0);
 }
 
 void AWindow::BeginPlay()
 {
-	AFlatActor::BeginPlay();
-	m_pSosed = ASosed::FindSosed();
-	m_bNoLinks = true;
-	m_bPointsBuilt = false;
-	m_bSavedBoarded[0] = bBoarded;
-	m_bSavedCrashed1[0] = bCrashed1;
-	m_bSavedCrashed2[0] = bCrashed2;
-	m_bSavedCrashed3[0] = bCrashed3;
+	Super::BeginPlay();
+	pSosed = ASosed::FindSosed();
+	longMode = true;
+	initedPoints = false;
+	m_CrashedWindow[0] = bCrashed1;
+	m_CrashedWindow[1] = bCrashed2;
+	m_CrashedWindow[2] = bCrashed3;
 }
 
 void AWindow::Tick(float DeltaSeconds)
 {
-	AFlatActor::Tick(DeltaSeconds);
-	// the objects that broke a glass part are forgotten after 0.7 seconds
-	TArray<TDoubleLinkedList<FWindowHit>::TDoubleLinkedListNode*> Removed;
-	for (TDoubleLinkedList<FWindowHit>::TDoubleLinkedListNode* pNode = m_HitActors.GetHead(); pNode; pNode = pNode->GetNextNode())
+	Super::Tick(DeltaSeconds);
+	TArray<TDoubleLinkedList<FCollision>::TDoubleLinkedListNode*> Removed;
+	for (TDoubleLinkedList<FCollision>::TDoubleLinkedListNode* pNode = collisions.GetHead(); pNode; pNode = pNode->GetNextNode())
 	{
-		pNode->GetValue().fTime += DeltaSeconds;
-		if (pNode->GetValue().fTime > 0.7f)
+		pNode->GetValue().timer += DeltaSeconds;
+		if (pNode->GetValue().timer > 0.7f)
 		{
 			Removed.Add(pNode);
 		}
 	}
 	for (int32 i = 0; i < Removed.Num(); i++)
 	{
-		m_HitActors.RemoveNode(Removed[i]);
+		collisions.RemoveNode(Removed[i]);
 	}
-	if (!m_pSosed)
+	if (!pSosed)
 	{
 		return;
 	}
-	if (!m_bPointsBuilt)
+	if (!initedPoints)
 	{
-		// the Neighbor's points: 60 out of the room in front of each glass part, on the floor under it (the first
-		// one must have the floor 50 to 100 under the window, else there are none)
-		m_bPointsBuilt = true;
-		ARoom* pRoom = ARoom::FindRoom(this);
-		if (pRoom)
+		initedPoints = true;
+		for (TObjectIterator<ARoom> it; it; ++it)
 		{
-			for (int32 i = 0; i < pRoom->m_Windows.Num(); i++)
+			if (!it->IsActorInitialized())
 			{
-				if (pRoom->m_Windows[i].pWindow == this)
-				{
-					FVector vDirection = pRoom->m_Windows[i].Direction;
-					for (int32 j = 0; j < GetGlassesCount(); j++)
-					{
-						FBox Box = GetGlass(j)->Bounds.GetBox();
-						FVector vStart = Box.GetCenter() - vDirection * 60.0f;
-						FCollisionQueryParams Params;
-						Params.AddIgnoredActor(this);
-						Params.AddIgnoredActor(m_pSosed);
-						FHitResult Hit;
-						FVector vPoint;
-						if (GetWorld()->LineTraceSingleByChannel(Hit, vStart, vStart - FVector(0.0f, 0.0f, 200.0f), ECC_PhysicsBody, Params))
-						{
-							if (j == 0 && (FMath::Abs(GetPrimitiveComponent()->Bounds.GetBox().Min.Z - Hit.ImpactPoint.Z) < 50.0f || FMath::Abs(GetPrimitiveComponent()->Bounds.GetBox().Min.Z - Hit.ImpactPoint.Z) > 100.0f))
-							{
-								break;
-							}
-							vPoint = FVector(Hit.ImpactPoint.X, Hit.ImpactPoint.Y, Hit.ImpactPoint.Z + m_pSosed->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
-						}
-						else
-						{
-							vPoint = FVector(vStart.X, vStart.Y, GetPrimitiveComponent()->Bounds.GetBox().Min.Z);
-							if (j == 0)
-							{
-								break;
-							}
-						}
-						FlatComponent->BuildSosedPoint(vPoint, vDirection.ToOrientationRotator().Yaw);
-					}
-					break;
-				}
+				continue;
 			}
+			ARoom::FWindow* pInfo = it->FindWindow(this);
+			if (!pInfo)
+			{
+				continue;
+			}
+			// the places on the floor behind the window where the neighbor can stand
+			const FVector vDirection = pInfo->outDirection;
+			for (int32 i = 0; i < GetGlassesCount(); i++)
+			{
+				const FVector vStart = GetGlass(i)->Bounds.GetBox().GetCenter() - vDirection * 60.0f;
+				FCollisionQueryParams Params;
+				Params.AddIgnoredActor(this);
+				Params.AddIgnoredActor(pSosed);
+				FHitResult Hit;
+				FVector vPoint;
+				if (GetWorld()->LineTraceSingleByChannel(Hit, vStart, vStart - FVector(0.0f, 0.0f, 200.0f), ECC_PhysicsBody, Params))
+				{
+					if (i == 0)
+					{
+						const float fHeight = FMath::Abs(GetPrimitiveComponent()->Bounds.GetBox().Min.Z - Hit.ImpactPoint.Z);
+						if (fHeight < 50.0f || fHeight > 100.0f)
+						{
+							break;
+						}
+					}
+					vPoint = FVector(Hit.ImpactPoint.X, Hit.ImpactPoint.Y, Hit.ImpactPoint.Z + pSosed->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+				}
+				else
+				{
+					vPoint = FVector(vStart.X, vStart.Y, GetPrimitiveComponent()->Bounds.GetBox().Min.Z);
+					if (i == 0)
+					{
+						break;
+					}
+				}
+				FlatComponent->CalcAddSon(vPoint, vDirection.Rotation().Yaw);
+			}
+			break;
 		}
 	}
-	if (m_pSosed->m_eState == ENeighborState::NS_ATTACK && !bBoarded)
+	if (pSosed->GetState() == ENeighborState::NS_ATTACK && !bBoarded)
 	{
-		if (m_bNoLinks)
+		if (longMode)
 		{
-			// a link through each glass part higher than 60, 65 to both sides at the floor (a long one when a side
-			// has no floor within 300)
-			m_bNoLinks = false;
-			for (int32 i = 0; i < m_NavLinks.Num(); i++)
+			longMode = false;
+			for (int32 i = 0; i < pathProxys.Num(); i++)
 			{
-				m_NavLinks[i]->Destroy();
+				pathProxys[i]->Destroy();
 			}
-			m_NavLinks.SetNum(0);
+			pathProxys.SetNum(0);
 			for (int32 i = 0; i < 3; i++)
 			{
-				UStaticMeshComponent* pGlass = NULL;
+				UStaticMeshComponent* pGlass = nullptr;
 				if (i == 0)
 				{
 					if (GlassMeshComponent1->StaticMesh)
@@ -202,7 +212,7 @@ void AWindow::Tick(float DeltaSeconds)
 						FVector vRight = pGlass->Bounds.GetBox().GetCenter() + rRight.Vector() * 65.0f;
 						FCollisionQueryParams Params;
 						Params.AddIgnoredActor(this);
-						Params.AddIgnoredActor(m_pSosed);
+						Params.AddIgnoredActor(pSosed);
 						bool bLeftHit = GetWorld()->LineTraceSingleByChannel(HitLeft, vLeft, vLeft - FVector(0.0f, 0.0f, 300.0f), ECC_PhysicsBody, Params);
 						if (!bLeftHit)
 						{
@@ -217,11 +227,10 @@ void AWindow::Tick(float DeltaSeconds)
 						bool bRightLong = !bRightHit;
 						ANavLinkProxy* pLink = GetWorld()->SpawnActor<ANavLinkProxy>();
 						pLink->SetActorLocation(pGlass->Bounds.GetBox().GetCenter());
-						pLink->PointLinks[0].AreaClass = UNavArea_WindowLong::StaticClass();
-						pLink->PointLinks[0].Left = pLink->GetRootComponent()->ComponentToWorld.Inverse().TransformPosition(HitLeft.ImpactPoint);
-						pLink->PointLinks[0].Right = pLink->GetRootComponent()->ComponentToWorld.Inverse().TransformPosition(HitRight.ImpactPoint);
+						pLink->PointLinks[0].SetAreaClass(UNavArea_WindowLong::StaticClass());
+						pLink->PointLinks[0].Left = pLink->GetTransform().Inverse().TransformPosition(HitLeft.ImpactPoint);
+						pLink->PointLinks[0].Right = pLink->GetTransform().Inverse().TransformPosition(HitRight.ImpactPoint);
 						pLink->GetRootComponent()->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepWorldTransform);
-						// a long link only down
 						if (!bLeftLong && !bRightLong)
 						{
 							pLink->PointLinks[0].Direction = ENavLinkDirection::BothWays;
@@ -234,28 +243,23 @@ void AWindow::Tick(float DeltaSeconds)
 						{
 							pLink->PointLinks[0].Direction = ENavLinkDirection::LeftToRight;
 						}
-						m_NavLinks.Add(pLink);
+						pathProxys.Add(pLink);
 					}
 				}
 			}
 		}
 	}
-	else if (!m_bNoLinks || m_NavLinks.Num() > 0)
+	else if (!longMode || pathProxys.Num() > 0)
 	{
-		m_bNoLinks = true;
-		for (int32 i = 0; i < m_NavLinks.Num(); i++)
+		longMode = true;
+		for (int32 i = 0; i < pathProxys.Num(); i++)
 		{
-			m_NavLinks[i]->Destroy();
+			pathProxys[i]->Destroy();
 		}
-		m_NavLinks.SetNum(0);
+		pathProxys.SetNum(0);
 	}
 }
 
-// Breaks a glass part or makes it whole. Broken, it is hidden and lets everything through; broken once the window is
-// initialized, a destructible of its GlassDestructibleMesh is spawned in its place and damaged fully so that it
-// shatters, and the window's sound plays (heard by the Neighbor unless he broke it). The glass parts are 0 to 2
-// (GlassMeshComponent1 to 3); whole again, a part blocks and is shown as before. Another index does nothing; the
-// part must exist
 void AWindow::SetCrashed(int32 Index, bool bCrashed, bool bBySosed)
 {
 	UStaticMeshComponent* pGlass;
@@ -296,7 +300,6 @@ void AWindow::SetCrashed(int32 Index, bool bCrashed, bool bBySosed)
 	pGlass->SetVisibility(false);
 	if (IsActorInitialized())
 	{
-		// shattered: its destructible in its place, fully damaged
 		ADestructibleActor* pDestructible = GetWorld()->SpawnActor<ADestructibleActor>(pGlass->GetComponentLocation(), pGlass->GetComponentRotation());
 		pDestructible->GetDestructibleComponent()->SetDestructibleMesh(pMesh);
 		pDestructible->GetDestructibleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
@@ -306,12 +309,8 @@ void AWindow::SetCrashed(int32 Index, bool bCrashed, bool bBySosed)
 	}
 }
 
-// Whether a glass part is broken: index 0 to 2 (bCrashed1 to bCrashed3), one of the parts in use (the first
-// GetGlassesCount() ones, which have a mesh); another one is a mistake of the caller (it is checked) and gives the
-// last part
 bool AWindow::GetCrashed(int32 index)
 {
-	check(index < GetGlassesCount());
 	if (index == 0)
 	{
 		return bCrashed1;
@@ -348,56 +347,10 @@ int32 AWindow::GetGlassesCount()
 	return 3;
 }
 
-void AWindow::OnTransformSave(int32 Index)
-{
-	m_bSavedBoarded[Index] = bBoarded;
-	m_bSavedCrashed1[Index] = bCrashed1;
-	m_bSavedCrashed2[Index] = bCrashed2;
-	m_bSavedCrashed3[Index] = bCrashed3;
-}
-
-void AWindow::OnTransformSet(int32 Index, bool bInstant)
-{
-	SetBoarded(m_bSavedBoarded[Index]);
-	SetCrashed(0, m_bSavedCrashed1[Index], false);
-	SetCrashed(1, m_bSavedCrashed2[Index], false);
-	SetCrashed(2, m_bSavedCrashed3[Index], false);
-}
-
-void AWindow::OnTransformCheck(int32 Index, bool* pResult)
-{
-	if (*pResult)
-	{
-		*pResult = m_bSavedBoarded[Index] == bBoarded && m_bSavedCrashed1[Index] == bCrashed1 && m_bSavedCrashed2[Index] == bCrashed2 && m_bSavedCrashed3[Index] == bCrashed3;
-	}
-}
-
-void AWindow::OnWriteState(FArchive& Ar)
-{
-	for (int32 i = 0; i < 2; i++)
-	{
-		Ar << m_bSavedBoarded[i];
-		Ar << m_bSavedCrashed1[i];
-		Ar << m_bSavedCrashed2[i];
-		Ar << m_bSavedCrashed3[i];
-	}
-}
-
-void AWindow::OnReadState(FArchive& Ar)
-{
-	for (int32 i = 0; i < 2; i++)
-	{
-		Ar << m_bSavedBoarded[i];
-		Ar << m_bSavedCrashed1[i];
-		Ar << m_bSavedCrashed2[i];
-		Ar << m_bSavedCrashed3[i];
-	}
-}
 void AWindow::RefreshGameData()
 {
-	AFlatActor::RefreshGameData();
-	// the glass parts not broken at the start are whole again
-	if (!m_bSavedCrashed1[0])
+	Super::RefreshGameData();
+	if (!m_CrashedWindow[0])
 	{
 		bCrashed1 = false;
 		if (GlassMeshComponent1)
@@ -406,7 +359,7 @@ void AWindow::RefreshGameData()
 			GlassMeshComponent1->SetVisibility(true);
 		}
 	}
-	if (!m_bSavedCrashed2[0])
+	if (!m_CrashedWindow[1])
 	{
 		bCrashed2 = false;
 		if (GlassMeshComponent2)
@@ -415,7 +368,7 @@ void AWindow::RefreshGameData()
 			GlassMeshComponent2->SetVisibility(true);
 		}
 	}
-	if (!m_bSavedCrashed3[0])
+	if (!m_CrashedWindow[2])
 	{
 		bCrashed3 = false;
 		if (GlassMeshComponent3)
@@ -426,10 +379,10 @@ void AWindow::RefreshGameData()
 	}
 }
 
-void AWindow::OnCrash(AActor* pActor, const FVector& NormalImpulse, UPrimitiveComponent* pComponent)
+void AWindow::OnCollide(AActor* pActor, const FVector& NormalImpulse, UPrimitiveComponent* pComponent)
 {
 	bool bJustHit = false;
-	for (TDoubleLinkedList<FWindowHit>::TDoubleLinkedListNode* pNode = m_HitActors.GetHead(); pNode; pNode = pNode->GetNextNode())
+	for (TDoubleLinkedList<FCollision>::TDoubleLinkedListNode* pNode = collisions.GetHead(); pNode; pNode = pNode->GetNextNode())
 	{
 		if (pNode->GetValue().pActor == pActor)
 		{
@@ -468,11 +421,8 @@ void AWindow::OnCrash(AActor* pActor, const FVector& NormalImpulse, UPrimitiveCo
 		if (!bCrashed && pGlass == pComponent)
 		{
 			SetCrashed(i, true, false);
-			FWindowHit Hit;
-			Hit.pActor = pActor;
-			Hit.fTime = 0.0f;
-			m_HitActors.AddTail(Hit);
-			m_nHeardCount++;
+			collisions.AddTail(FCollision(pActor, 0.0f));
+			AddChange();
 			return;
 		}
 	}
@@ -500,3 +450,63 @@ void AWindow::SetBoarded(bool bNewBoarded)
 		BoardMeshComponent3->SetVisibility(false);
 	}
 }
+
+FVector AWindow::GetCenterPoint()
+{
+	return GetPrimitiveComponent()->Bounds.GetBox().GetCenter();
+}
+
+void AWindow::Load(const FJsonObject* pJsonObject)
+{
+	if (!pJsonObject)
+	{
+		return;
+	}
+	Super::Load(pJsonObject);
+	bool bLoadBoarded = false;
+	if (pJsonObject->TryGetBoolField(TEXT("Boarded"), bLoadBoarded) && bLoadBoarded && !bBoarded)
+	{
+		SetBoarded(true);
+	}
+}
+
+void AWindow::Save(FJsonObject* pJsonObject) const
+{
+	if (!pJsonObject)
+	{
+		return;
+	}
+	Super::Save(pJsonObject);
+	if (bBoarded)
+	{
+		pJsonObject->SetBoolField(TEXT("Boarded"), true);
+	}
+}
+
+#if WITH_EDITOR
+void AWindow::PostEditChangeProperty(FPropertyChangedEvent& e)
+{
+	if (e.Property)
+	{
+		const FName Name = e.Property->GetFName();
+		if (Name == TEXT("bBoarded"))
+		{
+			SetBoarded(bBoarded);
+		}
+		else if (Name == TEXT("bCrashed1"))
+		{
+			SetCrashed(0, bCrashed1, false);
+		}
+		else if (Name == TEXT("bCrashed2"))
+		{
+			SetCrashed(1, bCrashed2, false);
+		}
+		else if (Name == TEXT("bCrashed3"))
+		{
+			SetCrashed(2, bCrashed3, false);
+		}
+	}
+	Super::PostEditChangeProperty(e);
+}
+
+#endif

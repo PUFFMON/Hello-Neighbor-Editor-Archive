@@ -1,13 +1,15 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Sosed/Behaviors/Base/BehWaitChange.h"
-#include "Gameplay/Objects/Door.h"
 #include "Gameplay/Objects/Mechanic.h"
 #include "Gameplay/Objects/Stand.h"
+#include "Gameplay/Objects/Door.h"
 #include "Gameplay/Objects/Switcher.h"
 
 UBehWaitChange::UBehWaitChange()
 {
-	m_strName = TEXT("WaitChange");
+	SetDebugName(TEXT("WaitChange"));
 }
 
 UBehWaitChange* UBehWaitChange::FastInit(AFlatActor* pTarget)
@@ -16,61 +18,61 @@ UBehWaitChange* UBehWaitChange::FastInit(AFlatActor* pTarget)
 	pStand = Cast<AStand>(pTarget);
 	pDoor = Cast<ADoor>(pTarget);
 	pSwitcher = Cast<ASwitcher>(pTarget);
-	check(pMechanic || pStand || pDoor || pSwitcher);
 	if (pMechanic)
 	{
-		m_States.SetNum(1);
-		m_States[0] = pMechanic->IsClosing();
+		wasClosed.SetNum(1);
+		wasClosed[0] = pMechanic->IsClosed() || pMechanic->IsClosing();
 	}
 	else if (pStand)
 	{
-		m_States.SetNum(pStand->GetPartsCount());
-		for (int32 i = 0; i < m_States.Num(); i++)
+		wasClosed.SetNum(pStand->GetPartsCount());
+		for (int32 i = 0; i < wasClosed.Num(); ++i)
 		{
-			m_States[i] = pStand->IsClosing(i);
+			wasClosed[i] = pStand->IsClosed(i) || pStand->IsClosing(i);
 		}
 	}
 	else if (!pDoor && pSwitcher)
 	{
-		m_States.SetNum(1);
-		m_States[0] = pSwitcher->IsOffOrTurningOff();
+		wasClosed.SetNum(1);
+		wasClosed[0] = pSwitcher->IsOffed() || pSwitcher->IsOffing();
 	}
 	return this;
 }
 
+void UBehWaitChange::OnStart()
+{
+}
 
 void UBehWaitChange::OnTick(float DeltaTime)
 {
 	if (pMechanic)
 	{
-		// closed once it was open, or open once it was closed
-		if ((pMechanic->IsClosed() && !m_States[0]) || (pMechanic->IsOpen() && m_States[0]))
+		if ((pMechanic->IsClosed() && !wasClosed[0]) || (pMechanic->IsOpened() && wasClosed[0]))
 		{
-			m_eExitCode = SUCCESS_CODE;
+			Finish(EBehaviorExitCode::CODE_OK);
 		}
 	}
 	else if (pSwitcher)
 	{
-		if ((pSwitcher->IsOff() && !m_States[0]) || (pSwitcher->IsOn() && m_States[0]))
+		if ((pSwitcher->IsOffed() && !wasClosed[0]) || (pSwitcher->IsOned() && wasClosed[0]))
 		{
-			m_eExitCode = SUCCESS_CODE;
+			Finish(EBehaviorExitCode::CODE_OK);
 		}
 	}
 	else if (pStand)
 	{
-		// (no parts: done at once)
-		bool bSame = false;
-		for (int32 i = 0; i < m_States.Num(); i++)
+		bool bWait = wasClosed.Num() > 0;
+		for (int32 i = 0; i < wasClosed.Num(); ++i)
 		{
-			bSame = m_States[i] == pStand->IsOpen(i);
-			if (!bSame)
+			if (wasClosed[i] != pStand->IsOpened(i))
 			{
+				bWait = false;
 				break;
 			}
 		}
-		if (!bSame)
+		if (!bWait)
 		{
-			m_eExitCode = SUCCESS_CODE;
+			Finish(EBehaviorExitCode::CODE_OK);
 		}
 	}
 }

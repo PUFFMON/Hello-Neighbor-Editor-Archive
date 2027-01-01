@@ -1,9 +1,11 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Handset.h"
-#include "Gameplay/Human/Human.h"
+#include "Framework/Util.h"
 #include "Gameplay/Objects/Phone.h"
+#include "Gameplay/Human/Human.h"
 #include "Gameplay/Objects/Components/ApplyComponent.h"
-#include "Gameplay/Objects/Components/FlatComponent.h"
 #include "Gameplay/Objects/Components/InteractiveComponent.h"
 
 AHandset::AHandset()
@@ -17,125 +19,139 @@ AHandset::AHandset()
 	AudioComponent = CreateDefaultSubobject<UAudioComponent>(TEXT("AudioComponent"));
 	AudioComponent->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
 	ApplyComponent = CreateDefaultSubobject<UApplyComponent>(TEXT("ApplyComponent"));
-	ApplyComponent->OnApply.BindUObject(this, &AHandset::OnApply);
+	ApplyComponent->OnApplyDelegate.BindUObject(this, &AHandset::OnApply);
 	InteractiveComponent = CreateDefaultSubobject<UInteractiveComponent>(TEXT("InteractiveComponent"));
-	InteractiveComponent->OnInteract.BindUObject(this, &AHandset::OnInteract);
-	InteractiveComponent->OnInteractEnd.BindUObject(this, &AHandset::OnInteractEnd);
+	InteractiveComponent->OnInteractBeginDelegate.BindUObject(this, &AHandset::OnInteractBegin);
+	InteractiveComponent->OnInteractEndDelegate.BindUObject(this, &AHandset::OnInteractEnd);
 	InteractiveComponent->Type = EInteractiveType::IT_Independent;
-	FlatComponent->OnModeChanged.AddUObject(this, &AHandset::OnChangeMode);
-	FlatComponent->Type = EFlatType::FT_Physic;
+	FlatComponent->OnChangeModeDelegate.AddUObject(this, &AHandset::OnChangeMode);
 }
 
 void AHandset::BeginPlay()
 {
 	Super::BeginPlay();
-	m_nState = 0;
+	state = ES_NONE;
 	if (Phone)
 	{
-		AttachToPhone();
+		BaseMode();
 	}
 }
 
-void AHandset::Tick(float DeltaSeconds)
+void AHandset::Tick(float DeltaTime)
 {
-	Super::Tick(DeltaSeconds);
-	if (m_nState == 2)
+	Super::Tick(DeltaTime);
+	if (state == ES_CALL_IN)
 	{
-		m_fTimer -= DeltaSeconds;
-		if (m_fTimer <= 0.0f)
+		soundNotifyTimer -= DeltaTime;
+		if (soundNotifyTimer <= 0.0f)
 		{
-			m_fTimer = 0.5f;
-			PlaySound(BellSound, false, true, GetCenter());
+			soundNotifyTimer = 0.5f;
+			PlaySound(BellSound, false, true);
 		}
 	}
 }
 
-void AHandset::AttachToPhone()
+void AHandset::BaseMode()
 {
 	if (Phone)
 	{
 		FlatComponent->SetMode(EFlatMode::FM_Fixed);
-		SetActorLocation(Phone->GetActorLocation() + Phone->GetActorRotation().RotateVector(Phone->HandsetDeltaLocation));
-		SetActorRotation(Phone->GetActorRotation() + Phone->HandsetDeltaRotation);
-		if (InteractiveComponent->bInteract)
+		SetActorLocation(Phone->GetActorLocation() + Phone->GetActorRotation().RotateVector(Phone->HandsetDeltaLocation), false, nullptr, ETeleportType::TeleportPhysics);
+		SetActorRotation(Phone->GetActorRotation() + Phone->HandsetDeltaRotation, ETeleportType::TeleportPhysics);
+		InteractiveComponent->SetInteract(nullptr, false);
+	}
+}
+
+bool AHandset::OnApply(AActor* pApplyMaker, AFlatActor* pTarget, UPrimitiveComponent* pComponent)
+{
+	if (pApplyMaker && pApplyMaker->IsA<AHuman>())
+	{
+		APhone* pPhone = Cast<APhone>(pTarget);
+		if (pPhone && pPhone == Phone)
 		{
-			InteractiveComponent->bInteract = false;
-			InteractiveComponent->OnInteractEnd.ExecuteIfBound(nullptr);
+			BaseMode();
+			return true;
 		}
-		m_nState = 0;
 	}
+	return false;
 }
 
-bool AHandset::OnApply(AActor* pActor, AFlatActor* pTarget, UPrimitiveComponent* pComponent)
+void AHandset::OnInteractBegin(AActor* pInteractMaker)
 {
-	if (!pActor->GetClass()->IsChildOf<AHuman>())
+	AHandset* pOther = Phone && Phone->RelationPhone ? Phone->RelationPhone->Handset : nullptr;
+	if (pOther && pOther->state == ES_NONE)
 	{
-		return false;
-	}
-	APhone* pPhone = Cast<APhone>(pTarget);
-	if (!pPhone)
-	{
-		return false;
-	}
-	if (pPhone != Phone)
-	{
-		return false;
-	}
-	AttachToPhone();
-	return true;
-}
-
-void AHandset::OnInteract(AActor* pActor)
-{
-	if (!Phone || !Phone->RelationPhone || !Phone->RelationPhone->Handset || Phone->RelationPhone->Handset->m_nState != 0)
-	{
-		AudioComponent->SetSound(BusySound);
-		m_nState = 4;
+		AudioComponent->SetSound(CallSound);
+		state = ES_CALL_OUT;
+		pOther->AudioComponent->SetSound(pOther->BellSound.Sound);
+		pOther->AudioComponent->Play();
+		pOther->state = ES_CALL_IN;
+		pOther->soundNotifyTimer = RandFloat(0.5f);
 	}
 	else
 	{
-		AudioComponent->SetSound(CallSound);
-		m_nState = 1;
-		Phone->RelationPhone->Handset->AudioComponent->SetSound(Phone->RelationPhone->Handset->BellSound.Sound);
-		Phone->RelationPhone->Handset->AudioComponent->Play();
-		Phone->RelationPhone->Handset->m_nState = 2;
-		m_fTimer = FMath::FRand() * 0.5f;
+		AudioComponent->SetSound(BusySound);
+		state = ES_ERROR;
 	}
 	AudioComponent->Play();
 }
 
-void AHandset::OnInteractEnd(AActor* pActor)
+void AHandset::OnInteractEnd(AActor* pInteractMaker)
 {
-	if (m_nState == 1)
+	AHandset* pOther = Phone && Phone->RelationPhone ? Phone->RelationPhone->Handset : nullptr;
+	if (state == ES_CALL_OUT && pOther)
 	{
 		AudioComponent->Stop();
-		Phone->RelationPhone->Handset->AudioComponent->Stop();
-		Phone->RelationPhone->Handset->m_nState = 0;
-		m_nState = 0;
-		return;
+		pOther->AudioComponent->Stop();
+		pOther->state = ES_NONE;
+		state = ES_NONE;
 	}
-	if (m_nState == 4)
+	if (state == ES_ERROR)
 	{
 		AudioComponent->Stop();
-		m_nState = 0;
-		return;
+		state = ES_NONE;
 	}
-	if (m_nState == 3)
+	if (state == ES_SAY && pOther)
 	{
-		m_nState = 0;
-		Phone->RelationPhone->Handset->InteractiveComponent->bInteract = false;
-		Phone->RelationPhone->Handset->m_nState = 0;
+		state = ES_NONE;
+		pOther->InteractiveComponent->bInteract = false;
+		pOther->state = ES_NONE;
 	}
 }
 
-void AHandset::OnChangeMode(EFlatMode OldMode, EFlatMode NewMode)
+void AHandset::OnChangeMode(EFlatMode oldMode, EFlatMode newMode)
 {
-	if ((NewMode == EFlatMode::FM_HumanHand || NewMode == EFlatMode::FM_SosedHand) && m_nState == 2)
+	if ((newMode == EFlatMode::FM_HumanHand || newMode == EFlatMode::FM_SosedHand) && state == ES_CALL_IN)
 	{
-		m_nState = 3;
+		state = ES_SAY;
 		AudioComponent->Stop();
-		Phone->RelationPhone->Handset->AudioComponent->Stop();
-		Phone->RelationPhone->Handset->m_nState = 3;
-		Phone->RelationPhone->Handset->InteractiveComponent->bInteract = true;
+		AHandset* pOther = Phone->RelationPhone->Handset;
+		pOther->AudioComponent->Stop();
+		pOther->state = ES_SAY;
+		InteractiveComponent->bInteract = true;
 	}
 }
+
+#if WITH_EDITOR
+void AHandset::PreEditChange(UProperty* e)
+{
+	if (e && e->GetFName() == TEXT("Phone") && Phone && Phone->Handset == this)
+	{
+		Phone->Handset = nullptr;
+	}
+	Super::PreEditChange(e);
+}
+
+void AHandset::PostEditChangeProperty(FPropertyChangedEvent& e)
+{
+	if (e.Property && e.Property->GetFName() == TEXT("Phone"))
+	{
+		if (Phone)
+		{
+			Phone->Handset = this;
+		}
+		BaseMode();
+	}
+	Super::PostEditChangeProperty(e);
+}
+#endif

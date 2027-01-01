@@ -1,122 +1,119 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Flour.h"
-#include "Gameplay/FootPrint.h"
+#include "Framework/Util.h"
 #include "Gameplay/Human/Human.h"
-#include "Gameplay/Objects/Components/FlatComponent.h"
+
+bool AFootPrint::IsScannerVisible(FScanResult& Result, ASosed* pSosed)
+{
+	if (!m_pParentActor->IsChangeState())
+	{
+		return false;
+	}
+	m_pParentActor->ChangeState(CS_CHANGE1);
+	Result.m_fValue = m_pParentActor->GetSuspicion();
+	Result.m_vPos = GetActorLocation();
+	Result.m_eType = FScanResult::FOOTPRINT;
+	Result.m_pObject = m_pParentActor;
+	Result.m_vVisiblePoint = GetActorLocation();
+	return true;
+}
 
 AFlour::AFlour()
-	: m_nMaxPoints(10)
-	, m_nLimitFootPrints(50)
-	, m_fStepPoints(50.0f)
-	, m_pCharacter(nullptr)
 {
+	m_nMaxPoints = 10;
+	m_nLimitFootPrints = 50;
+	m_fStepPoints = 50.0f;
+	m_pCharacter = nullptr;
 	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Root"));
 	StaticMeshComponent->SetCanEverAffectNavigation(false);
 	RootComponent = StaticMeshComponent;
 	FlatComponent->Type = EFlatType::FT_Physic;
-	m_bInSosedHand = true;
+	SetIgnoreScanner(true);
+}
+
+void AFlour::BeginPlay()
+{
+	Super::BeginPlay();
+}
+
+void AFlour::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+	if (m_nCurPoint < m_nMaxPoints && m_pCharacter && m_nLimitFootPrints > 0)
+	{
+		const FVector vPos = m_pCharacter->GetActorLocation() + FVector(0.0f, 0.0f, m_pCharacter->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * -0.9f);
+		const FVector vLastPos = m_FootPrints.Num() == 0 ? GetActorLocation() : m_FootPrints.Last()->GetActorLocation();
+		if (FVector::Dist(vLastPos, vPos) > m_fStepPoints)
+		{
+			AFootPrint* pFootPrint = GetWorld()->SpawnActor<AFootPrint>();
+			pFootPrint->SetParentObject(this);
+			pFootPrint->SetActorLocation(vPos);
+			m_FootPrints.Add(pFootPrint);
+			--m_nLimitFootPrints;
+			++m_nCurPoint;
+			if (!IsChangeState())
+			{
+				ChangeState(CS_CHANGE1);
+			}
+			DrawDebugBox(GetWorld(), vPos, FVector(10.0f, 10.0f, 10.0f), FColor::Red, false, 10.0f);
+		}
+	}
 }
 
 void AFlour::BeginDestroy()
 {
 	Super::BeginDestroy();
-	m_FootPrints.Reset();
-}
-
-void AFlour::Tick(float DeltaSeconds)
-{
-	Super::Tick(DeltaSeconds);
-	if (m_nPoints < m_nMaxPoints && m_pCharacter && m_nLimitFootPrints > 0)
-	{
-		// the character's feet
-		const FVector vFeet = m_pCharacter->GetActorLocation() + FVector(0.0f, 0.0f, m_pCharacter->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * -0.9f);
-		const FVector vLast = m_FootPrints.Num() == 0 ? GetActorLocation() : m_FootPrints.Last()->GetActorLocation();
-		if (FVector::Dist(vLast, vFeet) > m_fStepPoints)
-		{
-			FActorSpawnParameters Params;
-			AFootPrint* pFootPrint = GetWorld()->SpawnActor<AFootPrint>(Params);
-			pFootPrint->m_pFlatActor = this;
-			pFootPrint->SetActorLocation(vFeet);
-			m_FootPrints.Add(pFootPrint);
-			m_nLimitFootPrints--;
-			m_nPoints++;
-			if (m_nChangeStates == 0)
-			{
-				m_nChangeStates = 1;
-			}
-			// (the original draws a red debug box here, 10 x 10 x 10 for 10 seconds; nothing in its Shipping build)
-		}
-	}
+	m_FootPrints.Empty();
 }
 
 void AFlour::RefreshGameData()
 {
-	// the character is out of it, the footprints forgotten
-	if (m_pCharacter)
+	AHuman* pHuman = Cast<AHuman>(m_pCharacter);
+	if (pHuman)
 	{
-		AHuman* pHuman = Cast<AHuman>(m_pCharacter);
-		if (pHuman)
-		{
-			if (pHuman->m_pFlour)
-			{
-				pHuman->m_pFlour->m_nPoints = pHuman->m_pFlour->m_nMaxPoints;
-				pHuman->m_pFlour->m_pCharacter = nullptr;
-			}
-			pHuman->m_pFlour = nullptr;
-		}
+		pHuman->SetFlour(nullptr);
 	}
-	m_FootPrints.Reset();
-	m_nPoints = m_nMaxPoints;
-	m_pCharacter = nullptr;
+	m_FootPrints.Empty();
+	ResetPutFootPrint();
 	if (m_nLimitFootPrints < 1)
 	{
 		Destroy();
 	}
 }
 
-FVector AFlour::GetLastPoint()
+void AFlour::ResetPutFootPrint()
 {
-	FVector vLocation = GetActorLocation();
-	if (m_FootPrints.Num() > 0)
-	{
-		vLocation = m_FootPrints.Last()->GetActorLocation();
-	}
-	return vLocation;
-}
-
-// Into the flour: no footprints while in it
-void AFlour::BeginOverlapCharacter(ACharacter* Character)
-{
-	if (m_pCharacter)
-	{
-		AHuman* pHuman = Cast<AHuman>(m_pCharacter);
-		if (pHuman)
-		{
-			if (pHuman->m_pFlour)
-			{
-				pHuman->m_pFlour->m_nPoints = pHuman->m_pFlour->m_nMaxPoints;
-				pHuman->m_pFlour->m_pCharacter = nullptr;
-			}
-			pHuman->m_pFlour = nullptr;
-		}
-	}
-	m_nPoints = m_nMaxPoints;
+	m_nCurPoint = m_nMaxPoints;
 	m_pCharacter = nullptr;
 }
 
-// Out of the flour: the footprints start
+FVector AFlour::GetPosLastFootPrint() const
+{
+	FVector vPos = GetActorLocation();
+	if (m_FootPrints.Num() > 0)
+	{
+		vPos = m_FootPrints.Last()->GetActorLocation();
+	}
+	return vPos;
+}
+
+void AFlour::BeginOverlapCharacter(ACharacter* Character)
+{
+	if (AHuman* pHuman = Cast<AHuman>(m_pCharacter))
+	{
+		pHuman->SetFlour(nullptr);
+	}
+	ResetPutFootPrint();
+}
+
 void AFlour::EndOverlapCharacter(ACharacter* Character)
 {
-	m_nPoints = 0;
+	m_nCurPoint = 0;
 	m_pCharacter = Character;
-	AHuman* pHuman = Cast<AHuman>(Character);
-	if (pHuman)
+	if (AHuman* pHuman = Cast<AHuman>(Character))
 	{
-		if (pHuman->m_pFlour)
-		{
-			pHuman->m_pFlour->m_nPoints = pHuman->m_pFlour->m_nMaxPoints;
-			pHuman->m_pFlour->m_pCharacter = nullptr;
-		}
-		pHuman->m_pFlour = this;
+		pHuman->SetFlour(this);
 	}
 }

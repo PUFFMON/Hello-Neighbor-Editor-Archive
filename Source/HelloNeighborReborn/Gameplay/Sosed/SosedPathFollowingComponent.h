@@ -1,17 +1,14 @@
-// USosedPathFollowingComponent: size 0x3C0 in the original build, class flags 0x20B00084, config Engine
-
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
 #pragma once
 
-#include "HNTypes.h"
+#include "HelloNeighborReborn.h"
+#include "Navigation/PathFollowingComponent.h"
 #include "SosedPathFollowingComponent.generated.h"
 
+class AActor;
 class UCharacterMovementComponent;
+class UNavMovementComponent;
 
-DECLARE_MULTICAST_DELEGATE_TwoParams(FSosedMoveSegment, int32, FNavPathSharedPtr&);
-DECLARE_MULTICAST_DELEGATE_OneParam(FSosedMoveBlocked, const FHitResult&);
-
-// The Neighbor's path following: broadcasts OnMoveSegment when a path segment starts and OnMoveBlocked when something
-// blocks the way, and keeps the character movement component
 UCLASS()
 class HELLONEIGHBORREBORN_API USosedPathFollowingComponent : public UPathFollowingComponent
 {
@@ -20,21 +17,16 @@ class HELLONEIGHBORREBORN_API USosedPathFollowingComponent : public UPathFollowi
 public:
 	USosedPathFollowingComponent();
 
+	virtual void SetMoveSegment(int32 SegmentStartIndex) override;
 	virtual void SetMovementComponent(UNavMovementComponent* MoveComp) override;
 	virtual void OnActorBump(AActor* SelfActor, AActor* OtherActor, FVector NormalImpulse, const FHitResult& Hit) override;
-	// Broadcasts OnMoveBlocked
 	virtual void OnMoveBlockedBy(const FHitResult& BlockingImpact) override;
-
-	// A path segment starts (its start index, the path)
-	FSosedMoveSegment OnMoveSegment;   // 0x390
-	// Something blocks the way
-	FSosedMoveBlocked OnMoveBlocked;   // 0x400
-
-	// Broadcasts OnMoveSegment
-	virtual void SetMoveSegment(int32 SegmentStartIndex) override;
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnSetMoveSegment, int32, FNavPathSharedPtr const&);
+	FOnSetMoveSegment OnSetMoveSegment;
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnMoveBlock, FHitResult const&);
+	FOnMoveBlock OnMoveBlock;
 
 protected:
 	UPROPERTY(Transient)
-	UCharacterMovementComponent* CharacterMoveComponent;   // 0x470
-
+	UCharacterMovementComponent* CharacterMoveComponent;
 };

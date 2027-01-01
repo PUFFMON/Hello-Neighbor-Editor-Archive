@@ -1,15 +1,15 @@
-// AFloors: size 0x500 in the original build, class flags 0x20900080, config Engine
-
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
 #pragma once
 
+#include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/FlatActor.h"
 #include "Floors.generated.h"
 
+class AActor;
 class AElevator;
-class UActionComponent;
+class UPrimitiveComponent;
 class UStaticMeshComponent;
 
-// The floor panel of an elevator: placed on the elevator (its panel delta), its four buttons call it to a floor
 UCLASS()
 class HELLONEIGHBORREBORN_API AFloors : public AFlatActor
 {
@@ -18,49 +18,29 @@ class HELLONEIGHBORREBORN_API AFloors : public AFlatActor
 public:
 	AFloors();
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Floor")
+	UStaticMeshComponent* StaticMeshComponent;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Floor")
+	UStaticMeshComponent* Button1Component;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Floor")
+	UStaticMeshComponent* Button2Component;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Floor")
+	UStaticMeshComponent* Button3Component;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Floor")
+	UStaticMeshComponent* Button4Component;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Floor")
+	AElevator* Elevator;
+
 	virtual void BeginPlay() override;
-	virtual void Tick(float DeltaSeconds) override;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UStaticMeshComponent* StaticMeshComponent;   // 0x4C8
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UStaticMeshComponent* Button1Component;   // 0x4D0
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UStaticMeshComponent* Button2Component;   // 0x4D8
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UStaticMeshComponent* Button3Component;   // 0x4E0
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UStaticMeshComponent* Button4Component;   // 0x4E8
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UActionComponent* ActionComponent;   // 0x4F0
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	AElevator* Elevator;   // 0x4F8
+	virtual void Tick(float DeltaTime) override;
 
 private:
-	// The button of a floor (0-3)
-	UStaticMeshComponent* GetButton(int32 Index)
-	{
-		if (Index == 0)
-		{
-			return Button1Component;
-		}
-		if (Index == 1)
-		{
-			return Button2Component;
-		}
-		if (Index == 2)
-		{
-			return Button3Component;
-		}
-		return Button4Component;
-	}
+	UStaticMeshComponent* GetButtonComponent(int32 index);
 
-	// A button is pressed: the elevator (switched on and powered, stopped) goes to its floor
-	void OnAction(AActor* pActor, UPrimitiveComponent* pComponent);
+	virtual void OnAction(AActor* pActionMaker, UPrimitiveComponent* SpecialComponent) override;
 };

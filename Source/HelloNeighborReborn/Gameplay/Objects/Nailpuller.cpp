@@ -1,45 +1,33 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Nailpuller.h"
+#include "Framework/Util.h"
 #include "Gameplay/Objects/Nail.h"
 #include "Gameplay/Objects/Window.h"
 #include "Gameplay/Objects/Components/ApplyComponent.h"
-#include "Gameplay/Objects/Components/FlatComponent.h"
 
 ANailpuller::ANailpuller()
 {
 	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticMeshComponent"));
 	RootComponent = StaticMeshComponent;
 	StaticMeshComponent->SetCanEverAffectNavigation(false);
-	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Ignore);
-	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
-	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel3, ECR_Ignore);
 	ApplyComponent = CreateDefaultSubobject<UApplyComponent>(TEXT("ApplyComponent"));
-	ApplyComponent->OnApply.BindUObject(this, &ANailpuller::OnApply);
+	ApplyComponent->OnApplyDelegate.BindUObject(this, &ANailpuller::OnApply);
 	FlatComponent->Type = EFlatType::FT_Physic;
 }
 
-void ANailpuller::BeginPlay()
+bool ANailpuller::OnApply(AActor* pApplyMaker, AFlatActor* pTarget, UPrimitiveComponent* pComponent)
 {
-	Super::BeginPlay();
-}
-
-void ANailpuller::Tick(float DeltaSeconds)
-{
-	Super::Tick(DeltaSeconds);
-}
-
-bool ANailpuller::OnApply(AActor* pActor, AFlatActor* pFlat, UPrimitiveComponent* pComponent)
-{
-	ANail* pNail = Cast<ANail>(pFlat);
-	if (pNail)
+	if (ANail* pNail = Cast<ANail>(pTarget))
 	{
-		pNail->Empty();
+		pNail->Eject();
 		return false;
 	}
-	AWindow* pWindow = Cast<AWindow>(pFlat);
+	AWindow* pWindow = Cast<AWindow>(pTarget);
 	if (pWindow && pWindow->bBoarded)
 	{
-		PlaySound(ActionSound, true, true, GetCenter());
+		PlaySound(ActionSound, true, true);
 		pWindow->SetBoarded(false);
 	}
 	return false;

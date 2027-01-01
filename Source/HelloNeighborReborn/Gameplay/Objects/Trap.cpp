@@ -1,18 +1,21 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Trap.h"
+#include "Framework/Util.h"
 #include "Gameplay/Human/Human.h"
-#include "Gameplay/Objects/Components/ActionComponent.h"
 #include "Gameplay/Objects/Components/AttacherComponent.h"
 #include "Gameplay/Objects/Components/FlatComponent.h"
+#include "Gameplay/Objects/Door.h"
 #include "Gameplay/Sosed/Sosed.h"
 #include "Gameplay/Sosed/Behaviors/Base/Behavior.h"
 
 ATrap::ATrap()
-	: m_eState(TS_OPEN)
-	, m_pGrabObject(NULL)
-	, m_pGrabCharacter(NULL)
-	, m_pOpener(NULL)
 {
+	m_eState = TS_OPEN;
+	m_pGrabObject = nullptr;
+	m_pGrabCharacter = nullptr;
+	m_pChargeCharacter = nullptr;
 	BaseMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BaseMesh"));
 	BaseMesh->SetCanEverAffectNavigation(false);
 	RootComponent = BaseMesh;
@@ -20,19 +23,7 @@ ATrap::ATrap()
 	LeftPart->AttachToComponent(BaseMesh, FAttachmentTransformRules::KeepRelativeTransform);
 	RightPart = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("RightPart"));
 	RightPart->AttachToComponent(BaseMesh, FAttachmentTransformRules::KeepRelativeTransform);
-	ActionComponent = CreateDefaultSubobject<UActionComponent>(TEXT("ActionComponent"));
-	ActionComponent->OnAction.BindUObject(this, &ATrap::OnAction);
 	FlatComponent->Type = EFlatType::FT_Physic;
-}
-
-void ATrap::BeginPlay()
-{
-	Super::BeginPlay();
-}
-
-void ATrap::Tick(float DeltaSeconds)
-{
-	Super::Tick(DeltaSeconds);
 }
 
 AFlatActor* ATrap::GetGrabObject() const
@@ -40,38 +31,43 @@ AFlatActor* ATrap::GetGrabObject() const
 	return m_pGrabObject;
 }
 
-TEnumAsByte<ETrapState> ATrap::GetTrapState() const
+ETrapState ATrap::GetTrapState() const
 {
 	return m_eState;
 }
 
 bool ATrap::IsGrabActor(AActor* Actor) const
 {
-	if (m_eState == TS_CLOSE)
+	if (Actor == this || !IsPostBeginPlay() || m_eState == TS_CLOSE)
 	{
 		return false;
 	}
-	// the Neighbor only while he attacks
 	ASosed* pSosed = ASosed::FindSosed();
 	if (Actor == pSosed && pSosed->GetState() != ENeighborState::NS_ATTACK)
 	{
 		return false;
 	}
-	// not what the Neighbor carries
-	for (TMap<ESosedSocket, AFlatActor*>::TConstIterator It(pSosed->m_Objects); It; ++It)
+	if (Actor == (AActor*)pSosed->GetFlashlight())
 	{
-		if (It.Value() == Actor)
+		return false;
+	}
+	for (const auto& Pair : pSosed->GetSockets())
+	{
+		if (Pair.Value == Actor)
 		{
 			return false;
 		}
 	}
-	return true;
+	if (Actor->GetRootComponent() && Actor->GetRootComponent()->Mobility != EComponentMobility::Movable)
+	{
+		return false;
+	}
+	return !Actor->IsA<ADoor>();
 }
 
 void ATrap::SetGrabObject(AActor* Object)
 {
 	bool bNotify = true;
-	// the Neighbor let go: unnoticed
 	if (!Object && m_pGrabCharacter && m_pGrabCharacter->IsA<ASosed>())
 	{
 		bNotify = false;
@@ -84,7 +80,7 @@ void ATrap::SetGrabObject(AActor* Object)
 	}
 	else if (!Object)
 	{
-		AttacherComponent->AttachTo(NULL);
+		AttacherComponent->Detach();
 	}
 	else
 	{
@@ -92,7 +88,7 @@ void ATrap::SetGrabObject(AActor* Object)
 		ASosed* pSosed = ASosed::FindSosed();
 		if (Object == pHuman)
 		{
-			pHuman->MakeTrapped(this);
+			pHuman->Mantrap(this);
 		}
 		else if (Object == pSosed)
 		{
@@ -102,7 +98,7 @@ void ATrap::SetGrabObject(AActor* Object)
 	}
 	if (bNotify)
 	{
-		m_nChangeStates ^= 1;
+		ChangeState(CS_CHANGE1);
 	}
 	PlaySound(Sound, true, bNotify, GetCenter());
 }
@@ -112,33 +108,99 @@ void ATrap::SetTrapState(ETrapState NewState)
 	m_eState = NewState;
 }
 
-bool ATrap::CheckEnable(ACharacter* pCharacter)
+bool ATrap::Charge(ACharacter* pChargeCharacter)
 {
 	if (m_eState == TS_CLOSE)
 	{
-		m_pOpener = pCharacter;
+		m_pChargeCharacter = pChargeCharacter;
 		m_eState = TS_OPENING;
-		if (pCharacter == AHuman::FindHuman())
+		if (pChargeCharacter == AHuman::FindHuman())
 		{
-			m_nChangeStates ^= 1;
+			ChangeState(CS_CHANGE1);
 		}
+		m_vChargePos = GetActorLocation();
 		return true;
+	}
+	if (m_eState == TS_OPEN)
+	{
+		m_pChargeCharacter = pChargeCharacter;
+		m_vChargePos = GetActorLocation();
 	}
 	return false;
 }
 
-void ATrap::OnAction(AActor* pActor, UPrimitiveComponent* pComponent)
+void ATrap::ChargeNeighbor(ASosed* pNeighbor)
 {
-	ACharacter* pCharacter = Cast<ACharacter>(pActor);
-	if (m_eState == TS_CLOSE)
+	m_pChargeCharacter = pNeighbor;
+	m_vChargePos = GetActorLocation();
+	if (m_eState == TS_CLOSE || m_eState == TS_GRAB)
 	{
-		m_pOpener = pCharacter;
 		m_eState = TS_OPENING;
-		if (pCharacter == AHuman::FindHuman())
+	}
+}
+
+void ATrap::Load(const FJsonObject* pJsonObject)
+{
+	if (!pJsonObject)
+	{
+		return;
+	}
+	Super::Load(pJsonObject);
+	int32 nState = 0;
+	if (pJsonObject->TryGetNumberField(TEXT("TrapState"), nState) && nState != m_eState)
+	{
+		if (m_eState == TS_OPEN)
 		{
-			m_nChangeStates ^= 1;
+			m_eState = TS_CLOSING;
 		}
-		SetActorRotation(FRotator(0.0f, 0.0f, 0.0f));
+		else if (m_eState == TS_CLOSE)
+		{
+			m_eState = TS_OPENING;
+		}
+	}
+	FString srName;
+	if (pJsonObject->TryGetStringField(TEXT("GrabObject"), srName))
+	{
+		// lifts the caught thing, so it falls into the trap again
+		AFlatActor* pActor = FindActorByName<AFlatActor>(srName);
+		if (pActor)
+		{
+			pActor->SetActorLocation(pActor->GetActorLocation() + FVector(0.0f, 0.0f, 130.0f));
+		}
+	}
+	bool bChargeSosed = false;
+	pJsonObject->TryGetBoolField(TEXT("ChargeSosed"), bChargeSosed);
+	JSON::GetJsonValue(pJsonObject, TEXT("ChargePos"), m_vChargePos);
+	if (bChargeSosed)
+	{
+		m_pChargeCharacter = ASosed::FindSosed();
+	}
+}
+
+void ATrap::Save(FJsonObject* pJsonObject) const
+{
+	if (!pJsonObject)
+	{
+		return;
+	}
+	Super::Save(pJsonObject);
+	if (m_eState <= TS_CLOSE)
+	{
+		pJsonObject->SetNumberField(TEXT("TrapState"), (double)m_eState);
+	}
+	if (m_pGrabObject)
+	{
+		pJsonObject->SetStringField(TEXT("GrabObject"), m_pGrabObject->GetName());
+	}
+	pJsonObject->SetBoolField(TEXT("ChargeSosed"), Cast<ASosed>(m_pChargeCharacter) != nullptr);
+	JSON::SetJsonValue(pJsonObject, TEXT("ChargePos"), m_vChargePos);
+}
+
+void ATrap::OnAction(AActor* pActionMaker, UPrimitiveComponent* SpecialComponent)
+{
+	if (Charge(Cast<ACharacter>(pActionMaker)))
+	{
+		SetActorRotation(FRotator::ZeroRotator);
 		SetActorLocation(GetActorLocation() + FVector(0.0f, 0.0f, 10.0f));
 	}
 }

@@ -1,49 +1,92 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "HelloNeighborRebornGameMode.h"
 #include "Analytics.h"
 #include "Interfaces/IAnalyticsProvider.h"
-#include "Framework/FlatStatics.h"
-#include "Framework/GraphicSettings.h"
-#include "Gameplay/LogicVolume.h"
+#include "Framework/Util.h"
 #include "Gameplay/Human/Human.h"
 #include "Gameplay/Objects/FlatActor.h"
 #include "Gameplay/Objects/Components/FlatComponent.h"
-#include "Gameplay/Objects/Components/HelperComponent.h"
-
-FString AHelloNeighborRebornGameMode::s_LoadName;
+#include "Settings/GraphicSettings.h"
+#include "Settings/RecoveryData.h"
 
 AHelloNeighborRebornGameMode::AHelloNeighborRebornGameMode()
-	: m_pGraphicSettings(nullptr)
-	, m_bInvertMouseY(false)
-	, m_fSensivityMouse(1.0f)
 {
+	m_pGraphicSettings = nullptr;
+	m_pRecoveryData = nullptr;
+	m_bInvertMouseY = false;
+	m_fSensivityMouse = 1.0f;
+	m_eDayMode = EDayMode::Day;
+	m_eLanguage = ELanguage::Eng;
+	m_bSaveCurrentLevel = true;
+	m_bRandomDayMode = false;
 }
 
 void AHelloNeighborRebornGameMode::BeginPlay()
 {
 	Super::BeginPlay();
 	m_pGraphicSettings = NewObject<UGraphicSettings>();
-	// (the Google Analytics plugin the original configures is not part of the project: then there is no provider, which
-	// the original build does not check)
+	m_pRecoveryData = NewObject<URecoveryData>();
+	m_pRecoveryData->Init(this);
 	TSharedPtr<IAnalyticsProvider> Provider = FAnalytics::Get().GetDefaultConfiguredProvider();
 	if (Provider.IsValid())
 	{
 		Provider->StartSession();
 	}
-	m_nState = 0;
-	m_nRestoreCount = -1;
-	m_fTime = -60.0f;
-	m_bAutoRestore = true;
 }
 
-float AHelloNeighborRebornGameMode::GetSensivityMouse()
+void AHelloNeighborRebornGameMode::Tick(float DeltaTime)
 {
-	return m_fSensivityMouse;
+	if (m_pRecoveryData && !m_pRecoveryData->IsLoadObjects())
+	{
+		m_pRecoveryData->Load(GetWorld());
+		m_pRecoveryData->PostLoad();
+	}
+	Super::Tick(DeltaTime);
+	AHuman* pHuman = AHuman::FindHuman();
+	if (pHuman && pHuman->IsDied())
+	{
+		Refresh();
+	}
 }
 
-void AHelloNeighborRebornGameMode::SetSensivityMouse(float Value)
+void AHelloNeighborRebornGameMode::Refresh()
 {
-	m_fSensivityMouse = FMath::Clamp(Value, 0.0f, 2.0f);
+	if (m_bRandomDayMode)
+	{
+		m_eDayMode = GetRandomDayMode();
+	}
+	OnRefreshDelegate.Broadcast();
+	for (TObjectIterator<AFlatActor> it; it; ++it)
+	{
+		if (it->IsActorInitialized() && it->HasActorBegunPlay())
+		{
+			it->RefreshGameData();
+			if (it->FlatComponent->bTemp)
+			{
+				it->Destroy();
+			}
+		}
+	}
+	if (m_bSaveCurrentLevel)
+	{
+		m_pRecoveryData->Save(GetWorld()->GetName(), FSaveParams());
+	}
+}
+
+void AHelloNeighborRebornGameMode::SaveLevel(FSaveParams Param)
+{
+	m_pRecoveryData->Save(GetWorld()->GetName(), Param);
+}
+
+void AHelloNeighborRebornGameMode::OpenLevel(const FName& NameScene, bool SaveScene, FSaveParams Param)
+{
+	if (SaveScene)
+	{
+		SaveLevel(Param);
+	}
+	UGameplayStatics::OpenLevel(GetWorld(), NameScene);
 }
 
 void AHelloNeighborRebornGameMode::InvertMouseY(bool Invert)
@@ -51,125 +94,48 @@ void AHelloNeighborRebornGameMode::InvertMouseY(bool Invert)
 	m_bInvertMouseY = Invert;
 }
 
-bool AHelloNeighborRebornGameMode::IsInvertMouseY()
+void AHelloNeighborRebornGameMode::SetSensivityMouse(float Value)
 {
-	return m_bInvertMouseY;
+	m_fSensivityMouse = FMath::Clamp(Value, 0.5f, 2.0f);
 }
 
-void AHelloNeighborRebornGameMode::LoadGame(const FString& Name)
+EDayMode AHelloNeighborRebornGameMode::GetDayMode() const
 {
-	s_LoadName = Name;
-	GetWorld()->GetFirstPlayerController()->RestartLevel();
+	return m_eDayMode;
 }
 
-void AHelloNeighborRebornGameMode::LoadGameName(const FString& Name)
+void AHelloNeighborRebornGameMode::SetDayMode(EDayMode Mode)
 {
-	s_LoadName = Name;
+	m_eDayMode = Mode;
 }
 
-// Objects in the player's or the Neighbor's hands or in the inventory, or in no-visibility volumes, stay where they are
-void AHelloNeighborRebornGameMode::RestoreLevel()
+EDayMode AHelloNeighborRebornGameMode::GetRandomDayMode() const
 {
-	OnRestoreLevel.Broadcast();
-	for (TGameObjectIterator<AFlatActor> It; It; ++It)
+	EDayMode Mode;
+	do
 	{
-		AFlatActor* pFlat = *It;
-		if (pFlat->IsActorInitialized() && pFlat->HasActorBegunPlay())
-		{
-			pFlat->RefreshGameData();
-			if (pFlat->GetFlatComponent()->m_bDestroyOnRestore)
-			{
-				pFlat->Destroy();
-			}
-			else if (pFlat->GetFlatComponent()->Restore == EFlatRestore::FR_Always
-				&& pFlat->GetFlatComponent()->Mode != EFlatMode::FM_Inventory
-				&& pFlat->GetFlatComponent()->Mode != EFlatMode::FM_HumanHand
-				&& pFlat->GetFlatComponent()->Mode != EFlatMode::FM_SosedHand
-				&& pFlat->GetFlatComponent()->Mode != EFlatMode::FM_SosedBelt
-				&& !ALogicVolume::Check(EVolumeType::VT_NoVisible, pFlat->GetCenter()))
-			{
-				pFlat->GetHelperComponent()->TransformSet(0, true);
-			}
-		}
+		Mode = (EDayMode)FMath::RandRange(0, 3);
 	}
-	m_nRestoreCount++;
+	while (Mode == m_eDayMode);
+	return Mode;
 }
 
-// The first Tick after LoadGame reads the saved game: the number of objects, then for each its name and the state its
-// helper component wrote (the placement slots and the state of its components); the level then restores. Otherwise
-// the level restores itself when the player was caught.
-void AHelloNeighborRebornGameMode::Tick(float DeltaSeconds)
+void AHelloNeighborRebornGameMode::SetLanguage(ELanguage Language)
 {
-	Super::Tick(DeltaSeconds);
-	if (s_LoadName.Len() > 0)
-	{
-		FString FileName = s_LoadName;
-		s_LoadName = TEXT("");
-		TArray<uint8> Data;
-		if (FFileHelper::LoadFileToArray(Data, *FileName))
-		{
-			FMemoryReader Reader(Data, true);
-			Reader.Seek(0);
-			int32 nCount;
-			Reader << nCount;
-			TArray<FString> readNames;
-			for (int32 i = 0; i < nCount; i++)
-			{
-				FString name;
-				Reader << name;
-				check(readNames.Find(name) < 0);
-				readNames.Add(name);
-				AFlatActor* pObject = UFlatStatics::FindActor(name);
-
-				check(pObject != NULL);
-				pObject->GetHelperComponent()->ReadState(Reader);
-			}
-			RestoreLevel();
-		}
-	}
-	else
-	{
-		m_fTime += DeltaSeconds;
-		AHuman* pHuman = AHuman::FindHuman();
-		if (pHuman && pHuman->IsDead() && m_bAutoRestore)
-		{
-			RestoreLevel();
-		}
-	}
+	m_eLanguage = Language;
 }
 
-void AHelloNeighborRebornGameMode::Save(const FString& Path)
+void AHelloNeighborRebornGameMode::NewGame()
 {
-	FBufferArchive Ar;
-	int32 nCount = 0;
-	for (TGameObjectIterator<AFlatActor> It; It; ++It)
-	{
-		if (It->IsActorInitialized() && !It->GetFlatComponent()->m_bDestroyOnRestore)
-		{
-			nCount++;
-		}
-	}
-	Ar << nCount;
-	for (TGameObjectIterator<AFlatActor> It; It; ++It)
-	{
-		if (It->IsActorInitialized() && !It->GetFlatComponent()->m_bDestroyOnRestore)
-		{
-			FString Name = It->GetFName().ToString();
-			Ar << Name;
-			It->GetHelperComponent()->WriteState(Ar);
-		}
-	}
-	FFileHelper::SaveArrayToFile(Ar, *Path);
-	Ar.FlushCache();
-	Ar.Empty();
+	m_pRecoveryData->DeleteSaveFile();
 }
 
-bool AHelloNeighborRebornGameMode::IsAutoRestore()
+void AHelloNeighborRebornGameMode::SaveCurrentLevel(bool Save)
 {
-	return m_bAutoRestore;
+	m_bSaveCurrentLevel = Save;
 }
 
-void AHelloNeighborRebornGameMode::SetAutoRestore(bool bAutoRestore)
+void AHelloNeighborRebornGameMode::SetRandomDayMode(bool Random)
 {
-	m_bAutoRestore = bAutoRestore;
+	m_bRandomDayMode = Random;
 }

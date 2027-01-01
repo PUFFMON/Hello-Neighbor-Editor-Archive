@@ -1,11 +1,12 @@
-// AVideoCamera: size 0x580 in the original build, class flags 0x20900080, config Engine
-
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
 #pragma once
 
+#include "HelloNeighborReborn.h"
+#include "Gameplay/Objects/Components/FlatComponent.h"
 #include "Gameplay/Objects/Electric.h"
-#include "Gameplay/Objects/Camera.h"
 #include "VideoCamera.generated.h"
 
+class AActor;
 class AHuman;
 class APawn;
 class UMaterialInterface;
@@ -13,9 +14,6 @@ class UParticleSystemComponent;
 class UScannerComponent;
 class UStaticMeshComponent;
 
-// The Neighbor's video camera: hung on a holder (SetPoint) and powered, its scanner sees the player and it rings
-// (Sound every m_fIntervalSound seconds, the Neighbor hears every sight at the player); a physics object knocks it
-// down (broken: it smokes while powered)
 UCLASS()
 class HELLONEIGHBORREBORN_API AVideoCamera : public AElectric
 {
@@ -23,81 +21,66 @@ class HELLONEIGHBORREBORN_API AVideoCamera : public AElectric
 
 public:
 	AVideoCamera();
-
 	virtual void BeginPlay() override;
-	virtual void Tick(float DeltaSeconds) override;
-	virtual void GoToInventory(AHuman* pHuman) override;
+	virtual void Tick(float DeltaTime) override;
+	virtual void Load(const FJsonObject* pJsonObject) override;
+	virtual void Save(FJsonObject* pJsonObject) const override;
+	const FVector& GetObservationPoint() const { return m_vObservationPoint; }
+	void SetObservationPoint(const FVector& vPoint);
 
-	// Hangs the camera looking at a point (switched on)
-	void SetPoint(const FVector& Point);
-	// Hangs the camera as it is (switched on)
-	void Rehang();
-	// The smoke (while broken and powered)
-	void UpdateState();
+	UFUNCTION(BlueprintPure, Category = "VideoCamera", meta = (DisplayName = "IsBroken"))
+	bool IsBroken() const { return m_bBroken; }
 
-protected:
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UStaticMeshComponent* StaticMeshComponent;   // 0x4E0
+	void SetBroken(bool bBroken);
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UParticleSystemComponent* SmokeComponent;   // 0x4E8
+	UFUNCTION(BlueprintPure, Category = "VideoCamera", meta = (DisplayName = "IsGrab"))
+	bool IsGrab() const { return m_bGrab; }
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UMaterialInterface* MaterialOff;   // 0x4F0
+	virtual void Grab(AActor* pGrabObject) override;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UScannerComponent* ScannerComponent;   // 0x4F8
+	UFUNCTION(BlueprintImplementableEvent, Category = "HelloNeighbor")
+	void CreateHolderCamera(AActor*& HolderCamera);
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FSound Sound;   // 0x500
+	void SetHolder(AActor* pHolder);
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float m_fIntervalSound;   // 0x510
+	UFUNCTION(BlueprintImplementableEvent, Category = "HelloNeighbor", meta = (DisplayName = "OnChangeCamera"))
+	void OnChangeCamera();
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	uint8 m_bRenderScanner : 1;   // 0x514 mask 0x1
-
-public:
-	AHuman* m_pHuman;   // 0x518
-	// The holder the Neighbor hung the camera on (UBehSetCamera)
-	AActor* m_pHolderCamera;   // 0x520
-	// The point the camera looks at
-	FVector m_vPoint;   // 0x528
-	// Knocked down by a physics object (the Neighbor hangs it again when he checks it); taken by the player
-	uint8 m_bBroken : 1;   // 0x534 mask 0x1
-	uint8 m_bTaken : 1;   // 0x534 mask 0x2
-	// Until the next ring
-	float m_fSoundTime;   // 0x538
-	ECameraState m_eState;   // 0x53C
-	// Saved in the placement slots with the state (not set by this version)
-	FVector m_vDirection;   // 0x540
-	// Not used by this version
-	float m_fTimer;   // 0x54C
-	bool m_bSeeHuman;   // 0x550
-	ECameraState m_eSavedState[2];   // 0x554
-	FVector m_vSavedDirection[2];   // 0x55C
-
-	// 0x574 - 0x580: padding
-	uint8 Pad_574[0xC];
 
 private:
-	void OnHit(AActor* pOther, const FVector& NormalImpulse, const FHitResult& Hit);
-	void OnChangeMode(EFlatMode OldMode, EFlatMode NewMode);
-	// Placement slots and saved games, bound to the helper component
-	void OnTransformCheck(int32 Index, bool* pResult);
-	void OnTransformSave(int32 Index);
-	void OnTransformSet(int32 Index, bool bInstant);
-	void OnWriteState(FArchive& Ar);
-	void OnReadState(FArchive& Ar);
-
-
-protected:
-	// It was knocked down or taken: the blueprint
-	UFUNCTION(BlueprintImplementableEvent, Category = "Default")
-	void OnChangeCamera();   // flags 0x08080800, parms 0x0
-
-private:
-	// The scanner sees the player
 	UFUNCTION()
-	void OnSeePawn(APawn* pOtherPawn);   // flags 0x00040401, parms 0x8
+	void OnSeePawn(APawn* pOtherPawn);
+
+	void OnHit(AActor* pActor, const FVector& normalImpulse, const FHitResult& hit);
+
+protected:
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "VideoCamera")
+	UStaticMeshComponent* StaticMeshComponent;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "VideoCamera")
+	UParticleSystemComponent* SmokeComponent;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "VideoCamera")
+	UMaterialInterface* MaterialOff;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "VideoCamera", meta = (DisplayName = "Scanner Component"))
+	UScannerComponent* ScannerComponent;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "VideoCamera")
+	FSound Sound;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "VideoCamera", meta = (DisplayName = "IntervalSound"))
+	float m_fIntervalSound;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "VideoCamera", meta = (DisplayName = "RenderScanner"))
+	uint8 m_bRenderScanner:1;
+
+
+private:
+	AHuman* m_pHuman;
+	AActor* m_pHolder;
+	FVector m_vObservationPoint;
+	bool m_bBroken;
+	bool m_bGrab;
+	float m_fTimerIntervalSound;
 };

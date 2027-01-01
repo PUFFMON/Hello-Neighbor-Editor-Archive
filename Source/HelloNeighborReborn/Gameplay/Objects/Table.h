@@ -1,13 +1,14 @@
-// ATable: size 0x690 in the original build, class flags 0x20900080, config Engine
-
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
 #pragma once
 
+#include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Stand.h"
 #include "Table.generated.h"
 
+class AActor;
 class UHideHumanComponent;
+class UPrimitiveComponent;
 
-// A table with drawers (AStand parts): the player can hide under it
 UCLASS()
 class HELLONEIGHBORREBORN_API ATable : public AStand
 {
@@ -16,10 +17,10 @@ class HELLONEIGHBORREBORN_API ATable : public AStand
 public:
 	ATable();
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UHideHumanComponent* HideHumanComponent;   // 0x688
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Table")
+	UHideHumanComponent* HideHumanComponent;
+
 
 private:
-	// Bound to ActionComponent: the table itself hides the player, the parts open and close
-	void OnAction(AActor* pActor, UPrimitiveComponent* pComponent);
+	virtual void OnAction(AActor* pActionMaker, UPrimitiveComponent* SpecialComponent) override;
 };

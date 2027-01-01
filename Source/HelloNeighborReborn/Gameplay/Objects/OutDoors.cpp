@@ -1,24 +1,27 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/OutDoors.h"
-#include "AI/Navigation/NavLinkProxy.h"
-#include "Gameplay/Objects/Components/FlatComponent.h"
+#include "Framework/Util.h"
+#include "Gameplay/Sosed/NavArea_Elevator.h"
+
+static void BlockCharacters(UPrimitiveComponent* pComponent)
+{
+	pComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Block);
+	pComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+	pComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel2, ECR_Block);
+}
 
 AOutDoors::AOutDoors()
 {
 	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticMeshComponent"));
 	RootComponent = StaticMeshComponent;
-	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Block);
-	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
-	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel2, ECR_Block);
+	BlockCharacters(StaticMeshComponent);
 	Door1Component = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Door1Component"));
-	Door1Component->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Block);
-	Door1Component->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
-	Door1Component->SetCollisionResponseToChannel(ECC_GameTraceChannel2, ECR_Block);
+	BlockCharacters(Door1Component);
 	Door1Component->AttachToComponent(StaticMeshComponent, FAttachmentTransformRules::KeepRelativeTransform);
 	Door2Component = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Door2Component"));
-	Door2Component->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Block);
-	Door2Component->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
-	Door2Component->SetCollisionResponseToChannel(ECC_GameTraceChannel2, ECR_Block);
+	BlockCharacters(Door2Component);
 	Door2Component->AttachToComponent(StaticMeshComponent, FAttachmentTransformRules::KeepRelativeTransform);
 	FlatComponent->Type = EFlatType::FT_Movable;
 }
@@ -26,104 +29,118 @@ AOutDoors::AOutDoors()
 void AOutDoors::BeginPlay()
 {
 	Super::BeginPlay();
-	m_vDoor1Start = Door1Component->GetRelativeTransform().GetLocation();
-	m_vDoor2Start = Door2Component->GetRelativeTransform().GetLocation();
-	m_fProgress = 1.0f;
-	m_nState = 1;
-	m_pNavLink = nullptr;
-	UpdateNavigation();
+	door1CloseLocation = Door1Component->GetRelativeTransform().GetLocation();
+	door2CloseLocation = Door2Component->GetRelativeTransform().GetLocation();
+	alpha = 1.0f;
+	state = ES_CLOSED;
+	pLinkProxy = nullptr;
+	UpdatePathProxys();
 }
 
-void AOutDoors::Tick(float DeltaSeconds)
+void AOutDoors::Tick(float DeltaTime)
 {
-	Super::Tick(DeltaSeconds);
-	if (m_nState == 3)
+	Super::Tick(DeltaTime);
+	if (state == ES_CLOSING)
 	{
-		m_fProgress += DeltaSeconds;
-		if (m_fProgress < 1.0f)
+		alpha += DeltaTime;
+		if (alpha >= 1.0f)
 		{
-			Door1Component->SetRelativeLocation(FMath::Lerp(m_vDoor1Start + Door1OpenDelta, m_vDoor1Start, m_fProgress));
-			Door2Component->SetRelativeLocation(FMath::Lerp(m_vDoor2Start + Door2OpenDelta, m_vDoor2Start, m_fProgress));
-		}
-		else
-		{
-			m_fProgress = 1.0f;
-			m_nState = 1;
-			Door1Component->SetRelativeLocation(m_vDoor1Start);
-			Door2Component->SetRelativeLocation(m_vDoor2Start);
+			alpha = 1.0f;
+			state = ES_CLOSED;
 		}
 	}
-	else if (m_nState == 2)
+	else if (state == ES_OPENING)
 	{
-		m_fProgress -= DeltaSeconds;
-		if (m_fProgress > 0.0f)
+		alpha -= DeltaTime;
+		if (alpha <= 0.0f)
 		{
-			Door1Component->SetRelativeLocation(FMath::Lerp(m_vDoor1Start + Door1OpenDelta, m_vDoor1Start, m_fProgress));
-			Door2Component->SetRelativeLocation(FMath::Lerp(m_vDoor2Start + Door2OpenDelta, m_vDoor2Start, m_fProgress));
+			alpha = 0.0f;
+			state = ES_OPENED;
 		}
-		else
-		{
-			m_nState = 0;
-			m_fProgress = 0.0f;
-			Door1Component->SetRelativeLocation(m_vDoor1Start + Door1OpenDelta);
-			Door2Component->SetRelativeLocation(m_vDoor2Start + Door2OpenDelta);
-			UpdateNavigation();
-		}
+	}
+	else
+	{
+		return;
+	}
+	Door1Component->SetRelativeLocation(door1CloseLocation + Door1OpenDelta * (1.0f - alpha));
+	Door2Component->SetRelativeLocation(door2CloseLocation + Door2OpenDelta * (1.0f - alpha));
+	if (state == ES_OPENED)
+	{
+		UpdatePathProxys();
 	}
 }
 
-void AOutDoors::UpdateNavigation()
+void AOutDoors::UpdatePathProxys()
 {
-	if (m_nState == 0)
+	if (state == ES_OPENED)
 	{
-		if (!m_pNavLink)
+		if (pLinkProxy)
 		{
-			// the floor 100 in front of the doors (500 down at most): a link through them, 60 to both sides
-			FHitResult Hit;
-			FCollisionQueryParams Params;
-			if (GetWorld()->LineTraceSingleByChannel(Hit, StaticMeshComponent->Bounds.GetBox().GetCenter() + GetActorRotation().Vector() * 100.0f, StaticMeshComponent->Bounds.GetBox().GetCenter() + GetActorRotation().Vector() * 100.0f - FVector(0.0f, 0.0f, 500.0f), ECC_PhysicsBody, Params))
+			return;
+		}
+		const FVector Forward = GetActorRotation().Vector();
+		const FVector Center = StaticMeshComponent->Bounds.GetBox().GetCenter();
+		FCollisionQueryParams params;
+		FHitResult hit;
+		const FVector Start = Center + Forward * 100.0f;
+		if (GetWorld()->LineTraceSingleByChannel(hit, Start, Start - FVector(0.0f, 0.0f, 500.0f), ECC_PhysicsBody, params))
+		{
+			pLinkProxy = GetWorld()->SpawnActor<ANavLinkProxy>();
+			pLinkProxy->GetRootComponent()->AttachToComponent(StaticMeshComponent, FAttachmentTransformRules::KeepRelativeTransform);
+			// The middle of the door way, on its floor.
+			FBox Box = StaticMeshComponent->Bounds.GetBox();
+			for (int32 i = 0; i < 3; ++i)
 			{
-				m_pNavLink = GetWorld()->SpawnActor<ANavLinkProxy>();
-				m_pNavLink->GetRootComponent()->AttachToComponent(StaticMeshComponent, FAttachmentTransformRules::KeepRelativeTransform);
-				// at the bottom of the frame and the doors (the loop starts at Z: only the heights take the doors in)
-				FBox Box = StaticMeshComponent->Bounds.GetBox();
-				for (int32 i = 2; i < 3; i++)
-				{
-					Box.Min[i] = FMath::Min(Box.Min[i], Door1Component->Bounds.GetBox().Min[i]);
-					Box.Max[i] = FMath::Max(Box.Max[i], Door1Component->Bounds.GetBox().Max[i]);
-					Box.Min[i] = FMath::Min(Box.Min[i], Door2Component->Bounds.GetBox().Min[i]);
-					Box.Max[i] = FMath::Max(Box.Max[i], Door2Component->Bounds.GetBox().Max[i]);
-				}
-				FVector Center = Box.GetCenter();
-				Center.Z = Box.Min.Z;
-				m_pNavLink->SetActorRelativeLocation(StaticMeshComponent->ComponentToWorld.Inverse().TransformPosition(Center));
-				m_pNavLink->PointLinks[0].Left = FVector(0.0f, -60.0f, 15.0f);
-				m_pNavLink->PointLinks[0].Right = FVector(0.0f, 60.0f, 15.0f);
+				Box.Min[i] = FMath::Min(Door1Component->Bounds.GetBox().Min[i], Box.Min[i]);
+				Box.Max[i] = FMath::Max(Door1Component->Bounds.GetBox().Max[i], Box.Max[i]);
+				Box.Min[i] = FMath::Min(Door2Component->Bounds.GetBox().Min[i], Box.Min[i]);
+				Box.Max[i] = FMath::Max(Door2Component->Bounds.GetBox().Max[i], Box.Max[i]);
 			}
+			const FVector Point((Box.Min.X + Box.Max.X) * 0.5f, (Box.Min.Y + Box.Max.Y) * 0.5f, Box.Min.Z);
+			pLinkProxy->SetActorRelativeLocation(StaticMeshComponent->ComponentToWorld.InverseTransformPosition(Point));
+			pLinkProxy->PointLinks[0].Left = FVector(0.0f, -60.0f, 15.0f);
+			pLinkProxy->PointLinks[0].Right = FVector(0.0f, 60.0f, 15.0f);
 		}
 	}
-	else if (m_pNavLink)
+	else if (pLinkProxy)
 	{
-		m_pNavLink->Destroy();
-		m_pNavLink = NULL;
+		pLinkProxy->Destroy();
+		pLinkProxy = nullptr;
 	}
 }
+
+void AOutDoors::Open()
+{
+	if (state == ES_CLOSED || state == ES_CLOSING)
+	{
+		state = ES_OPENING;
+	}
+}
+
+void AOutDoors::Close()
+{
+	if (state == ES_OPENED || state == ES_OPENING)
+	{
+		state = ES_CLOSING;
+	}
+}
+
 bool AOutDoors::IsClosed()
 {
-	return m_nState == 1;
+	return state == ES_CLOSED;
 }
 
-bool AOutDoors::IsClosing()
+bool AOutDoors::IsOpened()
 {
-	return m_nState == 3;
-}
-
-bool AOutDoors::IsOpen()
-{
-	return m_nState == 0;
+	return state == ES_OPENED;
 }
 
 bool AOutDoors::IsOpening()
 {
-	return m_nState == 2;
+	return state == ES_OPENING;
+}
+
+bool AOutDoors::IsClosing()
+{
+	return state == ES_CLOSING;
 }

@@ -1,16 +1,16 @@
-// ANailpuller: size 0x4F0 in the original build, class flags 0x20900080, config Engine
-
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
 #pragma once
 
+#include "HelloNeighborReborn.h"
+#include "Gameplay/Objects/Components/FlatComponent.h"
 #include "Gameplay/Objects/FlatActor.h"
 #include "Nailpuller.generated.h"
 
-class AFlatActor;
+class AActor;
 class UApplyComponent;
 class UPrimitiveComponent;
 class UStaticMeshComponent;
 
-// A nailpuller: applied to a nail it pulls it out; to a boarded window, it takes the boards off
 UCLASS()
 class HELLONEIGHBORREBORN_API ANailpuller : public AFlatActor
 {
@@ -19,19 +19,16 @@ class HELLONEIGHBORREBORN_API ANailpuller : public AFlatActor
 public:
 	ANailpuller();
 
-	virtual void BeginPlay() override;
-	virtual void Tick(float DeltaSeconds) override;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Nailpuller")
+	UStaticMeshComponent* StaticMeshComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UStaticMeshComponent* StaticMeshComponent;   // 0x4C8
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Nailpuller")
+	UApplyComponent* ApplyComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UApplyComponent* ApplyComponent;   // 0x4D0
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Nailpuller")
+	FSound ActionSound;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FSound ActionSound;   // 0x4D8
 
 private:
-	bool OnApply(AActor* pActor, AFlatActor* pFlat, UPrimitiveComponent* pComponent);
-
+	bool OnApply(AActor* pApplyMaker, AFlatActor* pTarget, UPrimitiveComponent* pComponent);
 };

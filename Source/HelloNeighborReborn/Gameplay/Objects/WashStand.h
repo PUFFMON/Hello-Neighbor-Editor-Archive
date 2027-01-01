@@ -1,19 +1,17 @@
-// AWashStand: size 0x4F0 in the original build, class flags 0x20900080, config Engine
-
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
 #pragma once
 
+#include "HelloNeighborReborn.h"
+#include "Gameplay/HelpStruct.h"
 #include "Gameplay/Objects/FlatActor.h"
 #include "WashStand.generated.h"
 
-class AActor;
-class UActionComponent;
+class ACharacter;
 class UAnimNotify;
 class UAnimSequenceBase;
 class UAnimationAsset;
-class UPrimitiveComponent;
 class UStaticMeshComponent;
 
-// A wash stand: the Neighbor washes his hands at it (the blueprint plays the animations)
 UCLASS()
 class HELLONEIGHBORREBORN_API AWashStand : public AFlatActor
 {
@@ -21,33 +19,34 @@ class HELLONEIGHBORREBORN_API AWashStand : public AFlatActor
 
 public:
 	AWashStand();
-
 	virtual void BeginPlay() override;
-	virtual void Tick(float DeltaSeconds) override;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly)
-	UStaticMeshComponent* StaticMeshComponent;   // 0x4C8
+	UFUNCTION(BlueprintPure, Category = "WashStand", meta = (DisplayName = "GetWaterTapState"))
+	ETumblerState GetWaterTapState() const { return m_eWaterTapState; }
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UActionComponent* ActionComponent;   // 0x4D0
+	UFUNCTION(BlueprintCallable, Category = "WashStand", meta = (DisplayName = "SetWaterTapState"))
+	void SetWaterTapState(ETumblerState State, ACharacter* Character);
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* AnimWashStart;   // 0x4D8
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "WashStand")
+	UStaticMeshComponent* StaticMeshComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* AnimWashLoop;   // 0x4E0
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ActorAnimation", meta = (DisplayName = "WashStart"))
+	UAnimationAsset* AnimWashStart;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* AnimWashEnd;   // 0x4E8
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ActorAnimation", meta = (DisplayName = "WashLoop"))
+	UAnimationAsset* AnimWashLoop;
 
-private:
-	void OnAction(AActor* pActor, UPrimitiveComponent* pComponent);
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ActorAnimation", meta = (DisplayName = "WashEnd"))
+	UAnimationAsset* AnimWashEnd;
 
-public:
-	UFUNCTION(BlueprintImplementableEvent, Category = "Default")
-	void EventAction(AActor* pActionMaker, UPrimitiveComponent* SpecialComponent);   // flags 0x08020800, parms 0x10
+	UFUNCTION(BlueprintImplementableEvent, Category = "HelloNeighbor")
+	void EventAnimNotify(const UAnimNotify* AnimNotify, UAnimSequenceBase* Animation);
 
-public:
-	UFUNCTION(BlueprintImplementableEvent, Category = "Default")
-	void EventAnimNotify(const UAnimNotify* AnimNotify, UAnimSequenceBase* Animation);   // flags 0x08020800, parms 0x10
+
+protected:
+	UFUNCTION(BlueprintImplementableEvent, Category = "HelloNeighbor", meta = (DisplayName = "OnChangeWaterTapState"))
+	void OnChangeWaterTapState(ETumblerState NewState);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "WashStand", meta = (DisplayName = "WaterTapState"))
+	ETumblerState m_eWaterTapState;
 };

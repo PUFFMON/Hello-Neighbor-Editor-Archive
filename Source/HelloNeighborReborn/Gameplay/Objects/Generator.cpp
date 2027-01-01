@@ -1,6 +1,9 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Generator.h"
-#include "Gameplay/Objects/Components/FlatComponent.h"
+#include "Framework/Util.h"
+#include "Gameplay/Objects/Components/ElectricComponent.h"
 
 AGenerator::AGenerator()
 {
@@ -15,33 +18,33 @@ AGenerator::AGenerator()
 
 void AGenerator::BeginPlay()
 {
-	AFlatActor::BeginPlay();
-	m_bPlaying = false;
+	Super::BeginPlay();
+	working = false;
 }
 
-void AGenerator::Tick(float DeltaSeconds)
+void AGenerator::Tick(float DeltaTime)
 {
-	AFlatActor::Tick(DeltaSeconds);
-	if (m_bPlaying)
+	Super::Tick(DeltaTime);
+	if (working)
 	{
-		m_fTimer -= DeltaSeconds;
-		if (m_fTimer <= 0.0f)
+		timer -= DeltaTime;
+		if (timer <= 0.0f)
 		{
-			m_fTimer = fmodf(m_fTimer, 0.5f) + 0.5f;
+			timer = FMath::Fmod(timer, 0.5f) + 0.5f;
 		}
 	}
 }
 
-void AGenerator::FillSound()
+void AGenerator::ElectricityOn()
 {
 	AudioComponent->SetSound(LoopSound.Sound);
 	AudioComponent->Play();
-	m_bPlaying = true;
-	m_fTimer = FMath::FRand() * 0.5f;
+	working = true;
+	timer = RandFloat(0.5f);
 }
 
-void AGenerator::EmptySound()
+void AGenerator::ElectricityOff()
 {
 	AudioComponent->Stop();
-	m_bPlaying = false;
+	working = false;
 }

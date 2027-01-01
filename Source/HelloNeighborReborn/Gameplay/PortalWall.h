@@ -1,18 +1,16 @@
-// APortalWall: size 0x3D8 in the original build, class flags 0x20900080, config Engine
-
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
 #pragma once
 
-#include "HNTypes.h"
+#include "HelloNeighborReborn.h"
 #include "PortalWall.generated.h"
 
 class AHuman;
 class APortalCamera;
 class UArrowComponent;
 class UMaterialInstanceDynamic;
+class UProperty;
 class UTextureRenderTarget2D;
 
-// A wall showing the view behind another wall (ToWall, through an APortalCamera rendering into the wall's material);
-// the player walking into it comes out at ToWall
 UCLASS()
 class HELLONEIGHBORREBORN_API APortalWall : public AStaticMeshActor
 {
@@ -21,31 +19,32 @@ class HELLONEIGHBORREBORN_API APortalWall : public AStaticMeshActor
 public:
 	APortalWall();
 
-	virtual void BeginPlay() override;
-	virtual void Tick(float DeltaSeconds) override;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PortalWall")
+	UArrowComponent* ArrowComponent;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PortalWall")
+	APortalWall* ToWall;
+
 	virtual void Destroyed() override;
-
-	// A location in front of this wall moved to the same place in front of ToWall
-	FVector TeleportLocation(const FVector& Location);
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UArrowComponent* ArrowComponent;   // 0x398
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	APortalWall* ToWall;   // 0x3A0
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaTime) override;
+	FVector Teleport(const FVector& point);
+	FVector Teleport2(const FVector& Param);
+#if WITH_EDITOR
+	virtual void PreEditChange(UProperty* e) override;
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& e) override;
+#endif
 
 private:
 	UPROPERTY()
-	UMaterialInstanceDynamic* Material;   // 0x3A8
+	UMaterialInstanceDynamic* Material;
 
 	UPROPERTY()
-	UTextureRenderTarget2D* Texture;   // 0x3B0
+	UTextureRenderTarget2D* Texture;
 
 	UPROPERTY()
-	APortalCamera* Camera;   // 0x3B8
+	APortalCamera* Camera;
 
-	// From the player's camera rotation to the rotation of the camera behind ToWall
-	FRotator m_DeltaRotation;   // 0x3C0
-
-	AHuman* m_pHuman;   // 0x3D0
+	FRotator startRotation;
+	AHuman* pHuman;
 };

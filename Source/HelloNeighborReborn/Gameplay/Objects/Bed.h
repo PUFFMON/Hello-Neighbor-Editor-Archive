@@ -1,18 +1,16 @@
-// ABed: size 0x510 in the original build, class flags 0x20900080, config Engine
-
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
 #pragma once
 
+#include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/FlatActor.h"
 #include "Bed.generated.h"
 
-class UActionComponent;
+class AActor;
 class UAnimationAsset;
-class AHuman;
-class UHideHumanComponent;
 class UPrimitiveComponent;
+class USceneComponent;
 class UStaticMeshComponent;
 
-// A bed: the player hides under it (standing low enough); the player's bed restores the level
 UCLASS()
 class HELLONEIGHBORREBORN_API ABed : public AFlatActor
 {
@@ -20,40 +18,48 @@ class HELLONEIGHBORREBORN_API ABed : public AFlatActor
 
 public:
 	ABed();
+	virtual bool IsSave() const { return false; }
+	FVector GetCharacterPointPos() const { return CharacterPoint->GetComponentLocation(); }
+	float GetSpeedCharacterMove() const { return m_fSpeedCharacterMove; }
 
-	virtual void BeginPlay() override;
-	virtual void Tick(float DeltaSeconds) override;
+protected:
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bed")
+	UStaticMeshComponent* StaticMeshComponent;
 
-	// The player stands low enough to get under the bed
-	bool CheckHuman(AHuman* pHuman);
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bed", meta = (DisplayName = "CharacterPoint"))
+	USceneComponent* CharacterPoint;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UStaticMeshComponent* StaticMeshComponent;   // 0x4C8
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bed", meta = (DisplayName = "SpeedCharacterMove"))
+	float m_fSpeedCharacterMove;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UActionComponent* ActionComponent;   // 0x4D0
+	bool m_bUnderBed;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UHideHumanComponent* HideHumanComponent;   // 0x4D8
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bed|Animation")
+	UAnimationAsset* AnimSitDown;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	bool bPlayerBed;   // 0x4E0 mask 0xFF
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bed|Animation")
+	UAnimationAsset* AnimStandUp;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* AnimSitDown;   // 0x4E8
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bed|Animation")
+	UAnimationAsset* AnimSleep;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* AnimStandUp;   // 0x4F0
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bed|Animation")
+	UAnimationAsset* AnimLayDown;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* AnimSleep;   // 0x4F8
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bed|Animation")
+	UAnimationAsset* AnimWeakUp;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* AnimLayDown;   // 0x500
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bed|Animation")
+	UAnimationAsset* AnimUnderBed;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* AnimWeakUp;   // 0x508
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bed|Animation")
+	UAnimationAsset* AnimFoundUnderBed;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bed|Animation")
+	UAnimationAsset* AnimNotFoundUnderBed;
+
 
 private:
-	void OnAction(AActor* pActor, UPrimitiveComponent* pComponent);
+	virtual void OnAction(AActor* pActionMaker, UPrimitiveComponent* SpecialComponent) override;
 };

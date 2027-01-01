@@ -1,54 +1,66 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Door.h"
+#include "Framework/Util.h"
 #include "AI/Navigation/NavLinkProxy.h"
 #include "AI/Navigation/NavigationSystem.h"
-#include "Kismet/GameplayStatics.h"
 #include "Gameplay/Human/Human.h"
-#include "Gameplay/Sosed/Navigation/NavArea_Block.h"
-#include "Gameplay/Sosed/Navigation/NavArea_Door.h"
-#include "Gameplay/Sosed/Navigation/NavArea_DoorWithBucket.h"
-#include "Gameplay/Sosed/Navigation/NavArea_DoorWithChair.h"
 #include "Gameplay/Objects/Bucket.h"
 #include "Gameplay/Objects/Chair.h"
-#include "Gameplay/Objects/Components/ActionComponent.h"
 #include "Gameplay/Sosed/Sosed.h"
+#include "Gameplay/Sosed/NavArea_Block.h"
+#include "Gameplay/Sosed/NavArea_Door.h"
+#include "Gameplay/Sosed/NavArea_DoorWithBucket.h"
+#include "Gameplay/Sosed/NavArea_DoorWithChair.h"
 
 ADoor::ADoor()
-	: m_eState(EDoorState::DS_CLOSE)
-	, m_fDefaultForce(400000.0f)
-	, m_pBlockChair(nullptr)
-	, m_bLock(false)
-	, m_pNavLink(nullptr)
-	, m_nCountPass(0)
-	, m_pPawn(nullptr)
-	, m_fBlockTime(0.0f)
 {
+	m_eState = EDoorState::DS_CLOSE;
+	m_fDefaultForce = 400000.0f;
+	m_pBlockChair = nullptr;
+	m_bLock = false;
+	m_pNavLinkProxy = nullptr;
+	m_nCountPass = 0;
+	m_pActionCharacter = nullptr;
+	m_fTimeBlock = 0.0f;
+
 	Casing = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Casing"));
 	RootComponent = Casing;
-	// the box: the player entering it (OnBeginOverlap)
+
 	BoxComponent = CreateDefaultSubobject<UBoxComponent>(TEXT("CountPass"));
 	BoxComponent->SetCollisionResponseToAllChannels(ECR_Ignore);
 	BoxComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel3, ECR_Overlap);
 	BoxComponent->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
 	BoxComponent->OnComponentBeginOverlap.AddDynamic(this, &ADoor::OnBeginOverlap);
-	// the bound: the Neighbor at the door (OnBoundBeginOverlap, OnBoundEndOverlap)
+
 	BoundComponent = CreateDefaultSubobject<UBoxComponent>(TEXT("Bound"));
 	BoundComponent->SetCollisionResponseToAllChannels(ECR_Ignore);
 	BoundComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Overlap);
 	BoundComponent->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
 	BoundComponent->OnComponentBeginOverlap.AddDynamic(this, &ADoor::OnBoundBeginOverlap);
 	BoundComponent->OnComponentEndOverlap.AddDynamic(this, &ADoor::OnBoundEndOverlap);
-	ActionComponent = CreateDefaultSubobject<UActionComponent>(TEXT("ActionComponent"));
-	ActionComponent->OnAction.BindUObject(this, &ADoor::OnAction);
-	// the two ends of the nav link
+
+	IntersectComponent = CreateDefaultSubobject<UBoxComponent>(TEXT("Intersect"));
+	IntersectComponent->SetCollisionResponseToAllChannels(ECR_Ignore);
+	IntersectComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Overlap);
+	IntersectComponent->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
+	IntersectComponent->OnComponentBeginOverlap.AddDynamic(this, &ADoor::OnIntersectBeginOverlap);
+	IntersectComponent->OnComponentEndOverlap.AddDynamic(this, &ADoor::OnIntersectEndOverlap);
+
 	LeftPointLinkProxy = CreateDefaultSubobject<USceneComponent>(TEXT("LeftPointLinkProxy"));
 	LeftPointLinkProxy->SetRelativeLocation(FVector(50.0f, 50.0f, -50.0f));
 	LeftPointLinkProxy->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
+
 	RightPointLinkProxy = CreateDefaultSubobject<USceneComponent>(TEXT("RightPointLinkProxy"));
 	RightPointLinkProxy->SetRelativeLocation(FVector(-50.0f, -50.0f, -50.0f));
 	RightPointLinkProxy->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
+
 	KeyHole = CreateDefaultSubobject<USceneComponent>(TEXT("KeyHole"));
 	KeyHole->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
+
+	TrapPoint = CreateDefaultSubobject<USceneComponent>(TEXT("TrapPoint"));
+	TrapPoint->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
 }
 
 void ADoor::BeginPlay()
@@ -56,51 +68,156 @@ void ADoor::BeginPlay()
 	Super::BeginPlay();
 	m_vDirectionOpen.Normalize();
 	m_fCurrentForce = m_fDefaultForce;
-	UWorld* pWorld = GetWorld();
+	UWorld* const pWorld = GetWorld();
 	if (pWorld)
 	{
-		FActorSpawnParameters Params;
-		m_pNavLink = pWorld->SpawnActor<ANavLinkProxy>(Params);
-		m_pNavLink->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
-		m_pNavLink->PointLinks[0].AreaClass = UNavArea_Door::StaticClass();
-		m_pNavLink->PointLinks[0].SnapRadius = 40.0f;
-		m_pNavLink->PointLinks[0].Direction = ENavLinkDirection::BothWays;
-		m_pNavLink->PointLinks[0].Left = LeftPointLinkProxy->RelativeLocation;
-		m_pNavLink->PointLinks[0].Right = RightPointLinkProxy->RelativeLocation;
-		UNavigationSystem::UpdateActorInNavOctree(*m_pNavLink);
+		// the walking link for the neighbor through the doorway
+		FActorSpawnParameters SpawnParams;
+		m_pNavLinkProxy = pWorld->SpawnActor<ANavLinkProxy>(SpawnParams);
+		m_pNavLinkProxy->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
+		m_pNavLinkProxy->PointLinks[0].SetAreaClass(UNavArea_Door::StaticClass());
+		m_pNavLinkProxy->PointLinks[0].SnapRadius = 40.0f;
+		m_pNavLinkProxy->PointLinks[0].Direction = ENavLinkDirection::BothWays;
+		m_pNavLinkProxy->PointLinks[0].Left = LeftPointLinkProxy->RelativeLocation;
+		m_pNavLinkProxy->PointLinks[0].Right = RightPointLinkProxy->RelativeLocation;
+		GetWorld()->GetNavigationSystem()->UpdateActorInNavOctree(*m_pNavLinkProxy);
 	}
-	// the chair set in the editor
 	AChair* pChair = m_pBlockChair;
 	m_pBlockChair = nullptr;
-	SetBlockChair(pChair);
+	BlockChair(pChair);
 }
 
-void ADoor::Tick(float DeltaSeconds)
+void ADoor::Tick(float DeltaTime)
 {
-	Super::Tick(DeltaSeconds);
-	if (m_fBlockTime > 0.0f)
+	Super::Tick(DeltaTime);
+	if (m_fTimeBlock > 0.0f)
 	{
-		m_fBlockTime -= DeltaSeconds;
-		if (m_fBlockTime <= 0.0f)
+		m_fTimeBlock -= DeltaTime;
+		if (m_fTimeBlock <= 0.0f)
 		{
-			m_pNavLink->PointLinks[0].AreaClass = UNavArea_Door::StaticClass();
-			UNavigationSystem::UpdateActorInNavOctree(*m_pNavLink);
+			m_pNavLinkProxy->PointLinks[0].SetAreaClass(UNavArea_Door::StaticClass());
+			GetWorld()->GetNavigationSystem()->UpdateActorInNavOctree(*m_pNavLinkProxy);
 		}
 	}
 }
 
-void ADoor::SetBlockChair(AChair* pChair)
+void ADoor::Load(const FJsonObject* pJsonObject)
 {
-	if (!pChair)
+	if (!pJsonObject)
 	{
-		if (m_pBlockChair)
-		{
-			m_pBlockChair->SetDoor(nullptr);
-		}
-		m_pBlockChair = nullptr;
-		m_pNavLink->PointLinks[0].AreaClass = UNavArea_Door::StaticClass();
+		return;
 	}
-	else
+	Super::Load(pJsonObject);
+	int32 nState = 0;
+	if (pJsonObject->TryGetNumberField(TEXT("DoorState"), nState) && nState != (int32)m_eState)
+	{
+		SetForceDoorState((EDoorState)nState, nullptr);
+	}
+	bool bBucket = false;
+	if (pJsonObject->TryGetBoolField(TEXT("Bucket"), bBucket) && m_eState == EDoorState::DS_CLOSE)
+	{
+		SetBucketOnDoor();
+	}
+	pJsonObject->TryGetBoolField(TEXT("Lock"), m_bLock);
+	pJsonObject->TryGetNumberField(TEXT("CountPass"), m_nCountPass);
+}
+
+void ADoor::Save(FJsonObject* pJsonObject) const
+{
+	if (!pJsonObject)
+	{
+		return;
+	}
+	Super::Save(pJsonObject);
+	pJsonObject->SetNumberField(TEXT("DoorState"), (double)m_eState);
+	if (m_pBucket)
+	{
+		pJsonObject->SetBoolField(TEXT("Bucket"), true);
+	}
+	pJsonObject->SetBoolField(TEXT("Lock"), m_bLock);
+	pJsonObject->SetNumberField(TEXT("CountPass"), (double)m_nCountPass);
+}
+
+void ADoor::SetDoorState(EDoorState State, ACharacter* Pawn, float Force)
+{
+	if (m_eState == State)
+	{
+		return;
+	}
+	if (m_pBlockChair)
+	{
+		UGameplayStatics::PlaySoundAtLocation(GetWorld(), m_SoundDontOpen.Sound, GetActorLocation());
+		return;
+	}
+	if (m_bLock)
+	{
+		UGameplayStatics::PlaySoundAtLocation(GetWorld(), m_SoundDontOpen.Sound, GetActorLocation());
+		return;
+	}
+	m_eState = State;
+	m_fCurrentForce = Force >= 1.0f ? Force : m_fDefaultForce;
+	OnChangeDoorState(State);
+	if (Pawn)
+	{
+		m_pActionCharacter = Pawn;
+	}
+	const bool bHuman = m_pActionCharacter == AHuman::FindHuman();
+	switch (m_eState)
+	{
+	case EDoorState::DS_OPEN:
+		if (bHuman)
+		{
+			ChangeState(EChangeState::CS_CHANGE2);
+		}
+		break;
+	case EDoorState::DS_CLOSING:
+		if (bHuman)
+		{
+			ChangeState(EChangeState::CS_CHANGE2);
+		}
+		UGameplayStatics::PlaySoundAtLocation(GetWorld(), m_SoundOpenClose.Sound, GetActorLocation());
+		break;
+	case EDoorState::DS_CLOSE:
+		if (bHuman)
+		{
+			ChangeState(EChangeState::CS_CHANGE1);
+		}
+		UGameplayStatics::PlaySoundAtLocation(GetWorld(), m_SoundClutch.Sound, GetActorLocation());
+		break;
+	case EDoorState::DS_OPENING:
+		if (bHuman)
+		{
+			ChangeState(EChangeState::CS_CHANGE1);
+		}
+		UGameplayStatics::PlaySoundAtLocation(GetWorld(), m_SoundOpenClose.Sound, GetActorLocation());
+		break;
+	default:
+		break;
+	}
+	if (m_fTimeBlock > 0.0f)
+	{
+		m_fTimeBlock = 0.0f;
+		if (m_pNavLinkProxy->PointLinks[0].GetAreaClass() == UNavArea_Block::StaticClass())
+		{
+			m_pNavLinkProxy->PointLinks[0].SetAreaClass(UNavArea_Door::StaticClass());
+			GetWorld()->GetNavigationSystem()->UpdateActorInNavOctree(*m_pNavLinkProxy);
+		}
+	}
+}
+
+void ADoor::SetForceDoorState(EDoorState State, ACharacter* Pawn)
+{
+	m_eState = State;
+	OnForceChangeDoorState(State);
+	if (Pawn)
+	{
+		m_pActionCharacter = Pawn;
+	}
+}
+
+void ADoor::BlockChair(AChair* pChair)
+{
+	if (pChair)
 	{
 		if (m_eState != EDoorState::DS_CLOSE || m_pBlockChair)
 		{
@@ -108,39 +225,42 @@ void ADoor::SetBlockChair(AChair* pChair)
 		}
 		m_pBlockChair = pChair;
 		pChair->SetDoor(this);
-		m_pBlockChair->ResetLocationPoint();
-		m_pNavLink->PointLinks[0].AreaClass = UNavArea_DoorWithChair::StaticClass();
+		m_pBlockChair->ResetPositionLocationPoint();
+		m_pNavLinkProxy->PointLinks[0].SetAreaClass(UNavArea_DoorWithChair::StaticClass());
 	}
-	UNavigationSystem::UpdateActorInNavOctree(*m_pNavLink);
+	else
+	{
+		if (m_pBlockChair)
+		{
+			m_pBlockChair->SetDoor(nullptr);
+		}
+		m_pBlockChair = nullptr;
+		m_pNavLinkProxy->PointLinks[0].SetAreaClass(UNavArea_Door::StaticClass());
+	}
+	GetWorld()->GetNavigationSystem()->UpdateActorInNavOctree(*m_pNavLinkProxy);
 }
 
 void ADoor::SetBucket(ABucket* pBucket)
 {
-	if (!pBucket)
+	if (pBucket)
 	{
 		if (!m_pBucket)
 		{
-			m_pBucket = pBucket;
-			return;
+			pBucket->SetDoor(this);
+			m_pNavLinkProxy->PointLinks[0].SetAreaClass(UNavArea_DoorWithBucket::StaticClass());
+			GetWorld()->GetNavigationSystem()->UpdateActorInNavOctree(*m_pNavLinkProxy);
 		}
-		m_pBucket->m_pDoor = nullptr;
-		m_pNavLink->PointLinks[0].AreaClass = UNavArea_Door::StaticClass();
 	}
-	else
+	else if (m_pBucket)
 	{
-		if (m_pBucket)
-		{
-			m_pBucket = pBucket;
-			return;
-		}
-		pBucket->m_pDoor = this;
-		m_pNavLink->PointLinks[0].AreaClass = UNavArea_DoorWithBucket::StaticClass();
+		m_pBucket->SetDoor(nullptr);
+		m_pNavLinkProxy->PointLinks[0].SetAreaClass(UNavArea_Door::StaticClass());
+		GetWorld()->GetNavigationSystem()->UpdateActorInNavOctree(*m_pNavLinkProxy);
 	}
-	UNavigationSystem::UpdateActorInNavOctree(*m_pNavLink);
 	m_pBucket = pBucket;
 }
 
-ABucket* ADoor::TrySetBucket()
+ABucket* ADoor::SetBucketOnDoor()
 {
 	if (!m_pBucket && m_eState == EDoorState::DS_CLOSE)
 	{
@@ -154,28 +274,98 @@ ABucket* ADoor::TrySetBucket()
 	return m_pBucket;
 }
 
-void ADoor::SetBlockTime(float fTime)
+void ADoor::SetTimeBlock(float fTime)
 {
-	m_fBlockTime = fTime;
+	m_fTimeBlock = fTime;
 	if (fTime > 0.0f)
 	{
-		m_pNavLink->PointLinks[0].AreaClass = UNavArea_Block::StaticClass();
-		UNavigationSystem::UpdateActorInNavOctree(*m_pNavLink);
+		m_pNavLinkProxy->PointLinks[0].SetAreaClass(UNavArea_Block::StaticClass());
+		GetWorld()->GetNavigationSystem()->UpdateActorInNavOctree(*m_pNavLinkProxy);
 	}
 }
 
-FVector ADoor::GetFrontVector()
+void ADoor::SetLock(bool Lock)
+{
+	m_bLock = Lock;
+}
+
+void ADoor::SetCheckHit(bool bCheckHit)
+{
+	m_bChechHit = bCheckHit;
+}
+
+FVector ADoor::GetWorldDirectionOpen() const
 {
 	return GetActorRotation().RotateVector(m_vDirectionOpen);
 }
 
-bool ADoor::CheckFront(const FVector& Location)
+bool ADoor::IsOpeningSide(const FVector& vPos) const
 {
-	return (GetFrontVector() | (Location - GetActorLocation()).GetSafeNormal()) > 0.0f;
+	const FVector vDirDoor = GetWorldDirectionOpen();
+	const FVector vDirObj = (vPos - GetActorLocation()).GetSafeNormal();
+	return FVector::DotProduct(vDirDoor, vDirObj) > 0.0f;
 }
 
-// A sound at the door when it cannot be opened; else the blueprint
-void ADoor::OnAction(AActor* pActor, UPrimitiveComponent* pComponent)
+void ADoor::OnBeginOverlap(UPrimitiveComponent* OverlappedComp, AActor* Other, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& OverlapInfo)
+{
+	if (!Other || Other != AHuman::FindHuman())
+	{
+		return;
+	}
+	++m_nCountPass;
+	if (m_pSosed && m_pSosed->GetState() == ENeighborState::NS_ATTACK && !m_pSosed->IsDublicateObject(this))
+	{
+		// The neighbor will come back and put a bucket on the door the player fled through.
+		FScanResult Scan;
+		Scan.m_eType = FScanResult::DOOR;
+		Scan.m_pObject = this;
+		UNeighborTask* Task = new UNeighborTask(Scan);
+		Task->m_bResetPatrul = true;
+		Task->m_eStatus = UNeighborTask::STATUS_SETBUCKET;
+		m_pSosed->InsertTask(EGroupTask::GROUP_BUG_ATTACK_TRAPS, Task);
+	}
+}
+
+void ADoor::OnBoundBeginOverlap(UPrimitiveComponent* OverlappedComp, AActor* Other, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& OverlapInfo)
+{
+	if (Other && Other == m_pSosed)
+	{
+		AHuman* pHuman = AHuman::FindHuman();
+		if (pHuman)
+		{
+			pHuman->m_FearParams.m_pOverlapDoor = this;
+		}
+	}
+}
+
+void ADoor::OnBoundEndOverlap(UPrimitiveComponent* OverlappedComp, AActor* Other, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex)
+{
+	if (Other && Other == m_pSosed)
+	{
+		AHuman* pHuman = AHuman::FindHuman();
+		if (pHuman)
+		{
+			pHuman->m_FearParams.m_pOverlapDoor = nullptr;
+		}
+	}
+}
+
+void ADoor::OnIntersectBeginOverlap(UPrimitiveComponent* OverlappedComp, AActor* Other, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& OverlapInfo)
+{
+	OnBeginIntersect.Broadcast(this, Other);
+}
+
+void ADoor::OnIntersectEndOverlap(UPrimitiveComponent* OverlappedComp, AActor* Other, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex)
+{
+	OnEndIntersect.Broadcast(this, Other);
+	// the neighbor closes doors behind him, except while he is chasing
+	if (!m_bLock && m_eState != EDoorState::DS_CLOSE && !m_pBlockChair && m_pSosed->GetState() != ENeighborState::NS_ATTACK)
+	{
+		SetDoorState(EDoorState::DS_CLOSING, m_pSosed, 0.0f);
+	}
+}
+
+void ADoor::OnAction(AActor* pActionMaker, UPrimitiveComponent* pSpecialComponent)
 {
 	if (m_eState == EDoorState::DS_CLOSE)
 	{
@@ -191,113 +381,17 @@ void ADoor::OnAction(AActor* pActor, UPrimitiveComponent* pComponent)
 		}
 	}
 	m_fCurrentForce = m_fDefaultForce;
-	OnEventAction(pActor, pComponent);
+	OnEventAction(pActionMaker, pSpecialComponent);
 }
 
-void ADoor::SetDoorState(EDoorState State, ACharacter* Pawn, float Force)
+#if WITH_EDITOR
+void ADoor::PreEditChange(UProperty* PropertyThatWillChange)
 {
-	if (m_eState == State)
-	{
-		return;
-	}
-	if (m_pBlockChair || m_bLock)
-	{
-		UGameplayStatics::PlaySoundAtLocation(GetWorld(), m_SoundDontOpen.Sound, GetActorLocation());
-		return;
-	}
-	m_eState = State;
-	m_fCurrentForce = Force >= 1.0f ? Force : m_fDefaultForce;
-	OnChangeDoorState(State);
-	if (Pawn)
-	{
-		m_pPawn = Pawn;
-	}
-	const bool bByHuman = m_pPawn == AHuman::FindHuman();
-	switch (m_eState)
-	{
-	case EDoorState::DS_OPEN:
-		if (bByHuman)
-		{
-			ChangeState(CS_CHANGE2);
-		}
-		break;
-	case EDoorState::DS_CLOSING:
-		if (bByHuman)
-		{
-			ChangeState(CS_CHANGE2);
-		}
-		UGameplayStatics::PlaySoundAtLocation(GetWorld(), m_SoundOpenClose.Sound, GetActorLocation());
-		break;
-	case EDoorState::DS_CLOSE:
-		if (bByHuman)
-		{
-			ChangeState(CS_CHANGE1);
-		}
-		UGameplayStatics::PlaySoundAtLocation(GetWorld(), m_SoundClutch.Sound, GetActorLocation());
-		break;
-	case EDoorState::DS_OPENING:
-		if (bByHuman)
-		{
-			ChangeState(CS_CHANGE1);
-		}
-		UGameplayStatics::PlaySoundAtLocation(GetWorld(), m_SoundOpenClose.Sound, GetActorLocation());
-		break;
-	}
-	if (m_fBlockTime > 0.0f)
-	{
-		m_fBlockTime = 0.0f;
-		if (m_pNavLink->PointLinks[0].AreaClass == UNavArea_Block::StaticClass())
-		{
-			m_pNavLink->PointLinks[0].AreaClass = UNavArea_Door::StaticClass();
-			UNavigationSystem::UpdateActorInNavOctree(*m_pNavLink);
-		}
-	}
+	Super::PreEditChange(PropertyThatWillChange);
 }
 
-bool ADoor::IsActionComponent(UPrimitiveComponent* pComponent)
+void ADoor::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
-	bool bResult = true;
-	OnIsActionComponent(pComponent, bResult);
-	return bResult;
+	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
-
-// The player through the door: counted; the Neighbor chasing him sets a bucket on it later
-void ADoor::OnBeginOverlap(UPrimitiveComponent* OverlappedComp, AActor* Other, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& OverlapInfo)
-{
-	if (Other && Other == AHuman::FindHuman())
-	{
-		m_nCountPass++;
-		if (m_pSosed && m_pSosed->m_eState == ENeighborState::NS_ATTACK && !m_pSosed->HasScanTask(this))
-		{
-			FScanResult Result;
-			Result.m_pObject = this;
-			Result.m_nType = 1;
-			m_pSosed->AddScanTask(2, FScanTask(Result, 2, true));
-		}
-	}
-}
-
-// The Neighbor at the door: the player's fear
-void ADoor::OnBoundBeginOverlap(UPrimitiveComponent* OverlappedComp, AActor* Other, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& OverlapInfo)
-{
-	if (Other && Other == m_pSosed)
-	{
-		AHuman* pHuman = AHuman::FindHuman();
-		if (pHuman)
-		{
-			pHuman->m_FearParams.m_pSosedDoor = this;
-		}
-	}
-}
-
-void ADoor::OnBoundEndOverlap(UPrimitiveComponent* OverlappedComp, AActor* Other, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex)
-{
-	if (Other && Other == m_pSosed)
-	{
-		AHuman* pHuman = AHuman::FindHuman();
-		if (pHuman)
-		{
-			pHuman->m_FearParams.m_pSosedDoor = nullptr;
-		}
-	}
-}
+#endif

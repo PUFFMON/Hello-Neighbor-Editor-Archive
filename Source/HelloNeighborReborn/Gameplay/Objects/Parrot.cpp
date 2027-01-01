@@ -1,8 +1,10 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Parrot.h"
+#include "Framework/Util.h"
 #include "Gameplay/Human/Human.h"
-#include "Gameplay/Objects/Components/FlatComponent.h"
-#include "Gameplay/Room.h"
+#include "Gameplay/Sosed/Room.h"
 
 AParrot::AParrot()
 {
@@ -20,53 +22,34 @@ AParrot::AParrot()
 
 void AParrot::BeginPlay()
 {
-	AFlatActor::BeginPlay();
-	m_nState = 0;
-	m_pHuman = AHuman::FindHuman();
-	m_fRoomTime = FMath::FRand() * 0.3f;
-	m_fTimer = 0.0f;
-	m_bSameRoom = false;
+	Super::BeginPlay();
+	state = ES_NONE;
+	pHuman = AHuman::FindHuman();
+	checkTimer = RandFloat(0.3f);
+	viewTimer = 0.0f;
+	detect = false;
 	SkeletalMeshComponent->PlayAnimation(Animations.Idle, false);
 }
 
-void AParrot::PlayRandIdle()
+void AParrot::Tick(float DeltaTime)
 {
-	int32 nRand = FMath::Rand();
-	UAnimationAsset* pAnimation;
-	if (nRand % 3 == 0)
-	{
-		pAnimation = Animations.RandIdle1;
-	}
-	else if (nRand % 3 == 1)
-	{
-		pAnimation = Animations.RandIdle2;
-	}
-	else
-	{
-		pAnimation = Animations.RandIdle3;
-	}
-	SkeletalMeshComponent->PlayAnimation(pAnimation, false);
-}
-
-void AParrot::Tick(float DeltaSeconds)
-{
-	AFlatActor::Tick(DeltaSeconds);
-	if (!m_pHuman)
+	Super::Tick(DeltaTime);
+	if (!pHuman)
 	{
 		return;
 	}
-	FVector vHead = SkeletalMeshComponent->GetBoneLocation(TEXT("ORG-head"));
-	m_fRoomTime += DeltaSeconds;
-	if (m_fRoomTime >= 0.3f)
+	const FVector headLocation = SkeletalMeshComponent->GetBoneLocation(TEXT("ORG-head"));
+	checkTimer += DeltaTime;
+	if (checkTimer >= 0.3f)
 	{
-		m_fRoomTime = fmodf(m_fRoomTime, 0.3f);
-		m_bSameRoom = ARoom::FindRoom(m_pHuman->GetActorLocation()) == ARoom::FindRoom(vHead);
+		checkTimer = FMath::Fmod(checkTimer, 0.3f);
+		detect = UFlatStatics::FindRoom(headLocation) == UFlatStatics::FindRoom(pHuman->GetActorLocation());
 	}
-	if (m_nState == 0)
+	if (state == ES_NONE)
 	{
 		if (!SkeletalMeshComponent->IsPlaying())
 		{
-			if (FMath::Rand() % 4 == 0)
+			if (RandInt(4) == 0)
 			{
 				PlayRandIdle();
 			}
@@ -75,91 +58,76 @@ void AParrot::Tick(float DeltaSeconds)
 				SkeletalMeshComponent->PlayAnimation(Animations.Idle, false);
 			}
 		}
-		if (m_bSameRoom)
+		if (detect)
 		{
 			SkeletalMeshComponent->Stop();
-			m_nState = 1;
-			m_fTimer = 0.0f;
-			m_nCroaks = 0;
+			state = ES_EYE_TO_EYE;
+			viewTimer = 0.0f;
+			shoutsCount = 0;
 		}
+		return;
 	}
-	else if (m_nState == 1)
+
+	if (!SkeletalMeshComponent->IsPlaying())
 	{
-		if (!SkeletalMeshComponent->IsPlaying())
+		if (RandInt(5) == 0)
 		{
-			if (FMath::Rand() % 5 == 0)
-			{
-				PlayRandIdle();
-			}
-			else
-			{
-				SkeletalMeshComponent->PlayAnimation(Animations.Seen, false);
-			}
-		}
-		if (!m_pHuman->IsPlayerSee(vHead, this))
-		{
-			m_fTimer += DeltaSeconds;
-			if (m_fTimer >= 0.5f)
-			{
-				SkeletalMeshComponent->PlayAnimation(Animations.Croaks, false);
-				if (m_nCroaks == 0)
-				{
-					AudioComponent->SetSound(NotSeeSound.Sound);
-					AudioComponent->Play();
-					PlaySound(NotSeeSound, false, true, m_pHuman->GetActorLocation());
-				}
-				else if (m_nCroaks == 1)
-				{
-					AudioComponent->SetSound(NotSeeSound2.Sound);
-					AudioComponent->Play();
-					PlaySound(NotSeeSound2, false, true, m_pHuman->GetActorLocation());
-				}
-				else if (m_nCroaks == 2)
-				{
-					AudioComponent->SetSound(NotSeeSound3.Sound);
-					AudioComponent->Play();
-				}
-				if (m_nCroaks >= 2)
-				{
-					PlaySound(NotSeeSound3, false, true, m_pHuman->GetActorLocation());
-				}
-				m_nCroaks++;
-				m_fTimer = -0.5f;
-			}
+			PlayRandIdle();
 		}
 		else
 		{
-			if (m_fTimer < 0.0f)
-			{
-				m_fTimer += DeltaSeconds;
-				if (m_fTimer > 0.0f)
-				{
-					m_fTimer = 0.0f;
-				}
-			}
-			if (m_nCroaks > 0)
-			{
-				AudioComponent->Stop();
-				SkeletalMeshComponent->Stop();
-				m_nCroaks = 0;
-			}
-		}
-		// turns round when the player is behind it
-		FVector vToHuman = m_pHuman->GetActorLocation() - vHead;
-		vToHuman.Z = 0.0f;
-		vToHuman.Normalize();
-		FRotator Rotation = SkeletalMeshComponent->GetComponentRotation();
-		Rotation.Yaw += 90.0f;
-		if (FMath::Abs(acosf(vToHuman | Rotation.Vector()) * 180.0f / PI) > 97.0f)
-		{
-			FRotator Relative = SkeletalMeshComponent->GetRelativeTransform().Rotator();
-			Relative.Yaw += 180.0f;
-			SkeletalMeshComponent->SetRelativeRotation(Relative);
-		}
-		if (!m_bSameRoom)
-		{
-			m_nState = 0;
-			AudioComponent->Stop();
+			SkeletalMeshComponent->PlayAnimation(Animations.Seen, false);
 		}
 	}
+	if (!pHuman->IsPointInScreen(headLocation, this))
+	{
+		// Shouts while the player looks away.
+		viewTimer += DeltaTime;
+		if (viewTimer >= 0.5f)
+		{
+			SkeletalMeshComponent->PlayAnimation(Animations.Croaks, false);
+			const FSound& Shout = shoutsCount == 0 ? NotSeeSound : shoutsCount == 1 ? NotSeeSound2 : NotSeeSound3;
+			if (shoutsCount <= 2)
+			{
+				AudioComponent->SetSound(Shout.Sound);
+				AudioComponent->Play();
+			}
+			PlaySound(Shout, false, true, pHuman->GetActorLocation());
+			viewTimer = -0.5f;
+			++shoutsCount;
+		}
+	}
+	else
+	{
+		if (viewTimer < 0.0f)
+		{
+			viewTimer = FMath::Min(viewTimer + DeltaTime, 0.0f);
+		}
+		if (shoutsCount > 0)
+		{
+			AudioComponent->Stop();
+			SkeletalMeshComponent->Stop();
+			shoutsCount = 0;
+		}
+	}
+	// Turns around when the player gets behind it.
+	FRotator Rotation = SkeletalMeshComponent->GetRelativeTransform().Rotator();
+	const FVector View = (SkeletalMeshComponent->GetComponentRotation() + FRotator(0.0f, 90.0f, 0.0f)).Vector();
+	const FVector ToHuman = (pHuman->GetActorLocation() - headLocation).GetSafeNormal2D();
+	if (FMath::Abs(RadToDeg(FMath::Acos(View.GetSafeNormal2D() | ToHuman))) > 97.0f)
+	{
+		Rotation.Yaw += 180.0f;
+		SkeletalMeshComponent->SetRelativeRotation(Rotation);
+	}
+	if (!detect)
+	{
+		state = ES_NONE;
+		AudioComponent->Stop();
+	}
+}
+
+void AParrot::PlayRandIdle()
+{
+	const int32 r = RandInt(3);
+	SkeletalMeshComponent->PlayAnimation(r == 0 ? Animations.RandIdle1 : r == 1 ? Animations.RandIdle2 : Animations.RandIdle3, false);
 }

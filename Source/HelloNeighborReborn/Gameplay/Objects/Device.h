@@ -1,7 +1,7 @@
-// ADevice: size 0x4E0 in the original build, class flags 0x20900080, config Engine
-
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
 #pragma once
 
+#include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Electric.h"
 #include "Device.generated.h"
 
@@ -12,8 +12,6 @@ class HELLONEIGHBORREBORN_API ADevice : public AElectric
 
 public:
 	ADevice();
-
 	virtual void BeginPlay() override;
-	virtual void Tick(float DeltaSeconds) override;
-
+	virtual void Tick(float DeltaTime) override;
 };

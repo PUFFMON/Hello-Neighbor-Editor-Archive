@@ -1,11 +1,10 @@
-// UCursor: size 0x250 in the original build, class flags 0x20901080, config Engine
-
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
 #pragma once
 
-#include "HNTypes.h"
+#include "HelloNeighborReborn.h"
+#include "Blueprint/UserWidget.h"
 #include "Cursor.generated.h"
 
-// The crosshair widget; its blueprint registers it (SetThis) and draws the cursor types
 UCLASS()
 class HELLONEIGHBORREBORN_API UCursor : public UUserWidget
 {
@@ -14,29 +13,33 @@ class HELLONEIGHBORREBORN_API UCursor : public UUserWidget
 public:
 	UCursor(const FObjectInitializer& ObjectInitializer);
 
+	enum ETypeCursor
+	{
+		UNKNOWN = -1,
+		NORMAL = 0,
+		INTERACTIVE = 1,
+	};
 	static UCursor* GetInstance();
-	void SetCursor(int32 Type);
+	bool IsVisible() const;
 	void Show();
 	void Hide();
+	void SetCursor(ETypeCursor eType);
 
-	int32 m_nCursorType;   // 0x248
+protected:
+	UFUNCTION(BlueprintImplementableEvent, Category = "HelloNeighbor")
+	void ShowBP();
+
+	UFUNCTION(BlueprintImplementableEvent, Category = "HelloNeighbor")
+	void HideBP();
+
+	UFUNCTION(BlueprintImplementableEvent, Category = "HelloNeighbor")
+	void SetCursorBP(int32 Type);
+
+	UFUNCTION(BlueprintCallable, Category = "My Interface")
+	void SetThis(UCursor* This);
+
 
 private:
 	static UCursor* m_pThis;
-
-protected:
-	UFUNCTION(BlueprintImplementableEvent, Category = "Default")
-	void HideBP();   // flags 0x08080800, parms 0x0
-
-protected:
-	UFUNCTION(BlueprintImplementableEvent, Category = "Default")
-	void SetCursorBP(int32 Type);   // flags 0x08080800, parms 0x4
-
-protected:
-	UFUNCTION(BlueprintCallable, Category = "Default")
-	void SetThis(UCursor* This);   // flags 0x04080401, parms 0x8
-
-protected:
-	UFUNCTION(BlueprintImplementableEvent, Category = "Default")
-	void ShowBP();   // flags 0x08080800, parms 0x0
+	ETypeCursor m_eCursor;
 };

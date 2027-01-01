@@ -1,19 +1,21 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Sosed/Behaviors/Base/Behavior.h"
+#include "Gameplay/Sosed/Sosed.h"
 #include "Gameplay/Human/Human.h"
+#include "Gameplay/Objects/FlatActor.h"
 
 UBehavior::UBehavior()
-	: m_pSosed(NULL)
-	, m_pHuman(NULL)
-	, m_nState(0)
-	, m_strName(TEXT("UnknownBehavior"))
-	, m_pParent(NULL)
-	, m_eClassType(BEH_UNKNOWN)
-	, m_bStarted(false)
-	, m_bTickParent(false)
-	, m_bTickAlways(false)
 {
-	m_eExitCode = UNKNOWN_CODE;
+	m_eState = EBehaviorState::BS_UNKNOWN;
+	m_srDebugName = TEXT("UnknownBehavior");
+	m_pLaunchedBehavior = nullptr;
+	m_eExitCode = EBehaviorExitCode::UNKNOWN_CODE;
+	m_eClassType = EBehaviorClassType::BEH_UNKNOWN;
+	m_bInitParams = false;
+	m_pSosed = ASosed::FindSosed();
+	m_pHuman = AHuman::FindHuman();
 }
 
 void UBehavior::BeginDestroy()
@@ -21,72 +23,108 @@ void UBehavior::BeginDestroy()
 	Super::BeginDestroy();
 }
 
-UWorld* UBehavior::GetWorld() const
+void UBehavior::Create(AActor* pActor)
 {
-	return m_pSosed->GetWorld();
 }
 
-void UBehavior::Create()
+void UBehavior::Init(UBehavior* pLaunchedBehavior)
 {
+	m_pLaunchedBehavior = pLaunchedBehavior;
 }
 
 void UBehavior::Tick(float DeltaTime)
 {
-	if (!m_bStarted)
+	if (!m_bInitParams)
 	{
-		m_bStarted = true;
+		m_bInitParams = true;
 		OnStart();
 	}
-	// a hunting Neighbor who sees the player attacks
-	if (m_pSosed->IsVisibleHuman() && m_pSosed->GetState() == ENeighborState::NS_HUNT)
+	if (m_pSosed->IsVisibleHuman() && m_pSosed->GetState() == ENeighborState::NS_HUNT && !m_pHuman->IsHome())
 	{
 		m_pSosed->SetState(ENeighborState::NS_ATTACK);
 	}
 	OnTick(DeltaTime);
-	if (m_bTickParent && m_pParent)
+	if (m_bUpdateLaunchedBehavior && m_pLaunchedBehavior)
 	{
-		m_pParent->Tick(DeltaTime);
+		m_pLaunchedBehavior->Tick(DeltaTime);
 	}
 }
 
 void UBehavior::Release()
 {
-	// a behavior is released (ASosed::PopBehavior) only once it ended (Finish) or was interrupted (ASosed::CutBehaviors,
-	// ASosed::PopBehavior): its parent gets the exit code
-	check(m_eExitCode != UNKNOWN_CODE);
-	if (m_pParent)
+	if (m_pLaunchedBehavior)
 	{
-		m_pParent->OnReturn(m_eExitCode);
+		m_pLaunchedBehavior->OnRelease(m_eExitCode);
 	}
 	OnDestroy();
 	ConditionalBeginDestroy();
 }
 
-void UBehavior::Finish(EExitCode eExitCode)
+void UBehavior::Finish(EBehaviorExitCode eExitCode)
 {
-	check(eExitCode != UNKNOWN_CODE);
 	m_eExitCode = eExitCode;
 }
 
-void UBehavior::OnReturn(EExitCode eExitCode)
+void UBehavior::OnRelease(EBehaviorExitCode eExitCode)
 {
 }
 
-bool UBehavior::InTrap(ATrap* pTrap)
+bool UBehavior::IsReleased() const
 {
-	if (m_pParent)
-	{
-		return m_pParent->InTrap(pTrap);
-	}
-	return false;
+	return m_eExitCode != EBehaviorExitCode::UNKNOWN_CODE;
 }
 
-EBehaviorMode UBehavior::GetSosedMode()
+void UBehavior::DestroyBehavior()
 {
-	return EBehaviorMode::BM_Unknown;
+	m_eExitCode = EBehaviorExitCode::CODE_DESTROY;
 }
 
-bool UBehavior::IsStoppable()
+void UBehavior::SetDebugName(const FString& _debugName)
+{
+	m_srDebugName = _debugName;
+}
+
+UWorld* UBehavior::GetWorld() const
+{
+	return m_pSosed->GetWorld();
+}
+
+void UBehavior::SetState(EBehaviorState eState)
+{
+	m_eState = eState;
+}
+
+void UBehavior::UpdateLaunchedBehavior()
+{
+	m_bUpdateLaunchedBehavior = true;
+}
+
+void UBehavior::UpdateAlways()
+{
+	m_bUpdateAlways = true;
+}
+
+void UBehavior::SetClassType(EBehaviorClassType eClassType)
+{
+	m_eClassType = eClassType;
+}
+
+UBehavior* UBehavior::GetChildBehavior()
+{
+	return nullptr;
+}
+
+FString UBehavior::GetDebugHierarchi()
+{
+	return TEXT("");
+}
+
+bool UBehavior::IsInterruptable()
+{
+	return m_eExitCode != EBehaviorExitCode::UNKNOWN_CODE || IsSelfInterruptable();
+}
+
+bool UBehavior::IsSelfInterruptable()
 {
 	return true;
 }
@@ -95,59 +133,9 @@ void UBehavior::OnStart()
 {
 }
 
-void UBehavior::OnDestroy()
+ASosed* UBehavior::GetSosed()
 {
-}
-
-void UBehavior::OnTick(float DeltaTime)
-{
-}
-
-bool UBehavior::OnListen(const FSound& Sound, const FVector& Location, AFlatActor* pActor)
-{
-	return false;
-}
-
-bool UBehavior::OnCrash(AFlatActor* pActor)
-{
-	return false;
-}
-
-bool UBehavior::OnLook(AFlatActor* pActor)
-{
-	return false;
-}
-
-bool UBehavior::OnEffect(ESosedEffect eEffect, AActor* pActor)
-{
-	return false;
-}
-
-FVector UBehavior::OnGetSpeed()
-{
-	return FVector::ZeroVector;
-}
-
-bool UBehavior::OnAnimNotify(UAnimNotify* pNotify, UAnimSequenceBase* pAnimation)
-{
-	return false;
-}
-
-bool UBehavior::OnScanChanged(bool bInterrupt)
-{
-	return false;
-}
-
-bool UBehavior::OnHit(AActor* pActor)
-{
-	return false;
-}
-
-void UBehavior::Init(UBehavior* pParent)
-{
-	m_pParent = pParent;
-	m_pSosed = ASosed::FindSosed();
-	m_pHuman = AHuman::FindHuman();
+	return m_pSosed;
 }
 
 AHuman* UBehavior::GetHuman()
@@ -155,84 +143,96 @@ AHuman* UBehavior::GetHuman()
 	if (!m_pHuman)
 	{
 		m_pHuman = AHuman::FindHuman();
-		return m_pHuman;
 	}
 	return m_pHuman;
 }
 
-void UBehavior::NotifyAnim(UAnimNotify* pNotify, UAnimSequenceBase* pAnimation)
+EBehaviorMode UBehavior::GetSelfMode()
 {
-	if (!OnAnimNotify(pNotify, pAnimation) && m_pParent)
-	{
-		m_pParent->NotifyAnim(pNotify, pAnimation);
-	}
-}
-
-void UBehavior::NotifyCrash(AFlatActor* pActor)
-{
-	if (!OnCrash(pActor) && m_pParent)
-	{
-		m_pParent->NotifyCrash(pActor);
-	}
-}
-
-void UBehavior::NotifyEffect(ESosedEffect eEffect, AActor* pActor)
-{
-	if (!OnEffect(eEffect, pActor) && m_pParent)
-	{
-		m_pParent->NotifyEffect(eEffect, pActor);
-	}
-}
-
-void UBehavior::NotifyNoise(const FSound& Sound, const FVector& Location, AFlatActor* pActor)
-{
-	if (!OnListen(Sound, Location, pActor) && m_pParent)
-	{
-		m_pParent->NotifyNoise(Sound, Location, pActor);
-	}
-}
-
-void UBehavior::NotifyObjectMoved(AFlatActor* pActor)
-{
-	if (!OnLook(pActor) && m_pParent)
-	{
-		m_pParent->NotifyObjectMoved(pActor);
-	}
-}
-
-// (the behaviors that ended do not count)
-void UBehavior::NotifyScanChanged(bool bInterrupt)
-{
-	if ((m_eExitCode != UNKNOWN_CODE || !OnScanChanged(bInterrupt)) && m_pParent)
-	{
-		m_pParent->NotifyScanChanged(bInterrupt);
-	}
-}
-
-void UBehavior::NotifyHit(AActor* pActor)
-{
-	if (!OnHit(pActor) && m_pParent)
-	{
-		m_pParent->NotifyHit(pActor);
-	}
-}
-
-UBehavior* UBehavior::GetChildBehavior()
-{
-	return NULL;
+	return EBehaviorMode::BM_Unknown;
 }
 
 EBehaviorMode UBehavior::GetMode()
 {
-	return GetSosedMode();
+	return GetSelfMode();
 }
 
-bool UBehavior::IsInterruptable()
+void UBehavior::NotifyListen(const FSound& sound, const FVector& location, AFlatActor* pSource)
 {
-	return IsReleased() || IsStoppable();
+	for (UBehavior* pBehavior = this; pBehavior && !pBehavior->OnListen(sound, location, pSource); pBehavior = pBehavior->m_pLaunchedBehavior)
+	{
+	}
+}
+
+void UBehavior::NotifyCollide(AFlatActor* pObject)
+{
+	for (UBehavior* pBehavior = this; pBehavior && !pBehavior->OnCollide(pObject); pBehavior = pBehavior->m_pLaunchedBehavior)
+	{
+	}
+}
+
+void UBehavior::NotifyLook(AFlatActor* pObject)
+{
+	for (UBehavior* pBehavior = this; pBehavior && !pBehavior->OnLook(pObject); pBehavior = pBehavior->m_pLaunchedBehavior)
+	{
+	}
+}
+
+void UBehavior::NotifyHide(AFlatActor* pObject)
+{
+	for (UBehavior* pBehavior = this; pBehavior && !pBehavior->OnHide(pObject); pBehavior = pBehavior->m_pLaunchedBehavior)
+	{
+	}
+}
+
+void UBehavior::NotifyEffect(ESosedEffect effect, AFlatActor* pSource)
+{
+	for (UBehavior* pBehavior = this; pBehavior && !pBehavior->OnEffect(effect, pSource); pBehavior = pBehavior->m_pLaunchedBehavior)
+	{
+	}
+}
+
+void UBehavior::NotifyAnim(UAnimNotify* pAnimNotify, UAnimSequenceBase* pAnimation)
+{
+	for (UBehavior* pBehavior = this; pBehavior && !pBehavior->OnAnimNotify(pAnimNotify, pAnimation); pBehavior = pBehavior->m_pLaunchedBehavior)
+	{
+	}
+}
+
+void UBehavior::NotifyAddNewTask(bool bNeedRunTask)
+{
+	for (UBehavior* pBehavior = this; pBehavior; pBehavior = pBehavior->m_pLaunchedBehavior)
+	{
+		if (!pBehavior->IsReleased() && pBehavior->OnAddNewTask(bNeedRunTask))
+		{
+			return;
+		}
+	}
+}
+
+void UBehavior::NotifyHitObject(const AActor* pObject)
+{
+	for (UBehavior* pBehavior = this; pBehavior && !pBehavior->OnHitObject(pObject); pBehavior = pBehavior->m_pLaunchedBehavior)
+	{
+	}
+}
+
+bool UBehavior::InTrap(ATrap* pTrap)
+{
+	return m_pLaunchedBehavior ? m_pLaunchedBehavior->InTrap(pTrap) : false;
 }
 
 void UBehavior::SetSosedSpeed(ESpeedCharacter eSpeed)
 {
 	m_pSosed->SetSpeed(eSpeed);
+}
+
+FVector UBehavior::OnGetVelocity()
+{
+	return FVector::ZeroVector;
+}
+
+FVector UBehavior::GetVelocity()
+{
+	return OnGetVelocity();
 }

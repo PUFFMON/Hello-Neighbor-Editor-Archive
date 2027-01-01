@@ -1,8 +1,9 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Mechanic.h"
-#include "Gameplay/Objects/Components/FlatComponent.h"
-#include "Gameplay/Sosed/Navigation/NavArea_Mechanic.h"
-#include "AI/NavigationOctree.h"
+#include "Framework/Util.h"
+#include "Gameplay/Sosed/NavArea_Mechanic.h"
 
 AMechanic::AMechanic()
 {
@@ -14,59 +15,124 @@ AMechanic::AMechanic()
 	FlatComponent->Type = EFlatType::FT_Movable;
 	bAffectNavigation = true;
 	ActionTime = 1.0f;
-	m_nState = 0;
+	state = ES_NONE;
 }
 
 void AMechanic::BeginPlay()
 {
-	AFlatActor::BeginPlay();
+	Super::BeginPlay();
 	Prepare();
 }
 
-void AMechanic::Tick(float DeltaSeconds)
+void AMechanic::Tick(float DeltaTime)
 {
-	AFlatActor::Tick(DeltaSeconds);
-	if (m_nState == 1)
+	Super::Tick(DeltaTime);
+	if (state == ES_OPENING)
 	{
-		m_fProgress += DeltaSeconds / ActionTime;
-		if (m_fProgress >= 1.0f)
+		alpha += DeltaTime / ActionTime;
+		if (alpha >= 1.0f)
 		{
-			OpenInstantly();
+			OpenNow();
 			return;
 		}
-		SetActorLocation(FMath::Lerp(m_vStartLocation, m_vStartLocation + DeltaLocation, m_fProgress));
-		SetActorRotation(FMath::Lerp(m_StartRotation, m_StartRotation + DeltaRotation, m_fProgress));
 	}
-	else if (m_nState == 2)
+	else if (state == ES_CLOSING)
 	{
-		m_fProgress -= DeltaSeconds / ActionTime;
-		if (m_fProgress <= 0.0f)
+		alpha -= DeltaTime / ActionTime;
+		if (alpha <= 0.0f)
 		{
-			CloseInstantly();
+			CloseNow();
 			return;
 		}
-		SetActorLocation(FMath::Lerp(m_vStartLocation, m_vStartLocation + DeltaLocation, m_fProgress));
-		SetActorRotation(FMath::Lerp(m_StartRotation, m_StartRotation + DeltaRotation, m_fProgress));
 	}
 	else
 	{
 		return;
 	}
+	SetActorLocation(closeLocation + DeltaLocation * alpha);
+	SetActorRotation(LerpRotators(closeRotation, closeRotation + DeltaRotation, alpha));
 	if (bAffectNavigation)
 	{
 		UNavigationSystem::UpdateActorInNavOctree(*this);
 	}
 }
 
-void AMechanic::GetNavigationData(FNavigationRelevantData& Data) const
+float AMechanic::GetPercent()
 {
-	FBox Box = GetComponentsBoundingBox();
-	Data.Modifiers.Add(FAreaNavModifier(Box, FTransform::Identity, UNavArea_Mechanic::StaticClass()));
+	return state == ES_CLOSED ? 0.0f : state == ES_OPENED ? 1.0f : alpha;
 }
 
-FBox AMechanic::GetNavigationBounds() const
+void AMechanic::Open()
 {
-	return GetComponentsBoundingBox();
+	if (state == ES_CLOSING || state == ES_CLOSED)
+	{
+		state = ES_OPENING;
+	}
+}
+
+void AMechanic::Close()
+{
+	if (state == ES_OPENED || state == ES_OPENING)
+	{
+		state = ES_CLOSING;
+	}
+}
+
+void AMechanic::OpenNow()
+{
+	Prepare();
+	SetActorLocation(closeLocation + DeltaLocation);
+	SetActorRotation(closeRotation + DeltaRotation);
+	state = ES_OPENED;
+	alpha = 1.0f;
+	if (bAffectNavigation)
+	{
+		UNavigationSystem::UpdateActorInNavOctree(*this);
+	}
+}
+
+void AMechanic::CloseNow()
+{
+	Prepare();
+	SetActorLocation(closeLocation);
+	SetActorRotation(closeRotation);
+	state = ES_CLOSED;
+	alpha = 0.0f;
+	if (bAffectNavigation)
+	{
+		UNavigationSystem::UpdateActorInNavOctree(*this);
+	}
+}
+
+bool AMechanic::IsClosed()
+{
+	return state == ES_CLOSED;
+}
+
+bool AMechanic::IsOpened()
+{
+	return state == ES_OPENED;
+}
+
+bool AMechanic::IsClosing()
+{
+	return state == ES_CLOSING || state == ES_CLOSED;
+}
+
+bool AMechanic::IsOpening()
+{
+	return state == ES_OPENED || state == ES_OPENING;
+}
+
+void AMechanic::Prepare()
+{
+	if (state == ES_NONE)
+	{
+		closeLocation = GetActorLocation();
+		closeRotation = GetActorRotation();
+		alpha = 0.0f;
+		state = ES_CLOSED;
+	}
 }
 
 bool AMechanic::IsNavigationRelevant() const
@@ -74,54 +140,13 @@ bool AMechanic::IsNavigationRelevant() const
 	return bAffectNavigation;
 }
 
-void AMechanic::CloseInstantly()
+void AMechanic::GetNavigationData(FNavigationRelevantData& Data) const
 {
-	Prepare();
-	SetActorLocation(m_vStartLocation);
-	SetActorRotation(m_StartRotation);
-	m_nState = 3;
-	m_fProgress = 0.0f;
-	if (bAffectNavigation)
-	{
-		UNavigationSystem::UpdateActorInNavOctree(*this);
-	}
+	const FBox box = GetComponentsBoundingBox(false);
+	Data.Modifiers.Add(FAreaNavModifier(box, FTransform::Identity, UNavArea_Mechanic::StaticClass()));
 }
 
-void AMechanic::OpenInstantly()
+FBox AMechanic::GetNavigationBounds() const
 {
-	Prepare();
-	SetActorLocation(m_vStartLocation + DeltaLocation);
-	SetActorRotation(m_StartRotation + DeltaRotation);
-	m_nState = 4;
-	m_fProgress = 1.0f;
-	if (bAffectNavigation)
-	{
-		UNavigationSystem::UpdateActorInNavOctree(*this);
-	}
-}
-
-void AMechanic::Prepare()
-{
-	if (m_nState == 0)
-	{
-		m_vStartLocation = GetActorLocation();
-		m_StartRotation = GetActorRotation();
-		m_fProgress = 0.0f;
-		m_nState = 3;
-	}
-}
-
-bool AMechanic::IsClosed()
-{
-	return m_nState == 3;
-}
-
-bool AMechanic::IsClosing()
-{
-	return m_nState == 2 || m_nState == 3;
-}
-
-bool AMechanic::IsOpen()
-{
-	return m_nState == 4;
+	return GetComponentsBoundingBox(false);
 }

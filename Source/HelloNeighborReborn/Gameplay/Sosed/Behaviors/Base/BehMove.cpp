@@ -1,309 +1,273 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Sosed/Behaviors/Base/BehMove.h"
+#include "Framework/Util.h"
+#include "AI/Navigation/NavFilters/NavigationQueryFilter.h"
+#include "AI/Navigation/NavLinkProxy.h"
+#include "AI/Navigation/NavigationSystem.h"
 #include "AI/Navigation/RecastNavMesh.h"
 #include "Gameplay/Human/Human.h"
 #include "Gameplay/Objects/Chair.h"
 #include "Gameplay/Objects/Door.h"
-#include "Gameplay/Objects/Elevator.h"
-#include "Gameplay/Objects/Mechanic.h"
-#include "Gameplay/Objects/OutDoors.h"
-#include "Gameplay/Objects/Switcher.h"
-#include "Gameplay/Objects/Components/ElectricComponent.h"
+#include "Gameplay/Objects/Components/FlatComponent.h"
+#include "Gameplay/Sosed/NavAreaHelper.h"
+#include "Gameplay/Sosed/NavQueryFilterDynamic.h"
+#include "Gameplay/Sosed/NavQueryFilterDynamicBlock.h"
+#include "Gameplay/Sosed/NavQueryFilterDynamicTraps.h"
+#include "Gameplay/Sosed/NavQueryFilterStatic.h"
 #include "Gameplay/Sosed/SosedPathFollowingComponent.h"
-#include "Gameplay/Sosed/Behaviors/BehCleanObject.h"
-#include "Gameplay/Sosed/Behaviors/BehDoor.h"
-#include "Gameplay/Sosed/Behaviors/BehElevator.h"
-#include "Gameplay/Sosed/Behaviors/BehJump.h"
-#include "Gameplay/Sosed/Behaviors/Base/BehAction.h"
-#include "Gameplay/Sosed/Behaviors/Base/BehMoveLow.h"
+#include "Gameplay/Sosed/Behaviors/Base/BehDoor.h"
+#include "Gameplay/Sosed/Behaviors/Base/BehJump.h"
+#include "Gameplay/Sosed/Behaviors/Base/BehPushActor.h"
+
+static bool HasArea(const FNavPathPoint& Point, ENavAreaFlag eArea)
+{
+	return (FNavMeshNodeFlags(Point.Flags).AreaFlags & (1 << (int32)eArea)) != 0;
+}
 
 UBehMove::UBehMove()
-	: m_pTarget(NULL)
-	, m_fTime(0.0f)
-	, m_nLastSegment(0)
-	, m_nBackSegments(0)
-	, m_bNoForced(false)
 {
-	m_strName = TEXT("BehMove");
-	m_eClassType = BEH_MOVE;
+	m_pTargetActor = nullptr;
+	m_fTimerSleep = 0.0f;
+	m_pPathFollowingComponent = nullptr;
+	m_pDoor = nullptr;
+	m_nNextSegment = 0;
+	m_nCountTry = 1;
+	SetDebugName(TEXT("BehMove"));
+	m_eClassType = EBehaviorClassType::BEH_MOVE;
+	if (m_pSosed)
+	{
+		UPathFollowingComponent* pPathFollowing = nullptr;
+		m_pSosed->GetController()->InitNavigationControl(pPathFollowing);
+		m_pPathFollowingComponent = Cast<USosedPathFollowingComponent>(pPathFollowing);
+		m_DelegateHandle = m_pPathFollowingComponent->OnSetMoveSegment.AddUObject(this, &UBehMove::OnSetMoveSegment);
+		m_HandleMoveFinished = m_pPathFollowingComponent->OnRequestFinished.AddUObject(this, &UBehMove::OnMoveFinished);
+		m_DelegateHandleBlock = m_pPathFollowingComponent->OnMoveBlock.AddUObject(this, &UBehMove::OnMoveBlock);
+	}
+}
+
+UBehMove* UBehMove::FastInit(const FVector& _location, float _rotationYaw)
+{
+	m_vLocation = _location;
+	m_RotationYaw = _rotationYaw;
+	return this;
+}
+
+UBehMove* UBehMove::FastInit2(AActor* _pTarget, float _rotationYaw)
+{
+	m_pTargetActor = _pTarget;
+	m_RotationYaw = _rotationYaw;
+	return this;
+}
+
+void UBehMove::Initialize(AActor* pTarget)
+{
+	m_pTargetActor = pTarget;
+	m_RotationYaw = 360.0f;
 }
 
 void UBehMove::OnStart()
 {
-	m_pSosed->ResetAnimation();
-	m_nLastSegment = 0;
-	m_pMechanic = NULL;
-	m_pSwitcher = NULL;
-	UPathFollowingComponent* pPathFollowing = NULL;
-	m_pSosed->GetController()->InitNavigationControl(pPathFollowing);
-	m_pPathFollowing = Cast<USosedPathFollowingComponent>(pPathFollowing);
-	m_hSegment = m_pPathFollowing->OnMoveSegment.AddUObject(this, &UBehMove::OnSegment);
-	// in an elevator?
-	AElevator* pElevator = NULL;
-	for (TGameObjectIterator<AElevator> It; It; ++It)
+	m_pSosed->ResetAnims();
+	m_nNextSegment = 0;
+	if (m_pTargetActor)
 	{
-		if (It->IsActorInitialized() && It->GetPrimitiveComponent()->Bounds.GetBox().IsInside(m_pSosed->GetActorLocation()))
+		AFlatActor* pFlatActor = Cast<AFlatActor>(m_pTargetActor);
+		if (!pFlatActor)
 		{
-			pElevator = *It;
-			break;
+			m_vLocation = m_pTargetActor->GetActorLocation();
+		}
+		else if (pFlatActor->FlatComponent->SosedPoints.Num() == 0)
+		{
+			m_vLocation = pFlatActor->GetCenter();
+		}
+		else
+		{
+			m_vLocation = pFlatActor->FlatComponent->CalcSonLocation(m_pSosed);
 		}
 	}
-	if (!pElevator)
-	{
-		MoveLow(0);
-		return;
-	}
-	// in the elevator: out at the floor (the outer doors) nearest in height to where he goes (a target: the center of
-	// its bounds)
-	AOutDoors* pNearest = NULL;
-	float fNearest = 0.0f;
-	for (TGameObjectIterator<AOutDoors> It; It; ++It)
-	{
-		if (It->IsActorInitialized())
-		{
-			float fHeight;
-			if (!m_pTarget)
-			{
-				fHeight = It->GetPrimitiveComponent()->Bounds.GetBox().GetCenter().Z - m_vLocation.Z;
-			}
-			else
-			{
-				fHeight = It->GetPrimitiveComponent()->Bounds.GetBox().GetCenter().Z - m_pTarget->GetRootComponent()->Bounds.GetBox().GetCenter().Z;
-			}
-			if (!pNearest || FMath::Abs(fHeight) < fNearest)
-			{
-				pNearest = *It;
-				fNearest = FMath::Abs(fHeight);
-			}
-		}
-	}
-	// the floor in front of those doors, out of the cabin: 500 below the point 200 out from their center (where the
-	// elevator behavior takes him)
-	FVector vDirection = pNearest->GetActorLocation() - pElevator->GetActorLocation();
-	vDirection.Z = 0.0f;
-	vDirection.Normalize();
-	FHitResult Hit;
-	FCollisionQueryParams Params;
-	Params.AddIgnoredActor(m_pSosed);
-	FVector vStart = pNearest->GetPrimitiveComponent()->Bounds.GetBox().GetCenter() + vDirection * 200.0f;
-	if (m_pSosed->GetWorld()->LineTraceSingleByChannel(Hit, vStart, vStart - FVector(0.0f, 0.0f, 500.0f), ECC_PhysicsBody, Params))
-	{
-		CreateBehavior<UBehElevator>(this)->FastInit(Hit.ImpactPoint);
-		m_nState = 15;
-	}
-	else
-	{
-		check(false);
-	}
+	m_bFindEndPont = FindEndPoint();
+	SetState(EBehaviorState::BS_SEARCH);
 }
 
-// Walks to where he goes with the query filter of a mode (0 static, 1 dynamic, 2 through everything, 3 with the traps,
-// 4 through everything, reaching the place not needed): the state tells the mode
-void UBehMove::MoveLow(uint8 nMode)
+bool UBehMove::FindEndPoint()
 {
-	m_nBackSegments = 0;
-	check(m_pSosed->GetBehavior()->GetClassType() != BEH_MOVELOW);
-	UBehMoveLow* pBehavior = CreateBehavior<UBehMoveLow>(this);
-	switch (nMode)
+	const float fRadius = m_pTargetActor ? FMath::Max(120.0f, m_pTargetActor->GetRootComponent()->Bounds.SphereRadius) : 120.0f;
+	if (FindPoint(m_vLocation, fRadius, m_vOptimalPoint))
 	{
-	case 0:
-		m_nState = 6;
-		break;
-	case 1:
-		m_nState = 7;
-		break;
-	case 2:
-		m_nState = 9;
-		break;
-	case 3:
-		m_nState = 8;
-		break;
-	case 4:
-		m_nState = 10;
-		break;
-	default:
-		return;
+		return true;
 	}
-	if (m_pTarget)
-	{
-		pBehavior->m_pTarget = m_pTarget;
-	}
-	else
-	{
-		pBehavior->m_vLocation = m_vLocation;
-	}
-	pBehavior->m_bNoForced = m_bNoForced;
-	pBehavior->m_nFilter = nMode;
+	m_vOptimalPoint = m_vLocation;
+	return false;
 }
 
 void UBehMove::OnTick(float DeltaTime)
 {
-	// more than a second with no child: failed
-	m_fTime += DeltaTime;
-	if (m_fTime > 1.0f)
+	if (m_eState != EBehaviorState::BS_SEARCH)
 	{
-		m_eExitCode = FAILED_CODE;
+		return;
+	}
+	noMoveTime += DeltaTime;
+	if (noMoveTime > 7.0f)
+	{
+		noMoveTime = 0.0f;
+		m_pSosed->Jump();
+		m_pSosed->AddMovementInput(m_pSosed->GetActorForwardVector());
+		Finish(EBehaviorExitCode::CODE_FAILED);
+	}
+	m_fWaitNewTry -= DeltaTime;
+	if (m_fWaitNewTry > 0.0f)
+	{
+		return;
+	}
+	UNavigationSystem::IsNavigationBeingBuilt(m_pSosed->GetWorld());
+	if (!m_bFindEndPont)
+	{
+		m_bFindEndPont = FindEndPoint();
+		if (!m_bFindEndPont)
+		{
+			return;
+		}
+	}
+	UNavigationSystem* pNavSystem = m_pSosed->GetWorld()->GetNavigationSystem();
+	ANavigationData* pNavData = pNavSystem->GetNavDataForProps(m_pSosed->GetNavAgentPropertiesRef());
+	if (m_eQueryFilter == EQueryFilterMode::Improvisation)
+	{
+		// no good way was found: walks the last path that came close
+		SetState(EBehaviorState::BS_MOVING_IMPROVISATION);
+		m_RequestID = m_pPathFollowingComponent->RequestMove(FAIMoveRequest(m_vOptimalPoint), m_Path);
+		noMoveTime = 0.0f;
+		return;
+	}
+	// tries the filters one by one, from the strictest
+	for (int32 i = 0; i < 4; i++)
+	{
+		FSharedConstNavQueryFilter Filter;
+		switch (i)
+		{
+		case 0:
+			Filter = CreatePathFilter(EQueryFilterMode::Static);
+			break;
+		case 1:
+			Filter = CreatePathFilter(EQueryFilterMode::Dynamic);
+			break;
+		case 2:
+			Filter = CreatePathFilter(EQueryFilterMode::DynamicBlock);
+			break;
+		case 3:
+			Filter = CreatePathFilter(EQueryFilterMode::DynamicTraps);
+			break;
+		}
+		FPathFindingQuery Query(*m_pSosed, *pNavData, m_pSosed->GetActorLocation(), m_vOptimalPoint, Filter);
+		FPathFindingResult Result = m_pSosed->GetWorld()->GetNavigationSystem()->FindPathSync(Query);
+		m_Path = Result.Path;
+		if (Result.Result == ENavigationQueryResult::Success)
+		{
+			const float fRadius = m_pSosed->GetCapsuleComponent()->GetScaledCapsuleRadius();
+			float fTolerance = fRadius * 1.1f;
+			if (m_pTargetActor)
+			{
+				fTolerance += FMath::Max(m_pTargetActor->GetRootComponent()->Bounds.SphereRadius, fRadius * 2.1f);
+			}
+			const FNavPathPoint& Last = Result.Path->GetPathPoints().Last();
+			if ((Last.Location - m_vOptimalPoint).Size2D() < fTolerance &&
+				FMath::Abs(m_vOptimalPoint.Z - Last.Location.Z) <= m_pSosed->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * 1.5f &&
+				!IsIntersectWalls(m_vOptimalPoint, Last.Location))
+			{
+				SetState(EBehaviorState::BS_MOVING);
+				m_RequestID = m_pPathFollowingComponent->RequestMove(FAIMoveRequest(m_vOptimalPoint), m_Path);
+				noMoveTime = 0.0f;
+				return;
+			}
+		}
+	}
+	m_nCountTry++;
+	if (m_nCountTry > 3)
+	{
+		m_eQueryFilter = EQueryFilterMode::Improvisation;
+	}
+	else
+	{
+		m_fWaitNewTry = 0.3f;
 	}
 }
 
-// What the child behaviors leave him to do (a child broken off changes nothing):
-//   6  walked with the static filter: there, else with the dynamic filter (7)
-//   7  walked with the dynamic filter: there, else with the traps (8)
-//   8  walked with the traps: there, else through everything (9)
-//   9  walked through everything: there, else once more, reaching the place not needed (10)
-//   10 walked the last time: a door at him is opened (54), else failed
-//   47 out of a trap (set by UBehAttack): the move fails, and a walk with the static filter starts all the same, as
-//      after a door or a jump (the parent gets the failure when the walk returns)
-//   11 at the switcher of a mechanic (the static filter): used (13), else once more with the dynamic filter (12) unless
-//      he went to that switcher already (failed then)
-//   12 at the switcher again: used (13), else failed
-//   13 a switcher used or the way cleared, 14 a window jumped through, 15 the elevator left: on with the static
-//      filter (6)
-//   54 a door passed: when it failed, its link is blocked for 30 seconds, a locked one fails the move; else on with the
-//      static filter (6)
-void UBehMove::OnReturn(EExitCode eExitCode)
+void UBehMove::OnRelease(EBehaviorExitCode eExitCode)
 {
-	if (eExitCode == BREAK_CODE)
+	if (eExitCode == EBehaviorExitCode::CODE_DESTROY)
 	{
 		return;
 	}
-	m_fTime = 0.0f;
-	switch (m_nState)
+	m_fTimerSleep = 0.0f;
+	switch (m_eState)
 	{
-	case 6:
-		if (eExitCode != SUCCESS_CODE)
+	case EBehaviorState::BS_MOVING_IMPROVISATION:
+	{
+		if (m_RotationYaw < 360.0f && eExitCode == EBehaviorExitCode::CODE_OK)
 		{
-			MoveLow(1);
-			return;
+			m_pSosed->SetActorRotationYaw(m_RotationYaw);
+		}
+		ADoor* pDoor = GetDoorInArea(m_pSosed->GetActorLocation());
+		if (pDoor && !pDoor->IsOpen())
+		{
+			m_pSosed->GetController()->StopMovement();
+			m_pDoor = pDoor;
+			InsertBehavior<UBehDoor>(this, this)->Initialize(m_pDoor);
+			SetState(EBehaviorState::BS_DOOR);
+		}
+		else
+		{
+			Finish(EBehaviorExitCode::CODE_FAILED);
 		}
 		break;
-	case 7:
-		if (eExitCode != SUCCESS_CODE)
-		{
-			MoveLow(3);
-			return;
-		}
+	}
+	case EBehaviorState::BS_WAIT_ACTION:
+	case EBehaviorState::BS_WINDOW:
+		SetState(EBehaviorState::BS_SEARCH);
 		break;
-	case 8:
-		if (eExitCode != SUCCESS_CODE)
-		{
-			MoveLow(2);
-			return;
-		}
-		break;
-	case 9:
-		if (eExitCode != SUCCESS_CODE)
-		{
-			MoveLow(4);
-			return;
-		}
-		break;
-	case 10:
-		{
-			if (m_fYaw < 360.0f && eExitCode == SUCCESS_CODE)
-			{
-				m_pSosed->SetAngle(m_fYaw);
-			}
-			ADoor* pDoor = FindDoor(m_pSosed->GetActorLocation());
-			if (pDoor)
-			{
-				m_pSosed->GetController()->StopMovement();
-				m_pDoor = pDoor;
-				InsertBehavior<UBehDoor>(this, this)->m_pDoor = m_pDoor;
-				m_nState = 54;
-				return;
-			}
-			m_eExitCode = FAILED_CODE;
-		}
-		return;
-	case 11:
-		// used: the action on the switcher (UBehAction), then the walk goes on (13)
-		// not reached: once more with the dynamic filter, the switcher remembered (m_Switchers)
-		if (eExitCode == SUCCESS_CODE)
-		{
-			TakeSwitcher();
-			TakeSwitcher();
-			return;
-		}
-		if (!m_pSwitcher)
-		{
-			return;
-		}
-		if (m_Switchers.FindNode(m_pSwitcher))
-		{
-			m_eExitCode = FAILED_CODE;
-			return;
-		}
-		{
-			m_Switchers.AddHead(m_pSwitcher);
-			UBehMoveLow* pBehavior = CreateBehavior<UBehMoveLow>(this);
-			pBehavior->m_pTarget = m_pSwitcher;
-			pBehavior->m_nFilter = 1;
-			pBehavior->m_bNoForced = m_bNoForced;
-			m_nState = 12;
-		}
-		return;
-	case 12:
-		if (eExitCode == SUCCESS_CODE)
-		{
-			TakeSwitcher();
-			return;
-		}
-		m_eExitCode = FAILED_CODE;
-		return;
-	case 47:
-		// a jump out, the attack speed and the animation blueprint back
+	case EBehaviorState::BS_IN_TRAP:
 		m_pSosed->Jump();
 		m_pSosed->SetSpeed(m_pSosed->m_eAttackSpeed);
-		m_pSosed->ResetAnimation();
-		m_eExitCode = FAILED_CODE;
-		MoveLow(0);
-		return;
-	case 13:
-	case 14:
-	case 15:
-		// whatever the child's code: on with the static filter
-		MoveLow(0);
-		return;
-	case 54:
-		if (eExitCode == FAILED_CODE)
+		m_pSosed->ResetAnims();
+		Finish(EBehaviorExitCode::CODE_FAILED);
+		m_nCountBreakPath = 0;
+		break;
+	case EBehaviorState::BS_DOOR:
+		if (eExitCode == EBehaviorExitCode::CODE_FAILED)
 		{
-			m_pDoor->SetBlockTime(30.0f);
+			m_pDoor->SetTimeBlock(30.0f);
 			if (m_pDoor->IsLock())
 			{
-				m_pDoor = NULL;
-				m_eExitCode = FAILED_CODE;
+				m_pDoor = nullptr;
+				Finish(EBehaviorExitCode::CODE_FAILED);
 				return;
 			}
 		}
-		m_pDoor = NULL;
-		MoveLow(0);
-		return;
+		else
+		{
+			m_pPathFollowingComponent->ResumeMove(m_RequestID);
+		}
+		m_pDoor = nullptr;
+		SetState(EBehaviorState::BS_MOVING);
+		break;
 	default:
-		return;
+		break;
 	}
-	// there
-	if (m_fYaw < 360.0f)
-	{
-		m_pSosed->SetAngle(m_fYaw);
-	}
-	m_eExitCode = SUCCESS_CODE;
 }
 
 void UBehMove::OnDestroy()
 {
-	if (m_pPathFollowing)
+	if (m_pPathFollowingComponent)
 	{
-		m_pPathFollowing->OnMoveSegment.Remove(m_hSegment);
+		m_pPathFollowingComponent->OnSetMoveSegment.Remove(m_DelegateHandle);
 	}
 	m_pSosed->GetController()->StopMovement();
-	// attacking: turned to the player
 	if (m_pSosed->GetState() == ENeighborState::NS_ATTACK)
 	{
-		m_pSosed->RotateTo(GetHuman()->GetActorLocation());
+		m_pSosed->RotationToPoint(m_pHuman->GetActorLocation());
 	}
-	// failed: a movable object under his feet (he may be stuck on it) flies off, a chair goes off its door
-	if (m_eExitCode == FAILED_CODE)
+	if (m_eExitCode == EBehaviorExitCode::CODE_FAILED)
 	{
 		FCollisionQueryParams Params;
 		Params.AddIgnoredActor(m_pSosed);
@@ -315,145 +279,115 @@ void UBehMove::OnDestroy()
 			if (pObject && Hit.GetComponent()->Mobility == EComponentMobility::Movable)
 			{
 				AChair* pChair = Cast<AChair>(pObject);
-				if (pChair && pChair->m_pDoor)
+				if (pChair && pChair->IsBlockDoor())
 				{
-					pChair->m_pDoor->SetBlockChair(nullptr);
+					pChair->IsBlockDoor()->BlockChair(nullptr);
 				}
 				const FVector vDirection = pObject->GetPrimitiveComponent()->Bounds.GetBox().GetCenter() + FVector(0.1f, 0.0f, 1.0f);
 				pObject->GetPrimitiveComponent()->SetPhysicsLinearVelocity(vDirection.GetSafeNormal() * 1000.0f);
-				pObject->SetNoiseDelay(5.0f);
+				pObject->SetTimeIgnoreNeighborn(5.0f);
 			}
 		}
 	}
 }
 
-// Another target: what runs for the old one is broken off, it starts over
-void UBehMove::SetTarget(AActor* pTarget)
+bool UBehMove::OnHitObject(const AActor* pObject)
 {
-	m_pTarget = pTarget;
-	if (m_bStarted)
-	{
-		m_pSosed->CutBehaviors(this);
-		m_bStarted = false;
-	}
+	return true;
 }
 
-// A path segment starts: the elevator, a window or a door at its start, a mechanic at one of the next points (the
-// doors and the mechanics not with the static filter). Back along the path for the 8th time: the way is cleared.
-void UBehMove::OnSegment(int32 index, FNavPathSharedPtr& Path)
+void UBehMove::OnSetMoveSegment(int32 index, const FNavPathSharedPtr& path)
 {
-	if (m_eExitCode != UNKNOWN_CODE || !Path.IsValid())
+	if (m_eExitCode != EBehaviorExitCode::UNKNOWN_CODE || !path.IsValid())
 	{
 		return;
 	}
-	if (index < m_nLastSegment && ++m_nBackSegments > 7)
+	m_nNextSegment = index;
+	const TArray<FNavPathPoint>& Points = path->GetPathPoints();
+	if (m_eState != EBehaviorState::BS_WINDOW && (HasArea(Points[index], ENavAreaFlag::Window) || HasArea(Points[index], ENavAreaFlag::WindowLong)))
 	{
-		m_nBackSegments = 0;
-		m_nLastSegment = index;
 		m_pSosed->GetController()->StopMovement();
-		if (m_eExitCode == UNKNOWN_CODE)
-		{
-			InsertBehavior<UBehCleanObject>(this, this);
-			m_nState = 13;
-		}
+		InsertBehavior<UBehJump>(this, this)->FastInit(Points[index + 1].Location);
+		SetState(EBehaviorState::BS_WINDOW);
 		return;
 	}
-	TArray<FNavPathPoint>& PathPoint = Path->GetPathPoints();
-	int32 nSize = PathPoint.Num();
-	m_nLastSegment = index;
-	// the elevator
-	if (m_nState != 15 && (FNavMeshNodeFlags(PathPoint[index].Flags).AreaFlags & (1 << ENavAreaFlag::Elevator)))
+	if (m_eState != EBehaviorState::BS_MOVING && m_eState != EBehaviorState::BS_MOVING_IMPROVISATION && m_eState != EBehaviorState::BS_TRY_TARGET_DYNAMIC)
 	{
-		check(index + 1 < nSize);
-		FVector vNext = PathPoint[index + 1].Location;
-		m_pSosed->GetController()->StopMovement();
-		CreateBehavior<UBehElevator>(this)->FastInit(vNext);
-		m_nState = 15;
 		return;
 	}
-	// a window to jump through
-	if (m_nState != 14 && ((FNavMeshNodeFlags(PathPoint[index].Flags).AreaFlags & (1 << ENavAreaFlag::Window)) || (FNavMeshNodeFlags(PathPoint[index].Flags).AreaFlags & (1 << ENavAreaFlag::WindowLong))))
+	if (HasArea(Points[index], ENavAreaFlag::Jump))
 	{
-		check(index + 1 < nSize);
-		FVector vNext = PathPoint[index + 1].Location;
-		m_pSosed->GetController()->StopMovement();
-		InsertBehavior<UBehJump>(this, this)->FastInit(vNext);
-		m_nState = 14;
-		return;
+		m_pSosed->Jump();
 	}
-	if ((m_nState >= 7 && m_nState <= 10) || m_nState == 12)
+	if (HasArea(Points[index], ENavAreaFlag::Door) || HasArea(Points[index], ENavAreaFlag::DoorWithChair) || HasArea(Points[index], ENavAreaFlag::DoorWithBucket))
 	{
-		// a door that is not open: opened (the nearest one)
-		//
-		// (the door behavior goes in right after this one: whatever this one started is broken off, the walk too;
-		// state 54 starts a new walk once the door is passed)
-		//
-		// DetectDoors: the doors within 80 of the point
-		const uint16 nFlags = FNavMeshNodeFlags(PathPoint[index].Flags).AreaFlags;
-		if ((nFlags & (1 << ENavAreaFlag::Door)) || (nFlags & (1 << ENavAreaFlag::DoorWithChair)) || (nFlags & (1 << ENavAreaFlag::DoorWithBucket)))
+		TArray<ADoor*> Doors;
+		if (DetectClosedDoors(Doors, Points[index].Location))
 		{
-			TArray<ADoor*> Doors;
-			if (DetectDoors(Doors, PathPoint[index].Location))
-			{
-				m_pSosed->GetController()->StopMovement();
-				m_pDoor = Doors[0];
-				InsertBehavior<UBehDoor>(this, this)->m_pDoor = m_pDoor;
-				m_nState = 54;
-				return;
-			}
-		}
-		// a mechanic that is not open on the next points: its switcher first (none: failed); a walk of a child is
-		// popped first
-		int32 nEnd = FMath::Min(index + 3, nSize);
-		for (int32 i = index; i < nEnd; i++)
-		{
-			TArray<AMechanic*> Mechanics;
-			if ((FNavMeshNodeFlags(PathPoint[i].Flags).AreaFlags & (1 << ENavAreaFlag::Mechanic)) && DetectMechanics(Mechanics, PathPoint[i].Location))
-			{
-				m_pSosed->GetController()->StopMovement();
-				m_pMechanic = Mechanics[0];
-				m_pSwitcher = FindActivator(m_pMechanic);
-				if (!m_pSwitcher)
-				{
-					m_eExitCode = FAILED_CODE;
-				}
-				else
-				{
-					if (m_pSosed->GetBehavior()->GetClassType() == BEH_MOVELOW)
-					{
-						m_pSosed->PopBehavior(true);
-					}
-					UBehMoveLow* pBehavior = CreateBehavior<UBehMoveLow>(this);
-					pBehavior->m_pTarget = m_pSwitcher;
-					pBehavior->m_nFilter = 0;
-					pBehavior->m_bNoForced = m_bNoForced;
-					m_nState = 11;
-				}
-				return;
-			}
+			m_pPathFollowingComponent->PauseMove(m_RequestID, EPathFollowingVelocityMode::Reset);
+			m_pDoor = Doors[0];
+			InsertBehavior<UBehDoor>(this, this)->Initialize(m_pDoor);
+			SetState(EBehaviorState::BS_DOOR);
 		}
 	}
 }
 
-void UBehMove::TakeSwitcher()
+void UBehMove::OnMoveBlock(const FHitResult& BlockingImpact)
 {
-	if (m_pSwitcher)
+	AFlatActor* pActor = Cast<AFlatActor>(BlockingImpact.GetActor());
+	if (pActor && pActor->GetRootComponent() && pActor->GetRootComponent()->Mobility == EComponentMobility::Movable)
 	{
-		CreateBehavior<UBehAction>(this)->FastInit(m_pSwitcher, m_pMechanic);
-		m_nState = 13;
-		m_pMechanic = NULL;
-		m_pSwitcher = NULL;
+		m_pBlockActor = pActor;
 	}
 }
 
-bool UBehMove::DetectDoors(TArray<ADoor*>& Doors, const FVector& Location)
+void UBehMove::OnMoveFinished(FAIRequestID requestId, const FPathFollowingResult& result)
+{
+	if (m_eExitCode != EBehaviorExitCode::UNKNOWN_CODE)
+	{
+		return;
+	}
+	if (m_eState == EBehaviorState::BS_DOOR)
+	{
+		m_RequestID = m_pPathFollowingComponent->RequestMove(FAIMoveRequest(m_vOptimalPoint), m_Path);
+		SetState(EBehaviorState::BS_MOVING);
+		return;
+	}
+	if (!m_RequestID.IsEquivalent(requestId))
+	{
+		return;
+	}
+	const FVector vLocation = m_pSosed->GetActorLocation();
+	// stopped next to the place also counts as arrived
+	const bool bNear = result.Code == EPathFollowingResult::Aborted &&
+		(m_vOptimalPoint - vLocation).Size2D() < m_pSosed->GetCapsuleComponent()->GetScaledCapsuleRadius() * 1.2f &&
+		FMath::Abs(m_vOptimalPoint.Z - vLocation.Z) < m_pSosed->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * 1.2f;
+	if (result.IsSuccess() || bNear)
+	{
+		m_pSosed->GetController()->StopMovement();
+		Finish(m_eQueryFilter == EQueryFilterMode::Improvisation ? EBehaviorExitCode::CODE_FAILED : EBehaviorExitCode::CODE_OK);
+	}
+	else if (result.Code == EPathFollowingResult::Blocked && m_pBlockActor)
+	{
+		m_pSosed->RotationToPoint(m_pBlockActor->GetActorLocation());
+		SetState(EBehaviorState::BS_WAIT_ACTION);
+		CreateBehavior<UBehPushActor>(this)->Initialize(m_pBlockActor);
+		m_pBlockActor = nullptr;
+	}
+	else
+	{
+		Finish(EBehaviorExitCode::CODE_FAILED);
+	}
+}
+
+bool UBehMove::DetectClosedDoors(TArray<ADoor*>& Doors, const FVector& Location)
 {
 	TArray<FOverlapResult> Overlaps;
 	m_pSosed->GetWorld()->OverlapMultiByChannel(Overlaps, Location, FRotator::ZeroRotator.Quaternion(), ECC_GameTraceChannel2, FCollisionShape::MakeSphere(80.0f), FCollisionQueryParams::DefaultQueryParam);
 	for (int32 i = 0; i < Overlaps.Num(); i++)
 	{
 		ADoor* pDoor = Cast<ADoor>(Overlaps[i].GetActor());
-		if (pDoor && pDoor->GetDoorState() != EDoorState::DS_OPEN && pDoor->m_fBlockTime <= 0.0f)
+		if (pDoor && pDoor->GetDoorState() != EDoorState::DS_OPEN && !pDoor->IsBlockByTime())
 		{
 			Doors.AddUnique(pDoor);
 		}
@@ -462,7 +396,7 @@ bool UBehMove::DetectDoors(TArray<ADoor*>& Doors, const FVector& Location)
 	return Doors.Num() > 0;
 }
 
-ADoor* UBehMove::FindDoor(const FVector& Location)
+ADoor* UBehMove::GetDoorInArea(const FVector& Location)
 {
 	TArray<FOverlapResult> Overlaps;
 	m_pSosed->GetWorld()->OverlapMultiByChannel(Overlaps, Location, FRotator::ZeroRotator.Quaternion(), ECC_GameTraceChannel2, FCollisionShape::MakeSphere(80.0f), FCollisionQueryParams::DefaultQueryParam);
@@ -470,58 +404,166 @@ ADoor* UBehMove::FindDoor(const FVector& Location)
 	for (int32 i = 0; i < Overlaps.Num(); i++)
 	{
 		ADoor* pDoor = Cast<ADoor>(Overlaps[i].GetActor());
-		if (pDoor && pDoor->m_fBlockTime <= 0.0f)
+		if (pDoor && !pDoor->IsBlockByTime())
 		{
 			Doors.AddUnique(pDoor);
 		}
 	}
 	Doors.Sort([&Location](const ADoor& A, const ADoor& B) { return (Location - A.GetActorLocation()).Size() < (Location - B.GetActorLocation()).Size(); });
-	return Doors.Num() > 0 ? Doors[0] : NULL;
+	return Doors.Num() > 0 ? Doors[0] : nullptr;
 }
 
-bool UBehMove::DetectMechanics(TArray<AMechanic*>& Mechanics, const FVector& Location)
+bool UBehMove::FindPoint(const FVector& vLocation, float fMaxRadius, FVector& vResult)
 {
-	TArray<FOverlapResult> Overlaps;
-	m_pSosed->GetWorld()->OverlapMultiByChannel(Overlaps, Location, FRotator::ZeroRotator.Quaternion(), ECC_GameTraceChannel2, FCollisionShape::MakeSphere(80.0f), FCollisionQueryParams::DefaultQueryParam);
-	for (int32 i = 0; i < Overlaps.Num(); i++)
+	ANavigationData* pNavData = m_pSosed->GetWorld()->GetNavigationSystem()->GetNavDataForProps(m_pSosed->GetNavAgentPropertiesRef());
+	TArray<FVector> Points;
+	float fRadius = m_pSosed->GetCapsuleComponent()->GetScaledCapsuleRadius();
+	FNavLocation NavLocation;
+	if (m_pSosed->GetWorld()->GetNavigationSystem()->ProjectPointToNavigation(vLocation, NavLocation, FVector::ZeroVector, pNavData))
 	{
-		if (Overlaps[i].GetActor())
+		if (!IsIntersectWalls(FVector(NavLocation.Location.X, NavLocation.Location.Y, vLocation.Z), vLocation))
 		{
-			AMechanic* pMechanic = Cast<AMechanic>(Overlaps[i].GetActor());
-			if (pMechanic && !pMechanic->IsOpen())
-			{
-				Mechanics.Add(pMechanic);
-			}
+			Points.Add(NavLocation.Location);
 		}
 	}
-	return Mechanics.Num() > 0;
-}
-
-ASwitcher* UBehMove::FindActivator(AFlatActor* pActor)
-{
-	UElectricComponent* pElectric = pActor->GetElectricComponent();
-	if (pElectric)
+	if (m_eQueryFilter == EQueryFilterMode::Improvisation)
 	{
-		ASwitcher* pSwitcher = Cast<ASwitcher>(pElectric->GetOwner());
-		if (pSwitcher && pSwitcher->GetElectricComponent()->IsGenerator())
+		fMaxRadius *= 3.0f;
+	}
+	for (; fRadius < fMaxRadius; fRadius += 50.0f)
+	{
+		float fAngle = 0.0f;
+		do
 		{
-			if (pSwitcher->HasElectricity())
+			FVector vPoint(FMath::Sin(fAngle) * fRadius + vLocation.X, FMath::Cos(fAngle) * fRadius + vLocation.Y, vLocation.Z);
+			FVector vProjected;
+			if (m_pSosed->ProjectPointToNavigation(vPoint, vProjected))
 			{
-				return NULL;
-			}
-			return pSwitcher;
-		}
-		for (int32 i = 0; i < pElectric->m_ConnectTo.Num(); i++)
-		{
-			if (pElectric->m_ConnectTo[i])
-			{
-				pSwitcher = FindActivator(pElectric->m_ConnectTo[i]);
-				if (pSwitcher)
+				if (m_pSosed->GetWorld()->GetNavigationSystem()->ProjectPointToNavigation(vProjected, NavLocation, FVector::ZeroVector, pNavData))
 				{
-					return pSwitcher;
+					if (!IsIntersectWalls(FVector(NavLocation.Location.X, NavLocation.Location.Y, vLocation.Z), vLocation))
+					{
+						Points.Add(NavLocation.Location);
+					}
 				}
 			}
+			fAngle += PI / 16;
+		} while (fAngle < 2 * PI);
+		if (Points.Num() > 0)
+		{
+			break;
 		}
 	}
-	return NULL;
+	if (Points.Num() == 0)
+	{
+		if (m_eQueryFilter != EQueryFilterMode::Improvisation)
+		{
+			return false;
+		}
+		vResult = vLocation;
+		return true;
+	}
+	int32 nNearest = -1;
+	float fNearest = 0.0f;
+	for (int32 i = 0; i < Points.Num(); i++)
+	{
+		float fDistance = (Points[i] - vLocation).Size();
+		if (nNearest < 0 || fDistance < fNearest)
+		{
+			fNearest = fDistance;
+			nNearest = i;
+		}
+	}
+	vResult = Points[nNearest];
+	return true;
+}
+
+bool UBehMove::IsIntersectWalls(const FVector& vFrom, const FVector& vTo)
+{
+	TArray<FOverlapResult> Overlaps;
+	TArray<UPrimitiveComponent*> Components;
+	FCollisionShape Shape = FCollisionShape::MakeSphere((vFrom - vTo).Size() * 0.5f);
+	m_pSosed->GetWorld()->OverlapMultiByChannel(Overlaps, (vFrom + vTo) * 0.5f, FRotator::ZeroRotator.Quaternion(), ECC_PhysicsBody, Shape, FCollisionQueryParams::DefaultQueryParam);
+	for (int32 j = 0; j < Overlaps.Num(); j++)
+	{
+		AActor* pActor = Overlaps[j].GetActor();
+		if (!pActor)
+		{
+			UPrimitiveComponent* pComponent = Overlaps[j].GetComponent();
+			if (pComponent && pComponent->Mobility == EComponentMobility::Static)
+			{
+				Components.Add(pComponent);
+			}
+		}
+		else if (pActor->GetRootComponent()->Bounds.GetBox().GetSize().Z > 150.0f && (pActor->GetRootComponent()->Bounds.GetBox().GetSize().X > 150.0f || pActor->GetRootComponent()->Bounds.GetBox().GetSize().Y > 150.0f))
+		{
+			UPrimitiveComponent* pComponent = Cast<UPrimitiveComponent>(pActor->GetRootComponent());
+			if (pComponent && pComponent->Mobility == EComponentMobility::Static)
+			{
+				Components.Add(pComponent);
+			}
+		}
+	}
+	for (int32 i = 0; i < Components.Num(); i++)
+	{
+		if (Components[i])
+		{
+			FHitResult Hit;
+			if (Components[i]->LineTraceComponent(Hit, vFrom, vTo, FCollisionQueryParams()))
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+FSharedConstNavQueryFilter UBehMove::CreatePathFilter(EQueryFilterMode eFilter)
+{
+	ANavigationData* pNavData = GetWorld()->GetNavigationSystem()->GetNavDataForProps(m_pSosed->GetController()->GetNavAgentPropertiesRef());
+	switch (eFilter)
+	{
+	case EQueryFilterMode::Static:
+		return UNavigationQueryFilter::GetQueryFilter(*pNavData, TSubclassOf<UNavigationQueryFilter>(UNavQueryFilterStatic::StaticClass()));
+	case EQueryFilterMode::Dynamic:
+		return UNavigationQueryFilter::GetQueryFilter(*pNavData, TSubclassOf<UNavigationQueryFilter>(UNavQueryFilterDynamic::StaticClass()));
+	case EQueryFilterMode::DynamicTraps:
+		return UNavigationQueryFilter::GetQueryFilter(*pNavData, TSubclassOf<UNavigationQueryFilter>(UNavQueryFilterDynamicTraps::StaticClass()));
+	default:
+		return UNavigationQueryFilter::GetQueryFilter(*pNavData, TSubclassOf<UNavigationQueryFilter>(UNavQueryFilterDynamicBlock::StaticClass()));
+	}
+}
+
+// The game never calls the next three.
+
+void UBehMove::Move(EQueryFilterMode eFilter)
+{
+	m_eQueryFilter = eFilter;
+	SetState(EBehaviorState::BS_SEARCH);
+}
+
+void UBehMove::IgnoreMoveForced()
+{
+}
+
+void UBehMove::RotateInNavLinkProxy()
+{
+	ANavLinkProxy* pNearest = nullptr;
+	float fNearest = MAX_FLT;
+	for (TObjectIterator<ANavLinkProxy> It; It; ++It)
+	{
+		if (It->IsActorInitialized() && It->HasActorBegunPlay())
+		{
+			const float fDistance = (m_pSosed->GetActorLocation() - It->GetActorLocation()).Size();
+			if (fDistance < fNearest)
+			{
+				pNearest = *It;
+				fNearest = fDistance;
+			}
+		}
+	}
+	if (pNearest)
+	{
+		m_pSosed->RotationToPoint(pNearest->GetActorLocation());
+	}
 }

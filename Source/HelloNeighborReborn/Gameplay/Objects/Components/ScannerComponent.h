@@ -1,54 +1,49 @@
-// UScannerComponent: size 0x240 in the original build, class flags 0x20B00080, config Engine
-
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
 #pragma once
 
-#include "HNTypes.h"
+#include "HelloNeighborReborn.h"
 #include "ScannerComponent.generated.h"
 
-class AFlatActor;
+class AActor;
+class AController;
 class APawn;
 
-// A sight sensor made after the engine's pawn sensing: every SensingInterval seconds it looks for the player within
-// SightRadius and PeripheralVisionAngle of the component and broadcasts OnSeePawn when nothing is in the way
-UCLASS()
+UCLASS(ClassGroup = (Custom), hidecategories = (Trigger, PhysicsVolume), meta = (BlueprintSpawnableComponent))
 class HELLONEIGHBORREBORN_API UScannerComponent : public USceneComponent
 {
 	GENERATED_BODY()
 
-	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FSeePawnDelegate, APawn*, Pawn);   // flags 0x00130000, parms 0x8
-
 public:
 	UScannerComponent();
 
+	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FSeePawnDelegate, APawn*, Pawn);
 	virtual void BeginPlay() override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	float GetPeripheralVisionCosine() const { return PeripheralVisionCosine; }
+	bool IsVisibleActor(const AActor* pActor) const;
 
-	// Whether the object is in sight (a bulb or a flashlight on also when one of its points is)
-	bool IsVisibleActor(AActor* pActor);
+	// Maximum sight distance.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SCANNER")
+	float SightRadius;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float SightRadius;   // 0x210
+	// Amount of time between pawn sensing updates. Use SetSensingInterval() to adjust this at runtime. A value <= 0 prevents any updates.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "SCANNER")
+	float SensingInterval;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly)
-	float SensingInterval;   // 0x214
+	// How far to the side AI can see, in degrees. Use SetPeripheralVisionAngle to change the value at runtime.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "SCANNER")
+	float PeripheralVisionAngle;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly)
-	float PeripheralVisionAngle;   // 0x218
-
+	// Delegate to execute when we see a Pawn.
 	UPROPERTY(BlueprintAssignable)
-	FSeePawnDelegate OnSeePawn;   // 0x220
+	FSeePawnDelegate OnSeePawn;
 
-	// Since the last look
-	float m_fTimer;   // 0x230
-	// The cosine of PeripheralVisionAngle
-	float m_fPeripheralVisionCosine;   // 0x234
 
 private:
-	// Looks for the player: OnSeePawn when seen
-	void CheckHuman();
-	// Within SightRadius and PeripheralVisionAngle of the component (bMaySkipChecks: the farther, the likelier missed)
-	bool IsPointInSight(const FVector& Location, bool bMaySkipChecks);
-	// Nothing in the way from the component to the actor; a bulb or a flashlight on also to one of its points, the player
-	// also to his body or his legs
-	bool HasLineOfSightTo(AActor* Other);
+	void CheckPawn();
+	bool IsSeePoint(const FVector& vPos, bool bMaySkipChecks) const;
+	AController* GetSensorController() const;
+	bool HasLineOfSightTo(const AActor* Other) const;
+	float m_fTimer;
+	float PeripheralVisionCosine;
 };

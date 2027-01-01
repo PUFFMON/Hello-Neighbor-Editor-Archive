@@ -1,17 +1,17 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/WashStand.h"
-#include "Gameplay/Objects/Components/ActionComponent.h"
-#include "Gameplay/Objects/Components/FlatComponent.h"
+#include "Framework/Util.h"
 
 AWashStand::AWashStand()
 {
+	m_eWaterTapState = ETumblerState::TUMBLER_OFF;
 	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticMeshComponent"));
 	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Ignore);
 	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 	StaticMeshComponent->SetCanEverAffectNavigation(false);
 	RootComponent = StaticMeshComponent;
-	ActionComponent = CreateDefaultSubobject<UActionComponent>(TEXT("ActionComponent"));
-	ActionComponent->OnAction.BindUObject(this, &AWashStand::OnAction);
 }
 
 void AWashStand::BeginPlay()
@@ -23,12 +23,8 @@ void AWashStand::BeginPlay()
 	}
 }
 
-void AWashStand::Tick(float DeltaSeconds)
+void AWashStand::SetWaterTapState(ETumblerState State, ACharacter* Character)
 {
-	Super::Tick(DeltaSeconds);
-}
-
-void AWashStand::OnAction(AActor* pActor, UPrimitiveComponent* pComponent)
-{
-	EventAction(pActor, pComponent);
+	m_eWaterTapState = State;
+	OnChangeWaterTapState(State);
 }

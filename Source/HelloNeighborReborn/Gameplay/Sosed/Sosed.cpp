@@ -1,59 +1,101 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Sosed/Sosed.h"
-#include "AI/Navigation/NavigationSystem.h"
-#include "AI/Navigation/NavFilters/NavigationQueryFilter.h"
-#include "Kismet/GameplayStatics.h"
-#include "Landscape.h"
+#include "Framework/Util.h"
 #include "HelloNeighborRebornGameMode.h"
-#include "Framework/FlatStatics.h"
-#include "Gameplay/LocationPoint.h"
-#include "Gameplay/LogicVolume.h"
-#include "Gameplay/Human/Human.h"
-#include "Gameplay/Objects/Bulb.h"
-#include "Gameplay/Objects/Door.h"
-#include "Gameplay/Objects/Flashlight.h"
-#include "Gameplay/Objects/Flour.h"
-#include "Gameplay/Objects/Tumbler.h"
-#include "Gameplay/Objects/VideoCamera.h"
-#include "Gameplay/Objects/Window.h"
-#include "Gameplay/Objects/Components/ActionComponent.h"
-#include "Gameplay/Objects/Components/FlatComponent.h"
-#include "Gameplay/Objects/Components/HelperComponent.h"
-#include "Gameplay/Objects/Components/ScannerComponent.h"
 #include "Gameplay/Sosed/SosedAIController.h"
-#include "Gameplay/Sosed/Navigation/NavQueryFilterDynamic.h"
-#include "Gameplay/Sosed/Navigation/NavQueryFilterDynamicBlock.h"
-#include "Gameplay/Sosed/Navigation/NavQueryFilterDynamicTraps.h"
-#include "Gameplay/Sosed/Navigation/NavQueryFilterStatic.h"
-#include "Gameplay/Sosed/Behaviors/BehCheck.h"
-#include "Gameplay/Sosed/Behaviors/BehDemo.h"
-#include "Gameplay/Sosed/Behaviors/BehHouseWork.h"
-#include "Gameplay/Sosed/Behaviors/BehSetBucket.h"
+#include "Gameplay/Sosed/ControlPoint.h"
+#include "Gameplay/Objects/Components/ScannerComponent.h"
+#include "Gameplay/Objects/Components/SpotComponent.h"
+#include "Gameplay/Human/Human.h"
+#include "Gameplay/Human/HumanHelpStruct.h"
+#include "Gameplay/Objects/Door.h"
+#include "Gameplay/Objects/Trap.h"
+#include "Gameplay/Objects/Bulb.h"
+#include "Gameplay/Objects/Flashlight.h"
+#include "Gameplay/Objects/Window.h"
+#include "Gameplay/Objects/VideoCamera.h"
+#include "Gameplay/Objects/Tumbler.h"
+#include "Gameplay/Objects/NeighborAnimPoint.h"
+#include "Gameplay/Sosed/Behaviors/Base/BehAnim.h"
+#include "Gameplay/Sosed/Behaviors/Idle/BehAnimPoint.h"
 #include "Gameplay/Sosed/Behaviors/Attack/BehAttack.h"
-#include "Gameplay/Sosed/Behaviors/Attack/BehSetCamera.h"
+#include "Gameplay/Sosed/Behaviors/Hunt/BehCheck.h"
+#include "Gameplay/Sosed/Behaviors/BehDemo.h"
+#include "Gameplay/Sosed/Behaviors/Base/BehFall.h"
+#include "Gameplay/Sosed/Behaviors/BehHouseWork.h"
 #include "Gameplay/Sosed/Behaviors/Hunt/BehHunt.h"
-#include "Gameplay/Sosed/Behaviors/Hunt/ControlPoint.h"
+#include "Gameplay/Sosed/Behaviors/Base/BehMove.h"
+#include "Gameplay/Sosed/Behaviors/Traps/BehSetBucket.h"
+#include "Gameplay/Sosed/Behaviors/Traps/BehSetCamera.h"
 
-ASosed* ASosed::m_pThis = NULL;
-bool ASosed::m_bSkipTutorial = false;
+#include "Landscape.h"
+
+ASosed* ASosed::m_pThis = nullptr;
+static bool GSkipTutorial = false;
+
+namespace
+{
+	const FName SocketHead(TEXT("Skt_Head"));
+	const float CatchDistance = 120.0f;
+	const float MinDistanceTasks = 300.0f;
+
+	/** Where a task is: its own point if it has one, else its object. */
+	FVector GetScanPosition(const FScanResult& Scan)
+	{
+		if (Scan.m_pObject && Scan.m_vPos.IsZero())
+		{
+			return Scan.m_pObject->GetActorLocation();
+		}
+		return Scan.m_vPos;
+	}
+}
 
 ASosed::ASosed()
-	: ScannerComponent(NULL)
-	, m_fStealUp(200.0f), m_fWalk(550.0f), m_fRun(900.0f)
-	, m_eIdleSpeed(ESpeedCharacter::STEALUP), m_eHuntSpeed(ESpeedCharacter::WALK), m_eAttackSpeed(ESpeedCharacter::RUN)
-	, m_fParamOnOffLight(1.0f), m_fParamOnOffGenerator(1.0f), m_fParamOpenCloseDoor(0.3f), m_fParamOnOffTV(1.0f)
-	, m_fParamOpenCloseTrap(0.5f), m_fParamInOutStand(0.3f)
-	, m_pGeneralGenerator(NULL), m_fParamDelayThrowGlue(5.0f), m_fParamMinDistanceThrowGlue(300.0f), Home(NULL), m_nHumanZone(0), m_fSeeTime(0.0f)
-	, m_eState(ENeighborState::NS_IDLE), m_fAlarm(0.0f), m_fFlyingDelay(0.0f), m_pHeadSeeObject(NULL)
-	, m_eSpeed(ESpeedCharacter::STEALUP), m_fThrowGlue(5.0f)
 {
 	bDebugBehavior = false;
 	bDebugLocation = false;
 	bRenderScanner = false;
 	bRenderPath = false;
+	Head.GreenDistance = 6000.0f;
+	Head.YellowDistance = 3000.0f;
+	Head.RedDistance = 1000.0f;
+	Head.AngleWidth = 120.0f;
+	Head.AngleHeight = 90.0f;
+	ScannerComponent = nullptr;
+	m_fStealUp = 200.0f;
+	m_fWalk = 550.0f;
+	m_fRun = 900.0f;
+	m_eIdleSpeed = ESpeedCharacter::STEALUP;
+	m_eHuntSpeed = ESpeedCharacter::WALK;
+	m_eAttackSpeed = ESpeedCharacter::RUN;
+	m_fParamOnOffLight = 1.0f;
+	m_fParamOnOffGenerator = 1.0f;
+	m_fParamOpenCloseDoor = 0.3f;
+	m_fParamOnOffTV = 1.0f;
+	m_fParamOpenCloseTrap = 0.5f;
+	m_fParamInOutStand = 0.3f;
+	m_pGeneralGenerator = nullptr;
+	m_fParamDelayThrowGlue = 5.0f;
+	m_fParamMinDistanceThrowGlue = 300.0f;
+	Home = nullptr;
+	Flashlight = nullptr;
+	m_nScanEveryFrame = 10;
 	m_bVisibleHuman = false;
 	m_bSleep = false;
 	m_bGlue = false;
+	m_bFall = false;
+	m_eVisibleLevel = EVisibleLevel::VL_None;
+	m_fTimerCheckVisibleHuman = 0.0f;
+	m_eState = ENeighborState::NS_IDLE;
+	m_fSuspicion = 0.0f;
+	m_fTimeIgnoreMovingObject = 0.0f;
+	m_pHeadSeeObject = nullptr;
+	m_eSpeed = ESpeedCharacter::STEALUP;
+	m_fTimerThrowGlue = 5.0f;
+	m_nCounterFrame = 0;
+	m_fTimerNoSeeHuman = 999.0f;
 	PrimaryActorTick.bCanEverTick = true;
 	AudioComponent = CreateDefaultSubobject<UAudioComponent>(TEXT("AudioComponent"));
 	AudioComponent->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
@@ -66,35 +108,24 @@ ASosed::ASosed()
 	GetCapsuleComponent()->OnComponentHit.AddDynamic(this, &ASosed::OnHit);
 }
 
-// An object that hit him makes no noise for a while; his behaviors hear of it
-void ASosed::OnHit(UPrimitiveComponent* HitComp, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit)
+ASosed::~ASosed()
 {
-	if (OtherActor)
+	// Only when it is really this one: the editor also cleans up old copies.
+	if (m_pThis == this)
 	{
-		AFlatActor* pFlat = Cast<AFlatActor>(OtherActor);
-		if (pFlat)
-		{
-			pFlat->SetNoiseDelay(5.0f);
-		}
-		if (m_Behaviors.Num() > 0)
-		{
-			UBehavior* pBehavior = m_Behaviors[m_Behaviors.Num() - 1];
-			if (pBehavior && !pBehavior->OnHit(OtherActor) && pBehavior->m_pParent)
-			{
-				pBehavior->m_pParent->NotifyHit(OtherActor);
-			}
-		}
+		m_pThis = nullptr;
 	}
 }
 
-ASosed::~ASosed()
+void ASosed::Destroyed()
 {
-	m_pThis = NULL;
+	Super::Destroyed();
+	// Only when it is really this one: the editor also cleans up old copies.
+	if (m_pThis == this)
+	{
+		m_pThis = nullptr;
+	}
 }
-
-// The level's Neighbor: this one when nothing has looked him up yet (there is one per level). Then: his start location
-// (Rebuild puts him back there), the player, the level restores of the game mode (Rebuild) and the reports of his
-// scanner (OnSeePawn)
 
 void ASosed::BeginPlay()
 {
@@ -103,21 +134,24 @@ void ASosed::BeginPlay()
 		m_pThis = this;
 	}
 	Super::BeginPlay();
-	m_vStartLocation = GetActorLocation();
+	startLocation = GetActorLocation();
 	m_pHuman = AHuman::FindHuman();
-	m_fStepTime = 0.0f;
-	m_bLowMove = false;
-	Rebuild();
-	AHelloNeighborRebornGameMode* pGameMode = Cast<AHelloNeighborRebornGameMode>(GetWorld()->GetAuthGameMode());
-	if (pGameMode)
+	lastStepTime = 0.0f;
+	mointExists = false;
+	if (m_nScanEveryFrame < 1)
 	{
-		pGameMode->OnRestoreLevel.AddUObject(this, &ASosed::Rebuild);
+		m_nScanEveryFrame = 1;
+	}
+	Refresh();
+	if (AHelloNeighborRebornGameMode* pGameMode = Cast<AHelloNeighborRebornGameMode>(GetWorld()->GetAuthGameMode()))
+	{
+		pGameMode->OnRefreshDelegate.AddUObject(this, &ASosed::Refresh);
 	}
 	if (ScannerComponent)
 	{
 		ScannerComponent->OnSeePawn.AddDynamic(this, &ASosed::OnSeePawn);
 	}
-	m_nBlindState = 0;
+	blindState = E_BLIND::EB_NONE;
 }
 
 void ASosed::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -125,52 +159,50 @@ void ASosed::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
-void ASosed::Destroyed()
+void ASosed::ToStartLocation()
 {
-	Super::Destroyed();
-	m_pThis = NULL;
+	SetActorLocation(startLocation, false, nullptr, ETeleportType::TeleportPhysics);
 }
 
-void ASosed::SetupPlayerInputComponent(class UInputComponent* InputComponent)
+ANavigationData* ASosed::GetNavigationData()
 {
-	Super::SetupPlayerInputComponent(InputComponent);
-}
-
-// The behaviors
-//
-// m_Behaviors is a stack: the root first, the top last. Only the top ticks (it may tick its parent, m_bTickParent).
-// A behavior that ended (Finish) or was interrupted (CutBehaviors) stays until the next tick pops it; popping releases
-// it (UBehavior::Release: its parent's OnReturn gets the exit code).
-//
-// CreateBehavior<T> (Behavior.h) pushes a new behavior on top; InsertBehavior<T> puts one right after a behavior and
-// interrupts the ones after it. PopBehavior(true) interrupts the top before releasing it (Rebuild empties the stack
-// that way).
-
-void ASosed::PopBehavior(bool bBreak)
-{
-	if (m_Behaviors.Num() != 0)
-	{
-		UBehavior* pBehavior = m_Behaviors.Pop();
-		if (bBreak)
-		{
-			pBehavior->m_eExitCode = BREAK_CODE;
-		}
-		check(pBehavior->IsReleased());
-		pBehavior->Release();
-	}
+	UNavigationSystem* NavSys = GetWorld()->GetNavigationSystem();
+	return NavSys ? NavSys->GetNavDataForProps(GetNavAgentPropertiesRef()) : nullptr;
 }
 
 void ASosed::PushBehavior(UBehavior* pBehavior)
 {
 	if (pBehavior)
 	{
-		m_Behaviors.Add(pBehavior);
+		m_Behaviors.Push(pBehavior);
 	}
 }
 
-// Behind pBeforeBehavior: the behaviors after it were interrupted (CutBehaviors) and are popped before the new one
-// ticks (they are released from the top down, their parents' OnReturn get BREAK_CODE); without pBeforeBehavior the
-// new one becomes the root
+void ASosed::PopBehavior(bool bDestroy)
+{
+	if (m_Behaviors.Num() == 0)
+	{
+		return;
+	}
+	UBehavior* pBehavior = m_Behaviors.Pop();
+	if (bDestroy)
+	{
+		pBehavior->DestroyBehavior();
+	}
+	pBehavior->Release();
+}
+
+void ASosed::DestroyBehaviorTo(UBehavior* pBehavior)
+{
+	for (int32 i = m_Behaviors.Num() - 1; i >= 0; --i)
+	{
+		if (m_Behaviors[i] == pBehavior)
+		{
+			break;
+		}
+		m_Behaviors[i]->Finish(EBehaviorExitCode::CODE_DESTROY);
+	}
+}
 
 bool ASosed::InsertBehavior(UBehavior* pBeforeBehavior, UBehavior* pBehavior)
 {
@@ -180,7 +212,7 @@ bool ASosed::InsertBehavior(UBehavior* pBeforeBehavior, UBehavior* pBehavior)
 		m_Behaviors.Insert(pBehavior, 0);
 		return true;
 	}
-	for (int32 i = m_Behaviors.Num() - 1; i >= 0; i--)
+	for (int32 i = m_Behaviors.Num() - 1; i >= 0; --i)
 	{
 		if (m_Behaviors[i] == pBeforeBehavior)
 		{
@@ -191,135 +223,426 @@ bool ASosed::InsertBehavior(UBehavior* pBeforeBehavior, UBehavior* pBehavior)
 	return false;
 }
 
-void ASosed::CutBehaviors(UBehavior* pBehavior)
-{
-	for (int32 i = m_Behaviors.Num() - 1; i >= 0; i--)
-	{
-		if (m_Behaviors[i] == pBehavior)
-		{
-			return;
-		}
-		m_Behaviors[i]->m_eExitCode = BREAK_CODE;
-	}
-}
-
 UBehavior* ASosed::GetBehavior()
 {
-	if (m_Behaviors.Num() < 1)
-	{
-		return NULL;
-	}
-	return m_Behaviors[m_Behaviors.Num() - 1];
+	return m_Behaviors.Num() > 0 ? m_Behaviors.Top() : nullptr;
 }
 
-// The last initialized Neighbor placed in the level (not a blueprint's: their names have _C)
-ASosed* ASosed::FindSosed()
+void ASosed::Refresh()
 {
-	if (!m_pThis)
+	SetState(ENeighborState::NS_IDLE);
+	SetSleep(false);
+	m_bVisibleHuman = false;
+	m_bSleep = false;
+	m_bGlue = false;
+	m_bFall = false;
+	m_eVisibleLevel = EVisibleLevel::VL_None;
+	m_fTimerCheckVisibleHuman = 0.0f;
+	m_fTimerNoSeeHuman = 999.0f;
+	m_fSuspicion = 0.0f;
+	m_pHeadSeeObject = nullptr;
+	m_fTimerThrowGlue = m_fParamDelayThrowGlue;
+	while (m_Behaviors.Num() != 0)
 	{
-		for (TGameObjectIterator<ASosed> It; It; ++It)
+		PopBehavior(true);
+	}
+	m_Behaviors.Reset();
+	if (m_SpawnLocations.Num() != 0)
+	{
+		const FTransform& Transform = m_SpawnLocations[RandInt(m_SpawnLocations.Num())];
+		SetActorLocation(Transform.GetLocation(), false, nullptr, ETeleportType::None);
+		SetActorRotation(Transform.GetRotation());
+	}
+	else
+	{
+		SetActorLocation(startLocation, false, nullptr, ETeleportType::None);
+	}
+	ClearGroupTasks(EGroupTask::GROUP_BUG_ATTACK_SEARCH);
+	ClearGroupTasks(EGroupTask::GROUP_FOOTPRINT);
+	head.prevRotate = FRotator::ZeroRotator;
+	head.curRotate = FRotator::ZeroRotator;
+	head.humanVisible = EVisibleLevel::VL_None;
+	head.eyesOpen = true;
+	ResetAnims();
+	seeHideLevel = EVisibleLevel::VL_None;
+	DropObject(ESosedSocket::SS_Hand, nullptr);
+	lastStepTime = 0.0f;
+	blind = 0.0f;
+	closeDoorsEnable = true;
+	closeDoors.Empty();
+	m_HuntControlPoints.Reset();
+	for (TObjectIterator<AControlPoint> it; it; ++it)
+	{
+		AControlPoint* pActor = *it;
+		if (pActor->IsActorInitialized())
 		{
-			if (It->IsActorInitialized() && !It->GetName().Contains("_C"))
-			{
-				m_pThis = *It;
-			}
+			m_HuntControlPoints.Add(pActor);
+			pActor->SetState(EControlPointState::PS_POINT_NOT_VERIFIED);
 		}
 	}
-	return m_pThis;
+	OnRefreshGameData();
 }
 
-void ASosed::SkipTutorial(bool Skip)
+void ASosed::ResetAnims()
 {
-	m_bSkipTutorial = Skip;
+	GetMesh()->SetAnimInstanceClass(Animations.BaseBlueprintClass);
+	GetMesh()->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+	GetMesh()->InitializeAnimScriptInstance(true);
 }
 
 float ASosed::GetBlind()
 {
-	return m_fBlind;
+	return blind;
 }
 
-FRotator ASosed::GetHeadRotator() const
+void ASosed::SetBlind(float _blind)
 {
-	return Head.Rotator;
+	blind = _blind;
 }
 
-FVector ASosed::GetSpeed()
+void ASosed::SetBlindState(E_BLIND eState)
 {
+	blindState = eState;
+}
+
+void ASosed::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+	m_fTimeIgnoreMovingObject -= DeltaTime;
+
+	while (m_Behaviors.Num() > 0 && m_Behaviors.Top()->IsReleased())
+	{
+		PopBehavior(false);
+	}
+
+	switch (m_eState)
+	{
+	case ENeighborState::NS_IDLE:
+		if (m_Behaviors.Num() == 0)
+		{
+			CreateBehavior<UBehHouseWork>(nullptr);
+		}
+		else if (m_Behaviors[0]->GetClassType() != EBehaviorClassType::BEH_HOUSEWORK)
+		{
+			DestroyBehaviorTo(nullptr);
+		}
+		break;
+
+	case ENeighborState::NS_HUNT:
+		if (m_Behaviors.Num() == 0)
+		{
+			CreateBehavior<UBehHunt>(nullptr);
+		}
+		else if (m_Behaviors[0]->GetClassType() != EBehaviorClassType::BEH_HUNT)
+		{
+			DestroyBehaviorTo(nullptr);
+		}
+		break;
+
+	case ENeighborState::NS_ATTACK:
+		if (m_Behaviors.Num() == 0)
+		{
+			CreateBehavior<UBehAttack>(nullptr);
+		}
+		else if (m_Behaviors[0]->GetClassType() != EBehaviorClassType::BEH_ATTACK)
+		{
+			DestroyBehaviorTo(nullptr);
+		}
+		m_fTimerCheckVisibleHuman -= DeltaTime;
+		m_fTimerThrowGlue -= DeltaTime;
+		if (m_bVisibleHuman && m_fTimerCheckVisibleHuman < 0.0f)
+		{
+			m_bVisibleHuman = false;
+			m_eVisibleLevel = EVisibleLevel::VL_None;
+			m_vLastTransformHuman = m_pHuman->GetActorTransform();
+			OnLoseHuman.Broadcast();
+			m_pHeadSeeObject = nullptr;
+		}
+		switch (blindState)
+		{
+		case E_BLIND::EB_UPPING:
+			blind = FMath::Min(blind + DeltaTime * 3.0f, 1.0f);
+			if (blind >= 1.0f)
+			{
+				blindState = E_BLIND::EB_UPPED;
+				blindTimer = 3.0f;
+			}
+			break;
+		case E_BLIND::EB_UPPED:
+			blindTimer -= DeltaTime;
+			if (blindTimer <= 0.0f)
+			{
+				SetSpeed(m_eAttackSpeed);
+				blindState = E_BLIND::EB_DOWNING;
+			}
+			break;
+		case E_BLIND::EB_DOWNING:
+			blind = FMath::Max(blind - DeltaTime * 3.0f, 0.0f);
+			if (blind <= 0.0f)
+			{
+				blindState = E_BLIND::EB_NONE;
+			}
+			break;
+		default:
+			break;
+		}
+		break;
+
+	case ENeighborState::NS_DEMO:
+		if (m_Behaviors.Num() == 0)
+		{
+			CreateBehavior<UBehDemo>(nullptr)->Initialize(m_DemoTasks);
+		}
+		else if (m_Behaviors[0]->GetClassType() != EBehaviorClassType::BEH_DEMO)
+		{
+			DestroyBehaviorTo(nullptr);
+		}
+		break;
+
+	}
+
 	if (m_Behaviors.Num() > 0)
 	{
-		const FVector vSpeed = m_Behaviors[m_Behaviors.Num() - 1]->OnGetSpeed();
-		if (vSpeed != FVector::ZeroVector)
+		m_Behaviors.Top()->Tick(DeltaTime);
+	}
+	for (int32 i = m_Behaviors.Num() - 2; i >= 0; --i)
+	{
+		// A behavior may end others while it runs.
+		UBehavior* pBeh = m_Behaviors.IsValidIndex(i) ? m_Behaviors[i] : nullptr;
+		if (pBeh && pBeh->IsUpdateAlways())
 		{
-			return vSpeed;
+			pBeh->Tick(DeltaTime);
 		}
 	}
-	return GetVelocity();
-}
 
-bool ASosed::IsVisibleHuman() const
-{
-	return m_bVisibleHuman;
-}
-
-bool ASosed::IsVisibleActor(AActor* pActor)
-{
-	return ScannerComponent->IsVisibleActor(pActor);
-}
-
-void ASosed::SetState(ENeighborState State)
-{
-	m_eState = State;
-	OnChangeState(State);
-	if (m_eState == ENeighborState::NS_IDLE)
+	m_LastListenSound.m_fTimerReset -= DeltaTime;
+	if (m_LastListenSound.m_fTimerReset < 0.0f && m_LastListenSound.m_pSource)
 	{
-		// back to idle: what he has seen does not alarm him again
-		for (TGameObjectIterator<AFlatActor> It; It; ++It)
+		m_LastListenSound = FListenSound();
+	}
+
+	if (m_pHuman && CheckHumanCatch())
+	{
+		m_pHuman->Die(GetActorLocation() + FVector(0.0f, 0.0f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * 0.75f));
+		SetState(ENeighborState::NS_ATTACK);
+		RotationToPoint(m_pHuman->GetActorLocation());
+	}
+	if (m_pHeadSeeObject)
+	{
+		FVector vDirection = m_pHeadSeeObject->GetActorLocation() - GetActorLocation();
+		vDirection.Normalize();
+		Head.m_Rotator = vDirection.Rotation() - GetActorRotation();
+	}
+	lastStepTime += DeltaTime;
+	m_fTimerNoSeeHuman += DeltaTime;
+
+	// Things that were thrown at the neighbor.
+	const FCollisionShape Shape = FCollisionShape::MakeCapsule(GetCapsuleComponent()->GetScaledCapsuleRadius(), GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	FCollisionQueryParams Params;
+	Params.AddIgnoredActor(this);
+	Params.AddIgnoredActor(Flashlight);
+	TArray<FOverlapResult> Overlaps;
+	if (GetWorld()->OverlapMultiByChannel(Overlaps, GetActorLocation(), FRotator::ZeroRotator.Quaternion(), ECC_PhysicsBody, Shape, Params))
+	{
+		for (int32 i = 0; i < Overlaps.Num(); ++i)
 		{
-			if (It->IsActorInitialized() && It->HasActorBegunPlay())
+			AFlatActor* pFlat = Overlaps[i].GetActor() ? Cast<AFlatActor>(Overlaps[i].GetActor()) : nullptr;
+			if (!pFlat || pFlat->FlatComponent->Type != EFlatType::FT_Physic || pFlat->FlatComponent->Mode != EFlatMode::FM_Free
+				|| pFlat->GetVelocity().Size() <= 100.0f || !pFlat->exData.m_pThrowCharacter)
 			{
-				It->ClearChangeStates();
-				It->ResetLocationPoint();
+				continue;
+			}
+			const FVector vDirection = (GetActorLocation() - pFlat->GetCenter()).GetSafeNormal();
+			if ((pFlat->GetVelocity().GetSafeNormal() | vDirection) <= 0.0f)
+			{
+				continue;
+			}
+			if (pFlat->exData.m_bPowerThrow)
+			{
+				pFlat->exData.m_bPowerThrow = false;
+				Fall();
+			}
+			else
+			{
+				pFlat->GetPrimitiveComponent()->SetPhysicsLinearVelocity(-pFlat->GetVelocity() * 0.3f);
+				GetBehavior()->NotifyCollide(pFlat);
 			}
 		}
-		m_fAlarm = 0.0f;
+	}
+
+	// The head turned: look at every step in between.
+	if (m_pHuman && head.prevRotate != head.curRotate)
+	{
+		float fMaxDelta = 0.0f;
+		for (int32 i = 0; i < 3; ++i)
+		{
+			const float fFrom = i == 0 ? head.prevRotate.Pitch : (i == 1 ? head.prevRotate.Yaw : head.prevRotate.Roll);
+			const float fTo = i == 0 ? head.curRotate.Pitch : (i == 1 ? head.curRotate.Yaw : head.curRotate.Roll);
+			fMaxDelta = FMath::Max(FMath::Abs(DiffAnglesDeg(fFrom, fTo)), fMaxDelta);
+		}
+		head.humanVisible = EVisibleLevel::VL_None;
+		const int32 nSteps = 1 - (int32)(fMaxDelta * -0.1f);
+		for (int32 i = 0; i <= nSteps; ++i)
+		{
+			const EVisibleLevel eLevel = CalcHumanVisible(LerpRotators(head.prevRotate, head.curRotate, (float)i / (float)nSteps), false);
+			if (eLevel > head.humanVisible)
+			{
+				head.humanVisible = eLevel;
+			}
+		}
+		head.prevRotate = head.curRotate;
+	}
+
+	++m_nCounterFrame;
+	if (m_nCounterFrame % m_nScanEveryFrame == 0)
+	{
+		m_nCounterFrame = 0;
+		m_ModifiedObjects.Reset();
+		if (!m_bSleep)
+		{
+			for (TObjectIterator<AFlatActor> it; it; ++it)
+			{
+				AFlatActor* pActor = *it;
+				if (pActor->IsActorInitialized() && pActor->HasActorBegunPlay() && ScannerComponent->IsVisibleActor(pActor))
+				{
+					FScanResult Scan;
+					Scan.m_vVisiblePoint = pActor->GetActorLocation();
+					if (pActor->IsScannerVisible(Scan, this))
+					{
+						m_fSuspicion += Scan.m_fValue;
+						m_ModifiedObjects.Add(Scan);
+						pActor->AddChange();
+					}
+				}
+			}
+			for (TObjectIterator<ALocationPoint> it; it; ++it)
+			{
+				ALocationPoint* pPoint = *it;
+				if (!ScannerComponent->IsVisibleActor(pPoint))
+				{
+					continue;
+				}
+				FScanResult Scan;
+				if (pPoint->IsScannerVisible(Scan, this) && (!pPoint->GetParentActor() || !IsIgnoreMovingObject() || !pPoint->GetParentActor()->IsFlying()))
+				{
+					m_fSuspicion += Scan.m_fValue;
+					m_ModifiedObjects.Add(Scan);
+				}
+			}
+		}
+		if (m_eState == ENeighborState::NS_IDLE && m_fSuspicion >= 1.0f)
+		{
+			SetState(ENeighborState::NS_HUNT);
+			::InsertBehavior<UBehHunt>(nullptr, nullptr);
+		}
+		if (m_ModifiedObjects.Num() != 0)
+		{
+			VisibleChangeObjects(m_ModifiedObjects);
+		}
+	}
+}
+
+void ASosed::Load(const FJsonObject* pJsonObject)
+{
+	const TSharedPtr<FJsonObject>* pJsonTasks = nullptr;
+	if (!pJsonObject || !pJsonObject->TryGetObjectField(TEXT("Tasks"), pJsonTasks))
+	{
+		return;
+	}
+	for (int32 nGroup = 0; nGroup < (int32)EGroupTask::MAX_GROUP; ++nGroup)
+	{
+		const FString srGroup = TEXT("Group_") + FString::FromInt(nGroup);
+		const TSharedPtr<FJsonObject>* pJsonGroup = nullptr;
+		if (!(*pJsonTasks)->TryGetObjectField(srGroup, pJsonGroup))
+		{
+			continue;
+		}
+		for (int32 i = 0; i < 100; ++i)
+		{
+			UNeighborTask Obj;
+			if (!JSON::GetJsonValue(pJsonGroup->Get(), TEXT("Task_") + FString::FromInt(i), Obj))
+			{
+				break;
+			}
+			m_DeferredTasks[nGroup].Add(new UNeighborTask(Obj));
+		}
+	}
+}
+
+void ASosed::LoadPost()
+{
+}
+
+void ASosed::Save(FJsonObject* pJsonObject) const
+{
+	if (!pJsonObject)
+	{
+		return;
+	}
+	TSharedPtr<FJsonObject> pJsonTasks = MakeShareable(new FJsonObject());
+	for (int32 nGroup = 0; nGroup < (int32)EGroupTask::MAX_GROUP; ++nGroup)
+	{
+		// What the neighbor heard and which tracks it saw is not kept.
+		if (nGroup == (int32)EGroupTask::GROUP_SOUND_FLYOBJECT || nGroup == (int32)EGroupTask::GROUP_FOOTPRINT)
+		{
+			continue;
+		}
+		TSharedPtr<FJsonObject> pJsonGroup = MakeShareable(new FJsonObject());
+		for (int32 i = 0; i < m_DeferredTasks[nGroup].Num(); ++i)
+		{
+			JSON::SetJsonValue(pJsonGroup.Get(), TEXT("Task_") + FString::FromInt(i), *m_DeferredTasks[nGroup][i]);
+		}
+		pJsonTasks->SetObjectField(TEXT("Group_") + FString::FromInt(nGroup), pJsonGroup);
+	}
+	pJsonObject->SetObjectField(TEXT("Tasks"), pJsonTasks);
+}
+
+void ASosed::AddSuspicion(float fValue)
+{
+	m_fSuspicion += fValue;
+}
+
+void ASosed::ListenSound(const FSound& Sound, const FVector& vLocation, AFlatActor* pSource)
+{
+	if (FVector::Dist(m_LastListenSound.m_vLocation, vLocation) < 100.0f)
+	{
+		return;
+	}
+	m_LastListenSound = FListenSound(pSource, vLocation, Sound, 3.0f);
+	if (UBehavior* pBeh = GetBehavior())
+	{
+		pBeh->NotifyListen(Sound, vLocation, pSource);
+	}
+}
+
+void ASosed::RotationToPoint(const FVector& vPoint)
+{
+	SetActorRotationYaw((vPoint - GetActorLocation()).GetSafeNormal2D().Rotation().Yaw);
+}
+
+void ASosed::SetActorRotationYaw(float Yaw)
+{
+	SetActorRotation(FRotator(0.0f, Yaw, 0.0f), ETeleportType::None);
+}
+
+void ASosed::OnAnimNotify(UAnimNotify* pAnimNotify, UAnimSequenceBase* pAnimation)
+{
+	if (UBehavior* pBeh = GetBehavior())
+	{
+		pBeh->NotifyAnim(pAnimNotify, pAnimation);
 	}
 }
 
 void ASosed::SetSleep(bool bSleep)
 {
 	m_bSleep = bSleep;
-	m_bCanSee = !m_bSleep;
-	if (!m_bSleep)
-	{
-		GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);
-		GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
-		GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
-		GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
-	}
-	else
-	{
-		GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Ignore);
-		GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
-		GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Ignore);
-		GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	}
-}
-
-void ASosed::SetSpeed(ESpeedCharacter eSpeed)
-{
-	m_eSpeed = eSpeed;
-	if (eSpeed == ESpeedCharacter::STEALUP)
-	{
-		GetCharacterMovement()->MaxWalkSpeed = m_bGlue ? m_fStealUp * 0.33333334f : m_fStealUp;
-	}
-	else if (eSpeed == ESpeedCharacter::WALK)
-	{
-		GetCharacterMovement()->MaxWalkSpeed = m_bGlue ? m_fWalk * 0.33333334f : m_fWalk;
-	}
-	else if (eSpeed == ESpeedCharacter::RUN)
-	{
-		GetCharacterMovement()->MaxWalkSpeed = m_bGlue ? m_fRun * 0.33333334f : m_fRun;
-	}
+	head.eyesOpen = !m_bSleep;
+	const ECollisionResponse eResponse = m_bSleep ? ECR_Ignore : ECR_Block;
+	UCapsuleComponent* pCapsule = GetCapsuleComponent();
+	pCapsule->SetCollisionResponseToChannel(ECC_WorldDynamic, eResponse);
+	pCapsule->SetCollisionResponseToChannel(ECC_Pawn, eResponse);
+	pCapsule->SetCollisionResponseToChannel(ECC_PhysicsBody, eResponse);
+	pCapsule->SetCollisionEnabled(m_bSleep ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryAndPhysics);
 }
 
 void ASosed::SetGlue(bool bGlue)
@@ -328,48 +651,192 @@ void ASosed::SetGlue(bool bGlue)
 	SetSpeed(m_eSpeed);
 }
 
-bool ASosed::CanThrowGlue()
+void ASosed::SetFall(bool bFall)
 {
-	return m_fThrowGlue < 0.0f && FVector::Dist(GetActorLocation(), m_pHuman->GetActorLocation()) > m_fParamMinDistanceThrowGlue;
+	m_bFall = bFall;
 }
 
-FScanTask* ASosed::GetFirstScanTask()
+bool ASosed::CanThrowGlue() const
 {
-	for (int32 i = 0; i < 7; i++)
+	return m_fTimerThrowGlue < 0.0f && FVector::Dist(GetActorLocation(), m_pHuman->GetActorLocation()) > m_fParamMinDistanceThrowGlue;
+}
+
+void ASosed::ThrowGlue(AHuman* pHuman)
+{
+	OnThrowGlue(pHuman);
+	m_fTimerThrowGlue = m_fParamDelayThrowGlue;
+}
+
+const UNeighborTask* ASosed::GetFreeTask()
+{
+	for (int32 nGroup = 0; nGroup < (int32)EGroupTask::MAX_GROUP; ++nGroup)
 	{
-		if (m_ScanTasks[i].Num() != 0)
+		if (nGroup == (int32)EGroupTask::GROUP_GENERAL_SWITCH && m_pGeneralGenerator && !m_pGeneralGenerator->HasElectricity()
+			&& !IsDublicateObject(m_pGeneralGenerator) && m_DeferredTasks[nGroup].Num() == 0)
 		{
-			return &m_ScanTasks[i][0];
+			FScanResult Scan;
+			Scan.m_eType = FScanResult::GENERAL_SWITCH;
+			Scan.m_fValue = 0.0f;
+			Scan.m_pObject = m_pGeneralGenerator;
+			UNeighborTask* Task = new UNeighborTask(Scan);
+			Task->m_bResetPatrul = true;
+			InsertTask(EGroupTask::GROUP_GENERAL_SWITCH, Task);
+		}
+		if (m_DeferredTasks[nGroup].Num() > 0)
+		{
+			return m_DeferredTasks[nGroup][0];
 		}
 	}
-	return NULL;
+	return nullptr;
 }
 
-void ASosed::AddScanTask(int32 nList, const FScanTask& Task)
+const UNeighborTask* ASosed::GeNearTask(UBehavior* pLaunchBehavior, float fMaxDistance)
 {
-	if (nList == 0)
+	const FVector vSosedPos = GetActorLocation();
+	const UNeighborTask* pNearTask = nullptr;
+	float fMinDist = MAX_FLT;
+	for (int32 nGroup = (int32)EGroupTask::GROUP_DOORS; nGroup < (int32)EGroupTask::MAX_GROUP; ++nGroup)
 	{
-		m_ScanTasks[0].Reset();
+		for (const UNeighborTask* Task : m_DeferredTasks[nGroup])
+		{
+			if (Task->m_ScanStruct.m_vPos.IsZero() && !Task->m_ScanStruct.m_pObject)
+			{
+				continue;
+			}
+			const float fDelta = FVector::Dist2D(GetScanPosition(Task->m_ScanStruct), vSosedPos);
+			if (fDelta < fMinDist)
+			{
+				pNearTask = Task;
+				fMinDist = fDelta;
+			}
+		}
 	}
-	m_ScanTasks[nList].Insert(Task, 0);
+	if (!pNearTask || fMinDist > fMaxDistance)
+	{
+		return nullptr;
+	}
+	return CreateTask(pLaunchBehavior, pNearTask);
 }
 
-void ASosed::AddScanTaskBack(int32 nList, const FScanTask& Task)
+const UNeighborTask* ASosed::CreateTask(UBehavior* pLaunchBehavior, const UNeighborTask* pLaunchTask)
 {
-	m_ScanTasks[nList].Add(Task);
+	if (!GetBehavior())
+	{
+		return nullptr;
+	}
+	const UNeighborTask* pTask = pLaunchTask ? pLaunchTask : GetFreeTask();
+	if (!pTask)
+	{
+		return nullptr;
+	}
+	AFlatActor* pObject = pTask->m_ScanStruct.m_pObject;
+	switch (pTask->m_eStatus)
+	{
+	case UNeighborTask::STATUS_CHECKOBJECT:
+	{
+		UBehCheck* pNew = ::InsertBehavior<UBehCheck>(pLaunchBehavior, pLaunchBehavior);
+		if (!pObject)
+		{
+			pNew->FastInit(pTask->m_ScanStruct.m_vPos);
+		}
+		else if (pObject->IsA<AFlashlight>())
+		{
+			pNew->FastInit(pTask->m_ScanStruct.m_vVisiblePoint);
+		}
+		else if (ABulb* pBulb = Cast<ABulb>(pObject))
+		{
+			if (AFlatActor* pChangeActor = pBulb->FindChangeActor())
+			{
+				pNew->FastInit2(pChangeActor, nullptr);
+			}
+			else
+			{
+				// The lit floor under the lamp.
+				const TArray<FVector>& Points = pBulb->GetBoundBoxLight();
+				pNew->FastInit(FVector(Points[8].X, Points[8].Y, Points[7].Z));
+			}
+		}
+		else if (AWindow* pWindow = Cast<AWindow>(pObject))
+		{
+			pNew->FastInit3(pWindow, pTask->m_ScanStruct.m_vPos);
+		}
+		else if (pObject->IsA<AVideoCamera>())
+		{
+			FVector vNavPos;
+			if (ProjectPointToNavigation(pObject->GetActorLocation(), vNavPos))
+			{
+				pNew->FastInit2(pObject, &vNavPos);
+			}
+			else
+			{
+				pNew->FastInit2(pObject, nullptr);
+			}
+		}
+		else if (pTask->m_ScanStruct.m_vPos.IsZero())
+		{
+			pNew->FastInit2(pObject, nullptr);
+		}
+		else
+		{
+			pNew->FastInit(pTask->m_ScanStruct.m_vPos);
+		}
+		break;
+	}
+	case UNeighborTask::STATUS_SETCAMERA:
+		::InsertBehavior<UBehSetCamera>(pLaunchBehavior, pLaunchBehavior)->Initialize(pObject ? pObject->GetActorLocation() : pTask->m_ScanStruct.m_vPos);
+		break;
+	case UNeighborTask::STATUS_SETBUCKET:
+		::InsertBehavior<UBehSetBucket>(pLaunchBehavior, pLaunchBehavior)->Initialize((ADoor*)pObject);
+		break;
+	}
+	return pTask;
 }
 
-bool ASosed::HasScanTask(AFlatActor* pObject)
+void ASosed::RemoveTask(const UNeighborTask* pTask)
+{
+	for (TArray<UNeighborTask*>& Tasks : m_DeferredTasks)
+	{
+		for (int32 i = 0; i < Tasks.Num(); ++i)
+		{
+			if (Tasks[i] == pTask)
+			{
+				Tasks.RemoveAt(i);
+				return;
+			}
+		}
+	}
+}
+
+void ASosed::ClearGroupTasks(EGroupTask eGroup)
+{
+	m_DeferredTasks[(int32)eGroup].Reset();
+}
+
+void ASosed::AddTask(EGroupTask eGroup, UNeighborTask* pTask)
+{
+	m_DeferredTasks[(int32)eGroup].Add(pTask);
+}
+
+void ASosed::InsertTask(EGroupTask eGroup, UNeighborTask* pTask)
+{
+	if (eGroup == EGroupTask::GROUP_SOUND_FLYOBJECT)
+	{
+		ClearGroupTasks(eGroup);
+	}
+	m_DeferredTasks[(int32)eGroup].Insert(pTask, 0);
+}
+
+bool ASosed::IsDublicateObject(const AFlatActor* pObject) const
 {
 	if (!pObject)
 	{
-		return true;
+		return false;
 	}
-	for (int32 i = 1; i < 7; i++)
+	for (int32 nGroup = (int32)EGroupTask::GROUP_SOUND_FLYOBJECT; nGroup < (int32)EGroupTask::MAX_GROUP; ++nGroup)
 	{
-		for (int32 j = 0; j < m_ScanTasks[i].Num(); j++)
+		for (const UNeighborTask* pTask : m_DeferredTasks[nGroup])
 		{
-			if (m_ScanTasks[i][j].m_pObject && m_ScanTasks[i][j].m_pObject == pObject)
+			if (pTask->m_ScanStruct.m_pObject == pObject)
 			{
 				return true;
 			}
@@ -378,72 +845,15 @@ bool ASosed::HasScanTask(AFlatActor* pObject)
 	return false;
 }
 
-void ASosed::RemoveScanTask(FScanTask* pTask)
+bool ASosed::IsAddObject(const FScanResult& Object)
 {
-	for (int32 i = 0; i < 7; i++)
+	const bool bAlwaysAdd = Object.m_eType == FScanResult::CAMERA || Object.m_eType == FScanResult::TRAP || Object.m_eType == FScanResult::TUMBLER;
+	for (const TArray<UNeighborTask*>& Tasks : m_DeferredTasks)
 	{
-		for (int32 j = 0; j < m_ScanTasks[i].Num(); j++)
+		for (const UNeighborTask* Obj : Tasks)
 		{
-			if (&m_ScanTasks[i][j] == pTask)
+			if (FVector::Dist(GetScanPosition(Obj->m_ScanStruct), GetScanPosition(Object)) < MinDistanceTasks && !bAlwaysAdd)
 			{
-				m_ScanTasks[i].RemoveAt(j);
-				return;
-			}
-		}
-	}
-}
-
-void ASosed::RemoveScanTasks(AFlatActor* pObject)
-{
-	int32 nRemoved = 0;
-	for (int32 i = 0; i < 7; i++)
-	{
-		for (int32 j = 0; j < m_ScanTasks[i].Num(); )
-		{
-			if (m_ScanTasks[i][j].m_pObject && m_ScanTasks[i][j].m_pObject == pObject)
-			{
-				m_ScanTasks[i].RemoveAt(j);
-				nRemoved++;
-			}
-			else
-			{
-				j++;
-			}
-		}
-	}
-	if (nRemoved > 0 && m_Behaviors.Num() > 0)
-	{
-		UBehavior* pBehavior = m_Behaviors[m_Behaviors.Num() - 1];
-		if (pBehavior)
-		{
-			pBehavior->NotifyScanChanged(true);
-		}
-	}
-}
-
-FVector FScanResult::GetLocation() const
-{
-	if (m_pObject && m_vLocation.IsZero())
-	{
-		return m_pObject->GetActorLocation();
-	}
-	return m_vLocation;
-}
-
-bool ASosed::CheckScanResult(const FScanResult& Result)
-{
-	for (int32 i = 0; i < 7; i++)
-	{
-		for (int32 j = 0; j < m_ScanTasks[i].Num(); j++)
-		{
-			FScanTask& Task = m_ScanTasks[i][j];
-			const FVector vDelta = Task.GetLocation() - Result.GetLocation();
-			if (vDelta.Size() < 300.0f)
-			{
-				if (i == 5)
-				{
-					Task.m_vLocation = vDelta * 0.5f;
-				}
 				return false;
 			}
 		}
@@ -451,339 +861,452 @@ bool ASosed::CheckScanResult(const FScanResult& Result)
 	return true;
 }
 
-// The changes seen, by type:
-//   1 a door the player went through: list 4, the doors he went through most first
-//   5, 6 a light, a trap: list 6
-//   7 a switch: list 6, the light it feeds instead when it feeds one (not when that light is in a task already)
-//   8 a footprint: list 3 (the one nearest to him when there is one already)
-//   9 a flashlight: list 0, at once
-//   others: list 5 unless near a task
-// Something new with no current task (list 0): the next thing to do at once.
-void ASosed::AddScanResults(const TArray<FScanResult>& Results)
+void ASosed::VisibleChangeObjects(const TArray<FScanResult>& ModifiedObjects)
 {
+	bool bAlwaysRefresh = false;
+	bool bNeedRefresh = false;
 	TArray<FScanResult> Doors;
-	bool bNew = false;
-	bool bNow = false;
-	for (const FScanResult& Result : Results)
+	for (const FScanResult& Object : ModifiedObjects)
 	{
-		switch (Result.m_nType)
+		switch (Object.m_eType)
 		{
-		case 1:
-			Doors.Add(Result);
-			if (m_ScanTasks[3].Num() == 0)
+		case FScanResult::DOOR:
+			Doors.Add(Object);
+			if (m_DeferredTasks[(int32)EGroupTask::GROUP_DOORS].Num() == 0)
 			{
-				bNew = true;
+				bNeedRefresh = true;
 			}
 			break;
-		case 5:
-		case 6:
-			CheckScanResult(Result);
-			m_ScanTasks[6].Insert(FScanTask(Result), 0);
-			bNew = true;
+
+		case FScanResult::CAMERA:
+		case FScanResult::TRAP:
+			InsertTask(EGroupTask::GROUP_REPAIRS, new UNeighborTask(Object));
+			bNeedRefresh = true;
 			break;
-		case 7:
+
+		case FScanResult::TUMBLER:
 		{
-			bNew = true;
-			ATumbler* pTumbler = Cast<ATumbler>(Result.m_pObject);
-			if (!pTumbler || !pTumbler->m_pNotifier)
+			bNeedRefresh = true;
+			ATumbler* pTumbler = Cast<ATumbler>(Object.m_pObject);
+			AFlatActor* pChangeActor = pTumbler ? pTumbler->GetElectricityChangeObject() : nullptr;
+			if (pChangeActor)
 			{
-				CheckScanResult(Result);
-				m_ScanTasks[6].Insert(FScanTask(Result), 0);
-				break;
+				FScanResult Tmp = Object;
+				Tmp.m_pObject = pChangeActor;
+				Tmp.m_vPos = FVector::ZeroVector;
+				if (!IsDublicateObject(pChangeActor))
+				{
+					InsertTask(EGroupTask::GROUP_REPAIRS, new UNeighborTask(Tmp));
+				}
 			}
-			FScanResult LightResult = Result;
-			LightResult.m_vLocation = FVector::ZeroVector;
-			LightResult.m_pObject = pTumbler->m_pNotifier;
-			CheckScanResult(LightResult);
-			if (!HasScanTask(pTumbler->m_pNotifier))
+			else
 			{
-				AddScanTask(6, FScanTask(LightResult));
+				InsertTask(EGroupTask::GROUP_REPAIRS, new UNeighborTask(Object));
 			}
 			break;
 		}
-		case 8:
-			if (!HasScanTask(Result.m_pObject))
+
+		case FScanResult::FOOTPRINT:
+		{
+			TArray<UNeighborTask*>& Tasks = m_DeferredTasks[(int32)EGroupTask::GROUP_FOOTPRINT];
+			if (!IsDublicateObject(Object.m_pObject))
 			{
-				m_ScanTasks[3].Insert(FScanTask(Result), 0);
-				bNew = true;
+				InsertTask(EGroupTask::GROUP_FOOTPRINT, new UNeighborTask(Object));
+				bNeedRefresh = true;
 			}
-			else if (m_ScanTasks[3].Num() != 0)
+			else if (Tasks.Num() > 0)
 			{
-				if (FVector::Dist(GetActorLocation(), Result.m_vLocation) < FVector::Dist(GetActorLocation(), m_ScanTasks[3][0].m_vLocation))
+				// Follow the nearest print of the same flour.
+				const float fLenNew = FVector::Dist(GetActorLocation(), Object.m_vPos);
+				if (FVector::Dist(GetActorLocation(), Tasks[0]->m_ScanStruct.m_vPos) > fLenNew)
 				{
-					m_ScanTasks[3][0].m_vLocation = Result.m_vLocation;
+					Tasks[0]->m_ScanStruct.m_vPos = Object.m_vPos;
 				}
 			}
 			break;
-		case 9:
-			if (m_ScanTasks[0].Num() == 0 || m_ScanTasks[0][0].m_pObject != Result.m_pObject || FVector::Dist(m_ScanTasks[0][0].m_vObjectLocation, Result.m_vObjectLocation) >= 100.0f)
+		}
+
+		case FScanResult::FLASHLIGHT:
+		{
+			const TArray<UNeighborTask*>& Tasks = m_DeferredTasks[(int32)EGroupTask::GROUP_SOUND_FLYOBJECT];
+			if (Tasks.Num() > 0 && Tasks[0]->m_ScanStruct.m_pObject == Object.m_pObject
+				&& FVector::Dist(Tasks[0]->m_ScanStruct.m_vVisiblePoint, Object.m_vVisiblePoint) < 100.0f)
 			{
-				AddScanTask(0, FScanTask(Result));
-				bNow = true;
+				break;
 			}
+			InsertTask(EGroupTask::GROUP_SOUND_FLYOBJECT, new UNeighborTask(Object));
+			bAlwaysRefresh = true;
 			break;
+		}
+
 		default:
-			if (CheckScanResult(Result))
+			if (IsAddObject(Object))
 			{
-				m_ScanTasks[5].Add(FScanTask(Result));
+				AddTask(EGroupTask::GROUP_CHECK, new UNeighborTask(Object));
 			}
 			break;
 		}
 	}
-	Doors.Sort([](const FScanResult& A, const FScanResult& B) { return Cast<ADoor>(A.m_pObject)->m_nCountPass < Cast<ADoor>(B.m_pObject)->m_nCountPass; });
-	for (const FScanResult& Door : Doors)
+
+	Doors.Sort([](const FScanResult& A, const FScanResult& B)
 	{
-		m_ScanTasks[4].Insert(FScanTask(Door), 0);
+		const ADoor* pDoorA = Cast<ADoor>(A.m_pObject);
+		const ADoor* pDoorB = Cast<ADoor>(B.m_pObject);
+		return (pDoorA ? pDoorA->GetCountPass() : 0) < (pDoorB ? pDoorB->GetCountPass() : 0);
+	});
+	for (const FScanResult& Object : Doors)
+	{
+		InsertTask(EGroupTask::GROUP_DOORS, new UNeighborTask(Object));
 	}
-	const bool bInterrupt = bNow || (bNew && m_ScanTasks[0].Num() == 0);
-	if (m_Behaviors.Num() > 0)
+
+	if (!bAlwaysRefresh)
 	{
-		UBehavior* pBehavior = m_Behaviors[m_Behaviors.Num() - 1];
-		if (pBehavior)
+		bNeedRefresh = bNeedRefresh && m_DeferredTasks[(int32)EGroupTask::GROUP_SOUND_FLYOBJECT].Num() == 0;
+	}
+	if (UBehavior* pBeh = GetBehavior())
+	{
+		pBeh->NotifyAddNewTask(bAlwaysRefresh || bNeedRefresh);
+	}
+}
+
+void ASosed::AddForTestInfo(const FScanResult& Object)
+{
+	m_ModifiedObjects.Push(Object);
+	if (Object.m_pObject)
+	{
+		UE_LOG(LogTemp, Display, TEXT("Neighbor noticed: %s"), *Object.m_pObject->GetName());
+	}
+}
+
+bool ASosed::ProjectPointToNavigation(const FVector& vPoint, FVector& vResult)
+{
+	FHitResult hit;
+	if (GetWorld()->LineTraceSingleByChannel(hit, vPoint, FVector(vPoint.X, vPoint.Y, vPoint.Z - 10000.0f), ECollisionChannel::ECC_WorldStatic))
+	{
+		FNavLocation result;
+		if (GetWorld()->GetNavigationSystem()->ProjectPointToNavigation(hit.ImpactPoint, result, FVector::ZeroVector, GetNavigationData()))
 		{
-			pBehavior->NotifyScanChanged(bInterrupt);
+			vResult = result.Location;
+			return true;
+		}
+	}
+	return false;
+}
+
+void ASosed::SetTimeIgnoreMovingObject(float fTime)
+{
+	m_fTimeIgnoreMovingObject = fTime;
+}
+
+void ASosed::DestroyActor(const AFlatActor* pActor)
+{
+	int32 nCount = 0;
+	for (TArray<UNeighborTask*>& Tasks : m_DeferredTasks)
+	{
+		for (int32 i = 0; i < Tasks.Num();)
+		{
+			if (Tasks[i]->m_ScanStruct.m_pObject && Tasks[i]->m_ScanStruct.m_pObject == pActor)
+			{
+				Tasks.RemoveAt(i);
+				++nCount;
+			}
+			else
+			{
+				++i;
+			}
+		}
+	}
+	if (nCount > 0)
+	{
+		if (UBehavior* pBeh = GetBehavior())
+		{
+			pBeh->NotifyAddNewTask(true);
 		}
 	}
 }
 
-// The first task: a camera put up, a bucket set, or checked, interrupting what is on top of the behavior:
-//   no object: its place
-//   a flashlight: where it was seen
-//   a light: the switch changed that feeds it, else its points (the place above the 8th at the height of the 7th)
-//   a window: from the place heard
-//   a camera: its object, from the navigation below it when there is navigation there
-//   flour: the last footprint
-//   else: its place when it has one, else its object
-FScanTask* ASosed::StartScanTask(UBehavior* pParent)
+bool ASosed::IsMointhExists()
 {
-	if (m_Behaviors.Num() < 1 || !m_Behaviors[m_Behaviors.Num() - 1])
+	return mointExists;
+}
+
+FVector ASosed::GetMoint()
+{
+	return moint;
+}
+
+void ASosed::SetMoint(bool exists, const FVector& _moint)
+{
+	mointExists = exists;
+	moint = _moint;
+}
+
+FVector ASosed::GetHeadLocation()
+{
+	return GetMesh()->GetSocketLocation(SocketHead);
+}
+
+FRotator ASosed::GetHeadRotator() const
+{
+	return Head.m_Rotator;
+}
+
+void ASosed::SetHeadSeeObject(AActor* pActor)
+{
+	m_pHeadSeeObject = pActor;
+}
+
+FVector ASosed::GetSpeed()
+{
+	FVector velocity = FVector::ZeroVector;
+	if (UBehavior* pBeh = GetBehavior())
 	{
-		return NULL;
+		velocity = pBeh->GetVelocity();
 	}
-	FScanTask* pTask;
-	for (pTask = GetFirstScanTask(); ; pTask = GetFirstScanTask())
+	return velocity.IsZero() ? GetVelocity() : velocity;
+}
+
+void ASosed::SetEyesOpen(bool eyesOpen)
+{
+	head.eyesOpen = eyesOpen;
+}
+
+bool ASosed::IsEyesOpened()
+{
+	return head.eyesOpen;
+}
+
+void ASosed::OnAnimationStep()
+{
+	if (lastStepTime <= 0.1f)
 	{
-		if (!pTask)
+		return;
+	}
+	lastStepTime = 0.0f;
+	const FVector vPos = GetActorLocation();
+	FHitResult hit;
+	FCollisionQueryParams params;
+	params.AddIgnoredActor(this);
+	const FVector vEnd = vPos + FVector(0.0f, 0.0f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * -1.1f);
+	if (GetWorld()->LineTraceSingleByChannel(hit, vPos, vEnd, ECollisionChannel::ECC_WorldStatic, params) && hit.GetActor() && !hit.GetActor()->IsA<ALandscape>())
+	{
+		UGameplayStatics::PlaySoundAtLocation(GetWorld(), Sounds.StepSound, vPos);
+	}
+}
+
+void ASosed::PlaySound(USoundCue* pSound)
+{
+	if (pSound)
+	{
+		AudioComponent->SetSound(pSound);
+		AudioComponent->Play();
+	}
+}
+
+void ASosed::StopSound(USoundCue* pSound)
+{
+	if (AudioComponent->Sound == pSound)
+	{
+		AudioComponent->Stop();
+	}
+}
+
+void ASosed::SetState(ENeighborState State)
+{
+	m_eState = State;
+	OnChangeState(State);
+	if (m_eState == ENeighborState::NS_IDLE)
+	{
+		for (TObjectIterator<AFlatActor> it; it; ++it)
 		{
-			return NULL;
+			AFlatActor* pActor = *it;
+			if (pActor->IsActorInitialized() && pActor->HasActorBegunPlay())
+			{
+				pActor->ClearState();
+				pActor->ResetPositionLocationPoint();
+			}
 		}
-		if (pTask->m_nStage == 0)
+		m_fSuspicion = 0.0f;
+	}
+}
+
+
+
+
+
+bool ASosed::IsTraceCapsuleToHuman()
+{
+	FCollisionQueryParams params;
+	params.AddIgnoredActor(this);
+	params.AddIgnoredActor(m_pHuman);
+	params.AddIgnoredActor(Flashlight);
+	if (AFlatActor* pIntItem = m_pHuman->GetInventory()->GetCurrentObject())
+	{
+		params.AddIgnoredActor(pIntItem);
+	}
+	if (GetFromSocket(ESosedSocket::SS_Hand))
+	{
+		params.AddIgnoredActor(GetFromSocket(ESosedSocket::SS_Hand));
+	}
+	if (GetFromSocket(ESosedSocket::SS_Belt))
+	{
+		params.AddIgnoredActor(GetFromSocket(ESosedSocket::SS_Belt));
+	}
+	const FCollisionShape shape = FCollisionShape::MakeCapsule(GetCapsuleComponent()->GetScaledCapsuleRadius(), GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * 0.8f);
+	const float fUp = GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * 0.2f;
+	FHitResult hit;
+	if (!GetWorld()->SweepSingleByChannel(hit, GetActorLocation() + FVector(0.0f, 0.0f, fUp), m_pHuman->GetActorLocation() + FVector(0.0f, 0.0f, fUp), FRotator::ZeroRotator.Quaternion(), ECollisionChannel::ECC_PhysicsBody, shape, params)
+		&& !ALogicVolume::Check(EVolumeType::VT_NoVisible, m_pHuman))
+	{
+		FNavLocation result;
+		UNavigationSystem* NavSys = GetWorld()->GetNavigationSystem();
+		return NavSys->ProjectPointToNavigation(m_pHuman->GetActorLocation(), result, FVector::ZeroVector, NavSys->GetMainNavData(FNavigationSystem::DontCreate));
+	}
+	return false;
+}
+
+void ASosed::StopMove()
+{
+	if (Controller)
+	{
+		Controller->StopMovement();
+	}
+}
+
+void ASosed::SetSpeed(ESpeedCharacter eSpeed)
+{
+	m_eSpeed = eSpeed;
+	switch (eSpeed)
+	{
+	case ESpeedCharacter::STEALUP:
+		GetCharacterMovement()->MaxWalkSpeed = m_bGlue ? m_fStealUp * 0.33333334f : m_fStealUp;
+		break;
+	case ESpeedCharacter::WALK:
+		GetCharacterMovement()->MaxWalkSpeed = m_bGlue ? m_fWalk * 0.33333334f : m_fWalk;
+		break;
+	case ESpeedCharacter::RUN:
+		GetCharacterMovement()->MaxWalkSpeed = m_bGlue ? m_fRun * 0.33333334f : m_fRun;
+		break;
+	}
+}
+
+void ASosed::Fall()
+{
+	::InsertBehavior<UBehFall>(m_Behaviors[0], nullptr)->Initialize(Animations.Fall);
+	m_bFall = true;
+}
+
+bool ASosed::IsVisibleActor(const AActor* pActor) const
+{
+	return ScannerComponent->IsVisibleActor(pActor);
+}
+
+ASosed* ASosed::FindSosed()
+{
+	if (!m_pThis)
+	{
+		for (TObjectIterator<ASosed> it; it; ++it)
 		{
-			break;
-		}
-		if (pTask->m_nStage == 1)
-		{
-			UBehSetCamera* pSetCamera = ::InsertBehavior<UBehSetCamera>(pParent, pParent);
-			pSetCamera->m_vLocation = pTask->m_pObject ? pTask->m_pObject->GetActorLocation() : pTask->m_vLocation;
-			return pTask;
-		}
-		if (pTask->m_nStage == 2)
-		{
-			UBehSetBucket* pSetBucket = ::InsertBehavior<UBehSetBucket>(pParent, pParent);
-			pSetBucket->m_pDoor = Cast<ADoor>(pTask->m_pObject);
-			return pTask;
+			if (it->IsActorInitialized() && !it->GetName().Contains("_C"))
+			{
+				m_pThis = *it;
+			}
 		}
 	}
-	UBehCheck* pCheck = ::InsertBehavior<UBehCheck>(pParent, pParent);
-	if (!pTask->m_pObject)
+	return m_pThis;
+}
+
+void ASosed::NotifyHumanHide(AFlatActor* pObject)
+{
+	if (UBehavior* pBeh = GetBehavior())
 	{
-		pCheck->m_vLocation = pTask->m_vLocation;
+		pBeh->NotifyHide(pObject);
 	}
-	else if (pTask->m_pObject->IsA<AFlashlight>())
+}
+
+void ASosed::ResetHideSee()
+{
+	seeHideLevel = EVisibleLevel::VL_None;
+}
+
+bool ASosed::TakeObject(ESosedSocket socket, AFlatActor* pObject)
+{
+	if (sockets.Contains(socket))
 	{
-		pCheck->m_vLocation = pTask->m_vObjectLocation;
+		DropObject(socket, nullptr);
 	}
-	else if (ABulb* pBulb = Cast<ABulb>(pTask->m_pObject))
+	if (pObject)
 	{
-		AElectric* pChanged = pBulb->FindChanged();
-		if (pChanged)
+		sockets.Add(socket, pObject);
+		FName SocketName;
+		if (socket == ESosedSocket::SS_Hand)
 		{
-			pCheck->FastCheck(pChanged, NULL);
+			pObject->FlatComponent->SetMode(EFlatMode::FM_SosedHand);
+			SocketName = *pObject->FlatComponent->Handle.SosedSocket;
 		}
 		else
 		{
-			pCheck->m_vLocation = FVector(pBulb->m_Points[8].X, pBulb->m_Points[8].Y, pBulb->m_Points[7].Z);
+			pObject->FlatComponent->SetMode(EFlatMode::FM_SosedBelt);
+			SocketName = TEXT("belt");
 		}
+		pObject->GetRootComponent()->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetIncludingScale, SocketName);
+		pObject->SetIgnoreScanner(true);
 	}
-	else if (AWindow* pWindow = Cast<AWindow>(pTask->m_pObject))
-	{
-		pCheck->m_vLocation = pTask->m_vLocation;
-		pCheck->m_pTarget = pWindow;
-		pCheck->m_pWindow = pWindow;
-	}
-	else if (AVideoCamera* pCamera = Cast<AVideoCamera>(pTask->m_pObject))
-	{
-		FVector vLocation;
-		if (ProjectPoint(pCamera->GetActorLocation(), vLocation))
-		{
-			pCheck->FastCheck(pCamera, &vLocation);
-		}
-		else
-		{
-			pCheck->FastCheck(pCamera, NULL);
-		}
-	}
-	else if (AFlour* pFlour = Cast<AFlour>(pTask->m_pObject))
-	{
-		FVector vLocation = pFlour->GetLastPoint();
-		pCheck->FastCheck(pFlour, &vLocation);
-	}
-	else if (pTask->m_vLocation.IsZero())
-	{
-		pCheck->FastCheck(pTask->m_pObject, NULL);
-	}
-	else
-	{
-		pCheck->m_vLocation = pTask->m_vLocation;
-	}
-	return pTask;
+	return true;
+}
+bool ASosed::TakeObject(AFlatActor* pObject)
+{
+	return TakeObject(ESosedSocket::SS_Hand, pObject);
 }
 
-void ASosed::ResetAnimation()
+bool ASosed::DropObject(ESosedSocket socket, AFlatActor* pObject)
 {
-	GetMesh()->SetAnimInstanceClass(Animations.BaseBlueprintClass);
-	GetMesh()->SetAnimationMode(EAnimationMode::AnimationBlueprint);
-	GetMesh()->InitializeAnimScriptInstance(true);
-}
-
-void ASosed::Rebuild()
-{
-	SetState(ENeighborState::NS_IDLE);
-	SetSleep(false);
-	m_bVisibleHuman = false;
-	m_nHumanZone = 0;
-	m_fSeeTime = 0.0f;
-	m_fUnseenTime = 999.0f;
-	m_fAlarm = 0.0f;
-	m_pHeadSeeObject = NULL;
-	m_fThrowGlue = m_fParamDelayThrowGlue;
-	while (m_Behaviors.Num() != 0)
+	if (!sockets.Contains(socket))
 	{
-		PopBehavior(true);
+		return false;
 	}
-	m_Behaviors.Reset();
-	SetActorLocation(m_vStartLocation);
-	m_ScanTasks[1].Reset();
-	m_ScanTasks[3].Reset();
-	m_rHeadFrom = FRotator::ZeroRotator;
-	m_rHeadTo = FRotator::ZeroRotator;
-	m_nHeadZone = 0;
-	m_bCanSee = true;
-	ResetAnimation();
-	m_nHideZone = 0;
-	DoRelease(ESosedSocket::SS_Hand, NULL);
-	m_fStepTime = 0.0f;
-	m_fBlind = 0.0f;
-	m_bCloseDoors = true;
-	m_Doors.Empty();
-	m_ControlPoints.Reset();
-	for (TGameObjectIterator<AControlPoint> It; It; ++It)
+	AFlatActor* pItem = *sockets.Find(socket);
+	if (pObject && pObject != pItem)
 	{
-		if (It->IsActorInitialized())
+		return false;
+	}
+	pItem->DetachRootComponentFromParent(true);
+	pItem->FlatComponent->SetMode(EFlatMode::FM_Free);
+	sockets.Remove(socket);
+	pItem->SetIgnoreScanner(false);
+	pItem->ResetPositionLocationPoint();
+	return true;
+}
+bool ASosed::DropObject(AFlatActor* pObject)
+{
+	if (pObject)
+	{
+		if (pObject == GetFromSocket(ESosedSocket::SS_Hand))
 		{
-			m_ControlPoints.Add(*It);
-			It->m_eState = PS_POINT_NOT_VERIFIED;
+			DropObject(ESosedSocket::SS_Hand, pObject);
+		}
+		if (pObject == GetFromSocket(ESosedSocket::SS_Belt))
+		{
+			DropObject(ESosedSocket::SS_Belt, pObject);
 		}
 	}
+	return false;
 }
 
-void ASosed::OnSeePawn(APawn* pOtherPawn)
+AFlatActor* ASosed::GetFromSocket(ESosedSocket socket)
 {
-	// not while the player hides, the Neighbor sleeps or plays the demo
-	if (m_pHuman->GetState() != 2 && m_pHuman->GetState() != 3 && m_bCanSee && m_eState != ENeighborState::NS_DEMO)
+	if (sockets.Contains(socket))
 	{
-		// the player's capsule in the Neighbor's house, in his own
-		bool bInSosedHome = false;
-		if (Home)
-		{
-			bInSosedHome = Home->OverlapComponent(m_pHuman->GetActorLocation(), m_pHuman->GetActorRotation().Quaternion(), m_pHuman->GetCapsuleComponent()->GetCollisionShape());
-		}
-		bool bInHumanHome = false;
-		if (m_pHuman->GetHome())
-		{
-			bInHumanHome = m_pHuman->GetHome()->OverlapComponent(m_pHuman->GetActorLocation(), m_pHuman->GetActorRotation().Quaternion(), m_pHuman->GetCapsuleComponent()->GetCollisionShape());
-		}
-		if (m_eState == ENeighborState::NS_IDLE)
-		{
-			// idle, he minds the player only in his house
-			if (bInHumanHome)
-			{
-				return;
-			}
-			if (!bInSosedHome)
-			{
-				return;
-			}
-		}
-		else if ((m_eState == ENeighborState::NS_HUNT || m_eState == ENeighborState::NS_ATTACK) && bInHumanHome)
-		{
-			// the player got home
-			if (m_eState != ENeighborState::NS_IDLE)
-			{
-				SetState(ENeighborState::NS_IDLE);
-			}
-			return;
-		}
-		m_bVisibleHuman = true;
-		m_fSeeTime = ScannerComponent->SensingInterval + 1.0f;
-		m_HumanTransform = m_pHuman->GetTransform();
-		const float fDistance = (GetActorLocation() - m_HumanTransform.GetLocation()).Size();
-		if (fDistance < Head.RedDistance)
-		{
-			m_nHumanZone = 3;
-		}
-		else
-		{
-			m_nHumanZone = (fDistance < Head.YellowDistance) ? 2 : 1;
-		}
-		OnSeeHuman.Broadcast(m_pHuman);
+		return *sockets.Find(socket);
 	}
+	return nullptr;
 }
 
-uint8 ASosed::CalcHumanZone(const FRotator& HeadRotation, bool bAround)
+bool ASosed::CheckHumanCatch()
 {
-	if (m_bCanSee)
+	if (!m_bSleep && m_pHuman && !m_bFall)
 	{
-		// hiding: what he saw when the player hid (NotifyHide)
-		const int32 nHumanState = m_pHuman->GetState();
-		if (nHumanState == 2 || nHumanState == 3)
-		{
-			return m_nHideZone;
-		}
-		TArray<AActor*> IgnoreActors;
-		IgnoreActors.Add(this);
-		float fVisibility;
-		if (!bAround)
-		{
-			fVisibility = m_pHuman->CalcVisibility(GetMesh()->GetBoneLocation(TEXT("FC_eye_R")), HeadRotation.Vector(), Head.GreenDistance, Head.AngleWidth, Head.AngleHeight, IgnoreActors);
-		}
-		else
-		{
-			fVisibility = m_pHuman->CalcVisibility(GetMesh()->GetBoneLocation(TEXT("FC_eye_R")), Head.GreenDistance, IgnoreActors);
-		}
-		if (fVisibility > 0.5f)
-		{
-			m_fUnseenTime = 0.0f;
-			const float fDistance = (GetActorLocation() - m_pHuman->GetActorLocation()).Size();
-			if (fDistance < Head.RedDistance)
-			{
-				return 3;
-			}
-			if (fDistance >= Head.YellowDistance)
-			{
-				return 1;
-			}
-			return 2;
-		}
-	}
-	return 0;
-}
-
-bool ASosed::CheckCatch()
-{
-	if (!m_bSleep)
-	{
-		if ((m_pHuman->GetActorLocation() - GetActorLocation()).Size2D() <= 120.0f && m_nHumanZone != 0 && m_fBlind <= 0.0f)
+		if ((m_pHuman->GetActorLocation() - GetActorLocation()).Size2D() <= CatchDistance && m_eVisibleLevel >= EVisibleLevel::VL_Green && blind <= 0.0f)
 		{
 			if (FMath::Abs(m_pHuman->GetActorLocation().Z - GetActorLocation().Z) < (m_pHuman->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + GetCapsuleComponent()->GetScaledCapsuleHalfHeight()) * 1.3f)
 			{
@@ -794,507 +1317,198 @@ bool ASosed::CheckCatch()
 	return false;
 }
 
-void ASosed::Tick(float DeltaSeconds)
+void ASosed::CloseDoor(ADoor* pDoor)
 {
-	Super::Tick(DeltaSeconds);
-
-	m_fFlyingDelay -= DeltaSeconds;
-	// the behaviors that ended
-	while (m_Behaviors.Num() != 0)
+	if (closeDoorsEnable)
 	{
-		if (!m_Behaviors[m_Behaviors.Num() - 1]->IsReleased())
-		{
-			break;
-		}
-		PopBehavior(false);
+		FCloseDoorSlot Slot;
+		Slot.pDoor = pDoor;
+		Slot.entered = false;
+		Slot.delta = FVector::Dist2D(GetActorLocation(), pDoor->GetActorLocation());
+		Slot.enterTime = 0.0f;
+		closeDoors.Add(Slot);
 	}
+}
 
-	// the root behavior of the state
+void ASosed::OnSeePawn(APawn* pOtherPawn)
+{
+	if (m_pHuman->GetState() == EHumanState::ES_CUPBOARD || m_pHuman->GetState() == EHumanState::ES_UNDERBED || !head.eyesOpen || m_eState == ENeighborState::NS_DEMO || m_pHuman->IsInvisibilityForScanner())
+	{
+		return;
+	}
+	bool bHumanInSosedHome = false;
+	if (Home)
+	{
+		bHumanInSosedHome = Home->OverlapComponent(m_pHuman->GetActorLocation(), m_pHuman->GetActorRotation().Quaternion(), m_pHuman->GetCapsuleComponent()->GetCollisionShape());
+	}
+	bool bHumanInSelfHome = false;
+	if (m_pHuman->GetHomeBox())
+	{
+		bHumanInSelfHome = m_pHuman->GetHomeBox()->OverlapComponent(m_pHuman->GetActorLocation(), m_pHuman->GetActorRotation().Quaternion(), m_pHuman->GetCapsuleComponent()->GetCollisionShape());
+	}
+	if (AHelloNeighborRebornGameMode* pGameMode = Cast<AHelloNeighborRebornGameMode>(GetWorld()->GetAuthGameMode()))
+	{
+		// In the dark the neighbor only sees a lit player.
+		if ((int32)pGameMode->GetDayMode() == 3 && !IsIlluminatedHuman())
+		{
+			return;
+		}
+		if ((int32)pGameMode->GetDayMode() == 2 && UFlatStatics::FindRoom(m_pHuman->GetCameraPosition()) && !IsIlluminatedHuman())
+		{
+			return;
+		}
+	}
 	switch (m_eState)
 	{
 	case ENeighborState::NS_IDLE:
-		if (m_Behaviors.Num() > 0)
+		if (bHumanInSelfHome || !bHumanInSosedHome)
 		{
-			if (m_Behaviors[0]->GetClassType() != BEH_HOUSEWORK)
-			{
-				CutBehaviors(NULL);
-			}
-		}
-		else
-		{
-			CreateBehavior<UBehHouseWork>(NULL);
+			return;
 		}
 		break;
 	case ENeighborState::NS_HUNT:
-		if (m_Behaviors.Num() > 0)
+		if (bHumanInSelfHome)
 		{
-			if (m_Behaviors[0]->GetClassType() != BEH_HUNT)
-			{
-				CutBehaviors(NULL);
-			}
-		}
-		else
-		{
-			CreateBehavior<UBehHunt>(NULL);
+			// The player got home: give up.
+			SetState(ENeighborState::NS_IDLE);
+			::InsertBehavior<UBehHouseWork>(nullptr, nullptr)->Tick(0.0f);
+			CreateBehavior<UBehAnim>(nullptr)->FastInit(Animations.PlayerInHome, 1, true);
+			return;
 		}
 		break;
 	case ENeighborState::NS_ATTACK:
-		if (m_Behaviors.Num() > 0)
+		if (bHumanInSelfHome)
 		{
-			if (m_Behaviors[0]->GetClassType() != BEH_ATTACK)
-			{
-				CutBehaviors(NULL);
-			}
-		}
-		else
-		{
-			CreateBehavior<UBehAttack>(NULL);
-		}
-		// the player lost
-		m_fSeeTime -= DeltaSeconds;
-		m_fThrowGlue -= DeltaSeconds;
-		if (m_bVisibleHuman && m_fSeeTime < 0.0f)
-		{
-			m_nHumanZone = 0;
-			m_bVisibleHuman = false;
-			m_HumanTransform = m_pHuman->GetTransform();
-			OnLostHuman.Broadcast();
-		}
-		// blinded
-		if (m_nBlindState == 1)
-		{
-			m_fBlind = FMath::Min(m_fBlind + DeltaSeconds * 3.0f, 1.0f);
-			if (m_fBlind >= 1.0f)
-			{
-				m_nBlindState = 2;
-				m_fBlindTime = 3.0f;
-			}
-		}
-		else if (m_nBlindState == 2)
-		{
-			m_fBlindTime -= DeltaSeconds;
-			if (m_fBlindTime <= 0.0f)
-			{
-				SetSpeed(m_eAttackSpeed);
-				m_nBlindState = 3;
-			}
-		}
-		else if (m_nBlindState == 3)
-		{
-			m_fBlind = FMath::Max(m_fBlind - DeltaSeconds * 3.0f, 0.0f);
-			if (m_fBlind <= 0.0f)
-			{
-				m_nBlindState = 0;
-			}
+			SetState(ENeighborState::NS_IDLE);
+			UBehHouseWork* pBeh = ::InsertBehavior<UBehHouseWork>(nullptr, nullptr);
+			pBeh->Tick(0.0f);
+			::InsertBehavior<UBehAnim>(pBeh, pBeh)->FastInit(Animations.PlayerInHome, 1, true);
+			return;
 		}
 		break;
-	case ENeighborState::NS_DEMO:
-		if (m_Behaviors.Num() > 0)
-		{
-			if (m_Behaviors[0]->GetClassType() != BEH_DEMO)
-			{
-				CutBehaviors(NULL);
-			}
-		}
-		else
-		{
-			CreateBehavior<UBehDemo>(NULL)->InitTasks(m_DemoTasks);
-		}
+	default:
 		break;
 	}
-
-	if (m_Behaviors.Num() != 0)
+	m_bVisibleHuman = true;
+	m_fTimerCheckVisibleHuman = ScannerComponent->SensingInterval + 1.0f;
+	m_vLastTransformHuman = m_pHuman->GetTransform();
+	const float fLen = (GetActorLocation() - m_pHuman->GetCameraPosition()).Size();
+	if (fLen < Head.RedDistance)
 	{
-		m_Behaviors[m_Behaviors.Num() - 1]->Tick(DeltaSeconds);
-	}
-	// the ones that tick under others too
-	for (int32 i = m_Behaviors.Num() - 2; i >= 0; i--)
-	{
-		if (m_Behaviors[i] && m_Behaviors[i]->m_bTickAlways)
-		{
-			m_Behaviors[i]->Tick(DeltaSeconds);
-		}
-	}
-
-	// the sound heard is forgotten
-	m_HeardSound.Time -= DeltaSeconds;
-	if (m_HeardSound.Time < 0.0f && m_HeardSound.pActor)
-	{
-		m_HeardSound = FHeardSound();
-	}
-
-	if (m_pHuman && CheckCatch())
-	{
-		m_pHuman->Die(GetActorLocation() + FVector(0.0f, 0.0f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * 0.75f));
-		SetState(ENeighborState::NS_ATTACK);
-		RotateTo(m_pHuman->GetActorLocation());
-	}
-
-	// the head looks at m_pHeadSeeObject
-	if (m_pHeadSeeObject)
-	{
-		FVector vDirection = m_pHeadSeeObject->GetActorLocation() - GetActorLocation();
-		vDirection.Normalize();
-		Head.Rotator = vDirection.Rotation() - GetActorRotation();
-	}
-
-	m_fStepTime += DeltaSeconds;
-	m_fUnseenTime += DeltaSeconds;
-
-	// objects thrown at him bounce back
-	FCollisionShape Shape = FCollisionShape::MakeCapsule(GetCapsuleComponent()->GetScaledCapsuleRadius(), GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
-	FCollisionQueryParams Params;
-	Params.AddIgnoredActor(this);
-	TArray<FOverlapResult> Overlaps;
-	if (GetWorld()->OverlapMultiByChannel(Overlaps, GetActorLocation(), FRotator::ZeroRotator.Quaternion(), ECC_PhysicsBody, Shape, Params))
-	{
-		for (int32 i = 0; i < Overlaps.Num(); i++)
-		{
-			if (Overlaps[i].GetActor())
-			{
-				AFlatActor* pFlat = Cast<AFlatActor>(Overlaps[i].GetActor());
-				if (pFlat && pFlat->GetFlatComponent()->Type == EFlatType::FT_Physic && pFlat->GetFlatComponent()->Mode == EFlatMode::FM_Free && pFlat->GetVelocity().Size() > 100.0f)
-				{
-					const FVector vDirection = (GetActorLocation() - pFlat->GetCenter()).GetSafeNormal();
-					if ((pFlat->GetVelocity().GetSafeNormal() | vDirection) > 0.0f)
-					{
-						pFlat->GetPrimitiveComponent()->SetPhysicsLinearVelocity(-pFlat->GetVelocity() * 0.3f);
-						UBehavior* pBehavior = GetBehavior();
-						if (!pBehavior->OnCrash(pFlat) && pBehavior->m_pParent)
-						{
-							pBehavior->m_pParent->NotifyCrash(pFlat);
-						}
-					}
-				}
-			}
-		}
-	}
-
-	// the player's visibility along the head's turn, every 10 degrees
-	if (m_pHuman && m_rHeadFrom != m_rHeadTo)
-	{
-		float fMaxDelta = 0.0f;
-		for (int32 i = 0; i < 3; i++)
-		{
-			float fFrom;
-			float fTo;
-			if (i == 0)
-			{
-				fFrom = m_rHeadFrom.Pitch;
-				fTo = m_rHeadTo.Pitch;
-			}
-			else if (i == 1)
-			{
-				fFrom = m_rHeadFrom.Yaw;
-				fTo = m_rHeadTo.Yaw;
-			}
-			else
-			{
-				fFrom = m_rHeadFrom.Roll;
-				fTo = m_rHeadTo.Roll;
-			}
-			fMaxDelta = FMath::Max(FMath::Abs(UFlatStatics::DiffAngle(fFrom, fTo)), fMaxDelta);
-		}
-		m_nHeadZone = 0;
-		const int32 nSteps = 1 - (int32)(fMaxDelta * -0.1f);
-		for (int32 i = 0; i <= nSteps; i++)
-		{
-			const FRotator Rotation = FMath::Lerp(m_rHeadFrom, m_rHeadTo, (float)i / (float)nSteps);
-			const uint8 nZone = CalcHumanZone(Rotation, false);
-			if (nZone > m_nHeadZone)
-			{
-				m_nHeadZone = nZone;
-			}
-		}
-		m_rHeadFrom = m_rHeadTo;
-	}
-
-	// the changes he sees
-	m_Noises.Reset();
-	if (!m_bSleep)
-	{
-		for (TGameObjectIterator<AFlatActor> It; It; ++It)
-		{
-			if (It->IsActorInitialized() && It->HasActorBegunPlay())
-			{
-				if (ScannerComponent->IsVisibleActor(*It))
-				{
-					FScanResult Noise;
-					Noise.m_vObjectLocation = It->GetActorLocation();
-					if (It->ScanNoise(Noise, this))
-					{
-						m_fAlarm += Noise.m_fLoudness;
-						m_Noises.Add(Noise);
-						It->m_nHeardCount++;
-					}
-				}
-			}
-		}
-		for (TGameObjectIterator<ALocationPoint> It; It; ++It)
-		{
-			if (ScannerComponent->IsVisibleActor(*It))
-			{
-				FScanResult Noise;
-				if (It->ScanNoise(Noise, this) && (!It->m_pFlatActor || m_fFlyingDelay <= 0.0f || !It->m_pFlatActor->IsFlying()))
-				{
-					m_fAlarm += Noise.m_fLoudness;
-					m_Noises.Add(Noise);
-				}
-			}
-		}
-	}
-
-	if (m_eState == ENeighborState::NS_IDLE && m_fAlarm >= 1.0f)
-	{
-		SetState(ENeighborState::NS_HUNT);
-		::InsertBehavior<UBehHunt>(NULL, NULL);
-	}
-	if (m_Noises.Num() != 0)
-	{
-		AddScanResults(m_Noises);
-	}
-}
-
-bool ASosed::TakeObject(ESosedSocket Socket, AFlatActor* pObject)
-{
-	if (m_Objects.Contains(Socket))
-	{
-		DoRelease(Socket, NULL);
-	}
-	if (pObject)
-	{
-		m_Objects.Add(Socket, pObject);
-		const TCHAR* pSocketName;
-		if (Socket == ESosedSocket::SS_Hand)
-		{
-			pObject->GetFlatComponent()->SetMode(EFlatMode::FM_SosedHand);
-			pSocketName = *pObject->GetFlatComponent()->Handle.SosedSocket;
-		}
-		else
-		{
-			pObject->GetFlatComponent()->SetMode(EFlatMode::FM_SosedBelt);
-			pSocketName = TEXT("belt");
-		}
-		pObject->GetRootComponent()->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetIncludingScale, pSocketName);
-		pObject->SetIsInSosedHand(true);
-	}
-	return true;
-}
-
-bool ASosed::DoRelease(AFlatActor* pObject)
-{
-	if (pObject)
-	{
-		if (pObject == GetFlat(ESosedSocket::SS_Hand))
-		{
-			return DoRelease(ESosedSocket::SS_Hand, pObject);
-		}
-		if (pObject == GetFlat(ESosedSocket::SS_Belt))
-		{
-			return DoRelease(ESosedSocket::SS_Belt, pObject);
-		}
-	}
-	return false;
-}
-
-bool ASosed::DoRelease(ESosedSocket Socket, AFlatActor* pObject)
-{
-	if (!m_Objects.Contains(Socket))
-	{
-		return false;
-	}
-	AFlatActor** ppObject = m_Objects.Find(Socket);
-	if (pObject && pObject != *ppObject)
-	{
-		return false;
-	}
-	(*ppObject)->DetachRootComponentFromParent(true);
-	(*ppObject)->GetFlatComponent()->SetMode(EFlatMode::FM_Free);
-	m_Objects.Remove(Socket);
-	(*ppObject)->SetIsInSosedHand(false);
-	return true;
-}
-
-AFlatActor* ASosed::GetFlat(ESosedSocket Socket)
-{
-	if (m_Objects.Contains(Socket))
-	{
-		return *m_Objects.Find(Socket);
-	}
-	return NULL;
-}
-
-void ASosed::OnAnimNotify(UAnimNotify* pNotify, UAnimSequenceBase* pAnimation)
-{
-	UBehavior* pBehavior = GetBehavior();
-	if (pBehavior)
-	{
-		if (!pBehavior->OnAnimNotify(pNotify, pAnimation) && pBehavior->m_pParent)
-		{
-			pBehavior->m_pParent->NotifyAnim(pNotify, pAnimation);
-		}
-	}
-}
-
-void ASosed::OnAnimationStep()
-{
-	// a footstep sound at most every 0.1 s, not on the landscape
-	if (m_fStepTime > 0.1f)
-	{
-		m_fStepTime = 0.0f;
-		FHitResult Hit;
-		FCollisionQueryParams Params;
-		Params.AddIgnoredActor(this);
-		const FVector vEnd = GetActorLocation() + FVector(0.0f, 0.0f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * -1.1f);
-		if (GetWorld()->LineTraceSingleByChannel(Hit, GetActorLocation(), vEnd, ECC_WorldStatic, Params))
-		{
-			if (Hit.GetActor() && !Hit.GetActor()->GetClass()->IsChildOf<ALandscape>())
-			{
-				UGameplayStatics::PlaySoundAtLocation(GetWorld(), Sounds.StepSound, GetActorLocation());
-			}
-		}
-	}
-}
-
-void ASosed::Listen(const FSound& Sound, const FVector& Location, AFlatActor* pActor)
-{
-	// not again so close to the last sound while he remembers it
-	if ((m_HeardSound.Location - Location).Size() >= 100.0f)
-	{
-		m_HeardSound = FHeardSound(pActor, Location, Sound, 3.0f);
-		UBehavior* pBehavior = GetBehavior();
-		if (!pBehavior->OnListen(Sound, Location, pActor) && pBehavior->m_pParent)
-		{
-			pBehavior->m_pParent->NotifyNoise(Sound, Location, pActor);
-		}
-	}
-}
-
-void ASosed::NotifyHide(AActor* pPlace)
-{
-	TArray<AActor*> IgnoreActors;
-	IgnoreActors.Add(this);
-	IgnoreActors.Add(m_pHuman);
-	if (ALogicVolume::Check(EVolumeType::VT_NoVisible, pPlace) && ALogicVolume::Check(EVolumeType::VT_NoVisible, m_pHuman))
-	{
-		m_nHideZone = 0;
-	}
-	else if (m_fUnseenTime >= 0.5f)
-	{
-		m_nHideZone = m_nHumanZone;
+		m_eVisibleLevel = EVisibleLevel::VL_Red;
 	}
 	else
 	{
-		// he saw the player hide
-		m_nHideZone = 3;
+		m_eVisibleLevel = fLen < Head.YellowDistance ? EVisibleLevel::VL_Yellow : EVisibleLevel::VL_Green;
+	}
+	OnVisibleHuman.Broadcast(m_pHuman);
+}
+void ASosed::OnHit(UPrimitiveComponent* HitComp, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit)
+{
+	if (!OtherActor)
+	{
+		return;
+	}
+	if (AFlatActor* pObject = Cast<AFlatActor>(OtherActor))
+	{
+		pObject->SetTimeIgnoreNeighborn(5.0f);
+	}
+	else if (AHuman* pHuman = Cast<AHuman>(OtherActor))
+	{
+		// Bumping into the neighbor ends the invisibility.
+		pHuman->m_InvisibilityParams.m_fTimerNotMove = 0.0f;
+	}
+	if (UBehavior* pBeh = GetBehavior())
+	{
+		pBeh->NotifyHitObject(OtherActor);
 	}
 }
 
-
-FSharedConstNavQueryFilter ASosed::CreateQueryFilter(uint8 nMode)
+bool ASosed::IsVisibleHuman() const
 {
-	AController* pController = Controller;
-	const ANavigationData* pNavData = GetWorld()->GetNavigationSystem()->GetNavDataForProps(pController->GetNavAgentPropertiesRef());
-	TSubclassOf<UNavigationQueryFilter> FilterClass;
-	switch (nMode)
-	{
-	case 0:
-		FilterClass = UNavQueryFilterStatic::StaticClass();
-		break;
-	case 1:
-		FilterClass = UNavQueryFilterDynamic::StaticClass();
-		break;
-	case 3:
-		FilterClass = UNavQueryFilterDynamicTraps::StaticClass();
-		break;
-	default:
-		FilterClass = UNavQueryFilterDynamicBlock::StaticClass();
-		break;
-	}
-	return UNavigationQueryFilter::GetQueryFilter(*pNavData, FilterClass);
+	return m_bVisibleHuman;
 }
 
-bool ASosed::ProjectPoint(const FVector& vPoint, FVector& vResult)
+bool ASosed::IsSkipTutorial()
 {
-	FHitResult Hit;
-	if (GetWorld()->LineTraceSingleByChannel(Hit, vPoint, FVector(vPoint.X, vPoint.Y, vPoint.Z - 10000.0f), ECC_WorldStatic, FCollisionQueryParams::DefaultQueryParam))
+	return GSkipTutorial;
+}
+
+void ASosed::SkipTutorial(bool Skip)
+{
+	GSkipTutorial = Skip;
+}
+
+EVisibleLevel ASosed::GetHumanVisible()
+{
+	return head.humanVisible;
+}
+
+EVisibleLevel ASosed::CalcHumanTargetVisible()
+{
+	return CalcHumanVisible(FRotator::ZeroRotator, true);
+}
+
+EVisibleLevel ASosed::CalcHumanVisible(const FRotator& headRotation, bool targetView)
+{
+	if (head.eyesOpen)
 	{
-		FNavLocation NavLocation;
-		UNavigationSystem* pNavigation = GetWorld()->GetNavigationSystem();
-		if (pNavigation->ProjectPointToNavigation(Hit.ImpactPoint, NavLocation, FVector::ZeroVector, pNavigation->GetMainNavData(FNavigationSystem::DontCreate), NULL))
+		if (m_pHuman->GetState() == EHumanState::ES_CUPBOARD || m_pHuman->GetState() == EHumanState::ES_UNDERBED)
 		{
-			vResult = NavLocation.Location;
-			return true;
+			return seeHideLevel;
+		}
+		TArray<AActor*> ignored;
+		ignored.Add(this);
+		float visibled;
+		if (targetView)
+		{
+			visibled = m_pHuman->CalcVisibled(GetMesh()->GetBoneLocation(TEXT("FC_eye_R")), Head.GreenDistance, &ignored);
+		}
+		else
+		{
+			visibled = m_pHuman->CalcVisibled(GetMesh()->GetBoneLocation(TEXT("FC_eye_R")), headRotation.Vector(), Head.GreenDistance, Head.AngleWidth, Head.AngleHeight, &ignored);
+		}
+		if (visibled > 0.5f)
+		{
+			m_fTimerNoSeeHuman = 0.0f;
+			const float distance = (GetActorLocation() - m_pHuman->GetActorLocation()).Size();
+			if (distance < Head.RedDistance)
+			{
+				return EVisibleLevel::VL_Red;
+			}
+			if (distance < Head.YellowDistance)
+			{
+				return EVisibleLevel::VL_Yellow;
+			}
+			return EVisibleLevel::VL_Green;
+		}
+	}
+	return EVisibleLevel::VL_None;
+}
+
+
+
+
+bool ASosed::IsIlluminatedHuman() const
+{
+	for (TObjectIterator<AFlatActor> it; it; ++it)
+	{
+		AFlatActor* pActor = *it;
+		if (!pActor->IsActorInitialized() || !pActor->HasActorBegunPlay())
+		{
+			continue;
+		}
+		for (UActorComponent* pComponent : pActor->GetComponentsByClass(USpotComponent::StaticClass()))
+		{
+			USpotComponent* pSpot = Cast<USpotComponent>(pComponent);
+			if (pSpot && pSpot->IsCharacterIlluminated(m_pHuman))
+			{
+				return true;
+			}
 		}
 	}
 	return false;
 }
 
-FHeardSound::FHeardSound(AActor* InActor, const FVector& InLocation, const FSound& InSound, float InTime)
-	: pActor(InActor)
-	, Location(InLocation)
-	, Time(InTime)
-	, Sound(InSound)
-{
-}
 
-FHeardSound::FHeardSound()
-	: pActor(NULL)
-	, Location(FVector::ZeroVector)
-	, Time(0.0f)
-{
-}
 
-FScanResult::FScanResult()
-	: m_fLoudness(0.0f)
-	, m_vLocation(FVector::ZeroVector)
-	, m_pObject(nullptr)
-	, m_nType(0)
-	, m_vObjectLocation(FVector::ZeroVector)
-{
-}
-
-void ASosed::RotateTo(const FVector& vLocation)
-{
-	SetAngle((vLocation - GetActorLocation()).GetSafeNormal().ToOrientationRotator().Yaw);
-}
-
-void ASosed::SetAngle(float fYaw)
-{
-	FRotator Rotation = GetActorRotation();
-	Rotation.Yaw = fYaw;
-	SetActorRotation(Rotation);
-}
-
-bool ASosed::IsTargetReachable()
-{
-	FCollisionQueryParams Params;
-	Params.AddIgnoredActor(this);
-	Params.AddIgnoredActor(m_pHuman);
-	if (m_pHuman->GetCurrentItem())
-	{
-		Params.AddIgnoredActor(m_pHuman->GetCurrentItem());
-	}
-	if (GetFlat(ESosedSocket::SS_Hand))
-	{
-		Params.AddIgnoredActor(GetFlat(ESosedSocket::SS_Hand));
-	}
-	if (GetFlat(ESosedSocket::SS_Belt))
-	{
-		Params.AddIgnoredActor(GetFlat(ESosedSocket::SS_Belt));
-	}
-	FCollisionShape Shape = FCollisionShape::MakeCapsule(GetCapsuleComponent()->GetScaledCapsuleRadius(), GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * 0.8f);
-	float fUp = GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * 0.2f;
-	FHitResult Hit;
-	if (!GetWorld()->SweepSingleByChannel(Hit, GetActorLocation() + FVector(0.0f, 0.0f, fUp), m_pHuman->GetActorLocation() + FVector(0.0f, 0.0f, fUp), FRotator::ZeroRotator.Quaternion(), ECC_PhysicsBody, Shape, Params) &&
-		!ALogicVolume::Check(EVolumeType::VT_NoVisible, m_pHuman))
-	{
-		FNavLocation NavLocation;
-		UNavigationSystem* pNavigation = GetWorld()->GetNavigationSystem();
-		if (pNavigation->ProjectPointToNavigation(m_pHuman->GetActorLocation(), NavLocation, FVector::ZeroVector, pNavigation->GetMainNavData(FNavigationSystem::DontCreate), NULL))
-		{
-			return true;
-		}
-	}
-	return false;
-}

@@ -1,16 +1,16 @@
-// AAlarm: size 0x510 in the original build, class flags 0x20900080, config Engine
-
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
 #pragma once
 
+#include "HelloNeighborReborn.h"
+#include "Gameplay/Objects/Components/FlatComponent.h"
 #include "Gameplay/Objects/FlatActor.h"
 #include "Alarm.generated.h"
 
+class AActor;
 class UAudioComponent;
 class UInteractiveComponent;
 class UStaticMeshComponent;
 
-// An alarm clock: switched on it ticks 15 seconds, then rings 15 seconds (the Neighbor hears it each second unless he
-// set it)
 UCLASS()
 class HELLONEIGHBORREBORN_API AAlarm : public AFlatActor
 {
@@ -19,32 +19,34 @@ class HELLONEIGHBORREBORN_API AAlarm : public AFlatActor
 public:
 	AAlarm();
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Alarm")
+	UStaticMeshComponent* StaticMeshComponent;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Alarm")
+	UAudioComponent* AudioComponent;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Alarm")
+	FSound TickTockSound;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Alarm")
+	FSound AlarmSound;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Radio")
+	UInteractiveComponent* InteractiveComponent;
+
 	virtual void BeginPlay() override;
-	virtual void Tick(float DeltaSeconds) override;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UStaticMeshComponent* StaticMeshComponent;   // 0x4C8
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly)
-	UAudioComponent* AudioComponent;   // 0x4D0
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly)
-	FSound TickTockSound;   // 0x4D8
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly)
-	FSound AlarmSound;   // 0x4E8
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UInteractiveComponent* InteractiveComponent;   // 0x4F8
-
-	// 0: off, 1: ticking, 2: ringing
-	int32 m_nState;   // 0x500
-	float m_fNoiseTimer;   // 0x504
-	// The Neighbor switched it on
-	bool m_bBySosed;   // 0x508
-	float m_fTime;   // 0x50C
+	virtual void Tick(float DeltaTime) override;
+	enum E_STATE
+	{
+		ES_NONE,
+		ES_WAIT,
+		ES_ALARM,
+	};
 
 private:
-	void OnInteractChanged(AActor* pActor);
-
+	E_STATE state;
+	float repeatSoundTimer;
+	bool switchBySosed;
+	float timer;
+	void OnInteractChange(AActor* pInteractMaker);
 };

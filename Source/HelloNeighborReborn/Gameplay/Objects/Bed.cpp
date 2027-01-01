@@ -1,52 +1,25 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Bed.h"
-#include "HelloNeighborRebornGameMode.h"
+#include "Framework/Util.h"
 #include "Gameplay/Human/Human.h"
-#include "Gameplay/Objects/Components/ActionComponent.h"
-#include "Gameplay/Objects/Components/FlatComponent.h"
-#include "Gameplay/Human/HideHumanComponent.h"
 
 ABed::ABed()
 {
+	m_fSpeedCharacterMove = 3.0f;
 	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticMeshComponent"));
 	RootComponent = StaticMeshComponent;
-	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Ignore);
-	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
-	ActionComponent = CreateDefaultSubobject<UActionComponent>(TEXT("ActionComponent"));
-	ActionComponent->OnAction.BindUObject(this, &ABed::OnAction);
-	HideHumanComponent = CreateDefaultSubobject<UHideHumanComponent>(TEXT("HideHumanComponent"));
+	CharacterPoint = CreateDefaultSubobject<USceneComponent>(TEXT("CharacterPoint"));
+	CharacterPoint->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
 	FlatComponent->Type = EFlatType::FT_Static;
-	bPlayerBed = false;
 }
 
-void ABed::BeginPlay()
+void ABed::OnAction(AActor* pActionMaker, UPrimitiveComponent* SpecialComponent)
 {
-	Super::BeginPlay();
-}
-
-void ABed::Tick(float DeltaSeconds)
-{
-	Super::Tick(DeltaSeconds);
-}
-
-bool ABed::CheckHuman(AHuman* pHuman)
-{
-	return pHuman->GetActorLocation().Z - pHuman->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() < GetActorLocation().Z + 20.0f;
-}
-
-void ABed::OnAction(AActor* pActor, UPrimitiveComponent* pComponent)
-{
-	AHuman* pHuman = Cast<AHuman>(pActor);
-	if (pHuman && pHuman->m_nHideState == 0)
+	AHuman* pHuman = Cast<AHuman>(pActionMaker);
+	if (pHuman && pHuman->GetState() == ES_NORMAL)
 	{
-		if (bPlayerBed)
-		{
-			Cast<AHelloNeighborRebornGameMode>(GetWorld()->GetAuthGameMode())->RestoreLevel();
-			return;
-		}
-		if (CheckHuman(pHuman) && GetHideHumanComponent()->bActual)
-		{
-			pHuman->Hide(this);
-		}
+		pHuman->UnderBed(this);
 	}
 }

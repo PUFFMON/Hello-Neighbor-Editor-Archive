@@ -1,34 +1,44 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Components/FlatComponent.h"
+#include "Framework/Util.h"
 #include "Gameplay/Objects/FlatActor.h"
 #include "Gameplay/Sosed/Sosed.h"
 
 UFlatComponent::UFlatComponent()
 {
-	bWantsBeginPlay = true;
 	PrimaryComponentTick.bCanEverTick = true;
-	ItemIcon = Cast<UTexture2D>(StaticLoadObject(UTexture2D::StaticClass(), NULL, TEXT("Texture'/Game/Gui/Icons/apple.apple'")));
+	ItemIcon = Cast<UTexture2D>(StaticLoadObject(UTexture2D::StaticClass(), nullptr, TEXT("Texture'/Game/Gui/Icons/apple.apple'")));
 	Mode = EFlatMode::FM_Free;
 	Type = EFlatType::FT_Movable;
-	Restore = EFlatRestore::FR_Default;
-	bIgnorePawns = false;
-	OnFlatHit.AddUObject(this, &UFlatComponent::OnHit);
+	Restore = EFlatRestore::FR_Never;
+	bIgnoreChannelFlat = false;
+	defferedVelocityTime = -1.0f;
+	defferedAngularVelocityTime = -1.0f;
+	OnHitDelegate.AddUObject(this, &UFlatComponent::OnHit);
 }
 
 void UFlatComponent::BeginPlay()
 {
 	Super::BeginPlay();
-
-	m_fLinearDamping = GetFlatActor()->GetPrimitiveComponent()->GetLinearDamping();
-	m_fAngularDamping = GetFlatActor()->GetPrimitiveComponent()->GetAngularDamping();
-	m_fPendingLinearVelocityTime = -1.0f;
-	m_fPendingAngularVelocityTime = -1.0f;
+	AFlatActor* pActor = Cast<AFlatActor>(GetOwner());
+	if (!pActor)
+	{
+		return;
+	}
+	UPrimitiveComponent* pRoot = pActor->GetPrimitiveComponent();
+	if (pRoot)
+	{
+		defaultLinearDamping = pRoot->GetLinearDamping();
+		defaultAngularDamping = pRoot->GetAngularDamping();
+	}
 	for (int32 i = 0; i < GetOwner()->GetComponents().Num(); i++)
 	{
-		UPrimitiveComponent* pPC = Cast<UPrimitiveComponent>(GetOwner()->GetComponents()[FSetElementId::FromInteger(i)]);
-		if (pPC)
+		UPrimitiveComponent* pComponent = Cast<UPrimitiveComponent>(GetOwner()->GetComponents()[FSetElementId::FromInteger(i)]);
+		if (pComponent)
 		{
-			m_AffectNavigation.Add(pPC, pPC->CanEverAffectNavigation());
+			defaultNavAffect.Add(pComponent, pComponent->CanEverAffectNavigation());
 		}
 	}
 	SetType(Type);
@@ -43,28 +53,28 @@ void UFlatComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorC
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
-	if (m_ePendingMode != EFlatMode::FM_None)
+	if (defferedMode != EFlatMode::FM_None)
 	{
-		m_fPendingModeTime -= DeltaTime;
-		if (m_fPendingModeTime <= 0.0f)
+		deferredModeTime -= DeltaTime;
+		if (deferredModeTime <= 0.0f)
 		{
-			SetMode(m_ePendingMode);
+			SetMode(defferedMode);
 		}
 	}
-	if (m_fPendingLinearVelocityTime > 0.0f)
+	if (defferedVelocityTime > 0.0f)
 	{
-		m_fPendingLinearVelocityTime -= DeltaTime;
-		if (m_fPendingLinearVelocityTime <= 0.0f)
+		defferedVelocityTime -= DeltaTime;
+		if (defferedVelocityTime <= 0.0f)
 		{
-			GetFlatActor()->GetPrimitiveComponent()->GetBodyInstance()->SetLinearVelocity(m_vPendingLinearVelocity, false);
+			GetFlatActor()->GetPrimitiveComponent()->GetBodyInstance()->SetLinearVelocity(defferedVelocity, false);
 		}
 	}
-	if (m_fPendingAngularVelocityTime > 0.0f)
+	if (defferedAngularVelocityTime > 0.0f)
 	{
-		m_fPendingAngularVelocityTime -= DeltaTime;
-		if (m_fPendingAngularVelocityTime <= 0.0f)
+		defferedAngularVelocityTime -= DeltaTime;
+		if (defferedAngularVelocityTime <= 0.0f)
 		{
-			GetFlatActor()->GetPrimitiveComponent()->GetBodyInstance()->SetAngularVelocity(m_vPendingAngularVelocity, false);
+			GetFlatActor()->GetPrimitiveComponent()->GetBodyInstance()->SetAngularVelocity(defferedAngularVelocity, false);
 		}
 	}
 }
@@ -74,26 +84,26 @@ AFlatActor* UFlatComponent::GetFlatActor()
 	return Cast<AFlatActor>(GetOwner());
 }
 
-void UFlatComponent::BuildSosedPoint(const FVector& Location, float Yaw)
+void UFlatComponent::CalcAddSon(const FVector& Location, float Yaw)
 {
 	SosedPoints.Add(FSosedPoint());
-	CalcSosedPoint(Location, Yaw, SosedPoints.Num() - 1);
+	CalcSetSon(Location, Yaw, SosedPoints.Num() - 1);
 }
 
-void UFlatComponent::CalcSosedPoint(const FVector& Location, float Yaw, int32 Index)
+void UFlatComponent::CalcSetSon(const FVector& Location, float Yaw, int32 Index)
 {
 	SosedPoints[Index].DeltaLocation = GetFlatActor()->GetActorRotation().Quaternion().Inverse().RotateVector(Location - GetFlatActor()->GetActorLocation());
 	SosedPoints[Index].DeltaRotationYaw = Yaw - GetFlatActor()->GetActorRotation().Yaw;
 }
 
-FVector UFlatComponent::CalcTargetLocation(int32 Index)
+FVector UFlatComponent::CalcSonLocation(int32 Index)
 {
 	return GetOwner()->GetActorLocation() + GetOwner()->GetActorRotation().RotateVector(SosedPoints[Index].DeltaLocation);
 }
 
-FVector UFlatComponent::CalcTargetFloor(ASosed* pSosed, int32 Index)
+FVector UFlatComponent::CalcSonLocation(ASosed* pSosed, int32 Index)
 {
-	FVector vLocation = CalcTargetLocation(Index);
+	FVector vLocation = CalcSonLocation(Index);
 	FHitResult Hit;
 	FCollisionQueryParams Params;
 	Params.AddIgnoredActor(GetOwner());
@@ -117,9 +127,7 @@ void UFlatComponent::SetMode(EFlatMode NewMode)
 {
 	const EFlatMode OldMode = Mode;
 	Mode = NewMode;
-	OnModeSet.Broadcast(OldMode, NewMode);
-
-	// the suspended objects resting on this one
+	OnWillChangeModeDelegate.Broadcast(OldMode, NewMode);
 	TArray<AFlatActor*> Suspended;
 	if (OldMode == EFlatMode::FM_Suspend && NewMode != EFlatMode::FM_Suspend)
 	{
@@ -145,28 +153,25 @@ void UFlatComponent::SetMode(EFlatMode NewMode)
 		}
 	}
 
-	m_ePendingMode = EFlatMode::FM_None;
-	LoadDefaultPhysics();
+	defferedMode = EFlatMode::FM_None;
+	LikeFree();
 	switch (Mode)
 	{
 	case EFlatMode::FM_Delete:
 	case EFlatMode::FM_Inventory:
-		check(GetFlatActor()->GetPrimitiveComponent()->Mobility == EComponentMobility::Movable);
 		GetFlatActor()->GetPrimitiveComponent()->SetSimulatePhysics(false);
-		GetFlatActor()->SetActorLocation(FVector(-999999.0f, -999999.0f, -999999.0f));
+		GetFlatActor()->SetActorLocation(FVector(-99999.0f, -99999.0f, -99999.0f), false, nullptr, ETeleportType::TeleportPhysics);
 		break;
 	case EFlatMode::FM_Fixed: case EFlatMode::FM_Suspend: case EFlatMode::FM_Hold:
 	case EFlatMode::FM_FixedNoCollision: case EFlatMode::FM_HoldNoCollision:
 		{
 			UPrimitiveComponent* pPC = GetFlatActor()->GetPrimitiveComponent();
-			check(pPC->Mobility == EComponentMobility::Movable);
 			pPC->SetSimulatePhysics(false);
 			if (Mode == EFlatMode::FM_FixedNoCollision || Mode == EFlatMode::FM_HoldNoCollision)
 			{
 				pPC->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 				pPC->SetCollisionResponseToChannel(ECC_GameTraceChannel3, ECR_Ignore);
 			}
-			// a move up and back down refreshes the overlaps
 			GetFlatActor()->SetActorLocation(GetFlatActor()->GetActorLocation() + FVector(0.0f, 0.0f, 1.0f));
 			GetFlatActor()->SetActorLocation(GetFlatActor()->GetActorLocation() - FVector(0.0f, 0.0f, 1.0f));
 		}
@@ -176,11 +181,10 @@ void UFlatComponent::SetMode(EFlatMode NewMode)
 	case EFlatMode::FM_SosedBelt:
 		{
 			UPrimitiveComponent* pPC = GetFlatActor()->GetPrimitiveComponent();
-			check(pPC->Mobility == EComponentMobility::Movable);
 			pPC->SetSimulatePhysics(false);
 			pPC->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 			pPC->SetCanEverAffectNavigation(false);
-			WakeNeighbours();
+			WakeupNeighbors();
 		}
 		break;
 	}
@@ -195,34 +199,33 @@ void UFlatComponent::SetMode(EFlatMode NewMode)
 		Location.Z += 5.0f;
 		GetFlatActor()->SetActorLocation(Location);
 	}
-	OnModeChanged.Broadcast(OldMode, Mode);
+	OnChangeModeDelegate.Broadcast(OldMode, Mode);
 }
 
-void UFlatComponent::LoadDefaultPhysics()
+void UFlatComponent::LikeFree()
 {
-	if (Type == EFlatType::FT_Physic)
+	AFlatActor* pActor = Cast<AFlatActor>(GetOwner());
+	UPrimitiveComponent* pComponent = pActor ? pActor->GetPrimitiveComponent() : nullptr;
+	if (!pComponent)
 	{
-		GetFlatActor()->GetPrimitiveComponent()->SetSimulatePhysics(true);
+		return;
 	}
-	else
+	pComponent->SetSimulatePhysics(Type == EFlatType::FT_Physic);
+	pComponent->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	pComponent->SetLinearDamping(defaultLinearDamping);
+	pComponent->SetAngularDamping(defaultAngularDamping);
+	pComponent->GetBodyInstance()->SetEnableGravity(true);
+	pComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel3, ECR_Block);
+	for (auto& Pair : defaultNavAffect)
 	{
-		GetFlatActor()->GetPrimitiveComponent()->SetSimulatePhysics(false);
-	}
-	GetFlatActor()->GetPrimitiveComponent()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
-	GetFlatActor()->GetPrimitiveComponent()->SetLinearDamping(m_fLinearDamping);
-	GetFlatActor()->GetPrimitiveComponent()->SetAngularDamping(m_fAngularDamping);
-	GetFlatActor()->GetPrimitiveComponent()->GetBodyInstance()->SetEnableGravity(true);
-	GetFlatActor()->GetPrimitiveComponent()->SetCollisionResponseToChannel(ECC_GameTraceChannel3, ECR_Block);
-	for (auto& Pair : m_AffectNavigation)
-	{
-		if (Pair.Key->CanEverAffectNavigation() != Pair.Value)
+		if (Pair.Key && Pair.Key->CanEverAffectNavigation() != Pair.Value)
 		{
 			Pair.Key->SetCanEverAffectNavigation(Pair.Value);
 		}
 	}
 }
 
-void UFlatComponent::WakeNeighbours()
+void UFlatComponent::WakeupNeighbors()
 {
 	if (GetFlatActor()->GetPrimitiveComponent())
 	{
@@ -248,29 +251,58 @@ void UFlatComponent::WakeNeighbours()
 	}
 }
 
-void UFlatComponent::SetType(EFlatType NewType)
+void UFlatComponent::SetType(EFlatType eType)
 {
-	switch (NewType)
+	AFlatActor* pActor = Cast<AFlatActor>(GetOwner());
+	UPrimitiveComponent* pComponent = pActor ? pActor->GetPrimitiveComponent() : nullptr;
+	if (!pComponent)
+	{
+		return;
+	}
+	switch (eType)
 	{
 	case EFlatType::FT_Movable:
-		GetFlatActor()->GetPrimitiveComponent()->SetMobility(EComponentMobility::Movable);
-		GetFlatActor()->GetPrimitiveComponent()->SetSimulatePhysics(false);
+		pComponent->SetMobility(EComponentMobility::Movable);
+		pComponent->SetSimulatePhysics(false);
 		break;
 	case EFlatType::FT_Static:
-		GetFlatActor()->GetPrimitiveComponent()->SetMobility(EComponentMobility::Static);
-		GetFlatActor()->GetPrimitiveComponent()->SetSimulatePhysics(false);
+		pComponent->SetMobility(EComponentMobility::Static);
+		pComponent->SetSimulatePhysics(false);
 		break;
 	case EFlatType::FT_Physic:
-		GetFlatActor()->GetPrimitiveComponent()->SetMobility(EComponentMobility::Movable);
-		GetFlatActor()->GetPrimitiveComponent()->SetSimulatePhysics(true);
+		pComponent->SetMobility(EComponentMobility::Movable);
+		pComponent->SetSimulatePhysics(true);
 		break;
 	default:
-		check(false);
 		break;
 	}
+	Type = eType;
 }
 
-int32 UFlatComponent::CalcClosestPoint(ASosed* pSosed)
+void UFlatComponent::SetFlatType(EFlatType NewType)
+{
+	SetType(NewType);
+}
+
+void UFlatComponent::SetDefferedMode(EFlatMode newMode, float time)
+{
+	defferedMode = newMode;
+	deferredModeTime = time;
+}
+
+void UFlatComponent::SetDefferedVelocity(const FVector& velocity, float time)
+{
+	defferedVelocity = velocity;
+	defferedVelocityTime = time;
+}
+
+void UFlatComponent::SetDefferedAngularVelocity(const FVector& velocity, float time)
+{
+	defferedAngularVelocity = velocity;
+	defferedAngularVelocityTime = time;
+}
+
+int32 UFlatComponent::CalcNearSon(ASosed* pSosed)
 {
 	if (SosedPoints.Num() < 1)
 	{
@@ -284,7 +316,7 @@ int32 UFlatComponent::CalcClosestPoint(ASosed* pSosed)
 	float fClosest = 0.0f;
 	for (int32 i = 0; i < SosedPoints.Num(); i++)
 	{
-		float fDistance = (pSosed->GetActorLocation() - CalcTargetLocation(i)).Size2D();
+		float fDistance = (pSosed->GetActorLocation() - CalcSonLocation(i)).Size2D();
 		if (nClosest < 0 || fDistance < fClosest)
 		{
 			fClosest = fDistance;
@@ -294,27 +326,46 @@ int32 UFlatComponent::CalcClosestPoint(ASosed* pSosed)
 	return nClosest;
 }
 
-FVector UFlatComponent::CalcTargetLocation(ASosed* pSosed)
+FVector UFlatComponent::CalcSonLocation(ASosed* pSosed)
 {
-	int32 nIndex = CalcClosestPoint(pSosed);
+	int32 nIndex = CalcNearSon(pSosed);
 	if (nIndex >= 0)
 	{
-		return CalcTargetFloor(pSosed, nIndex);
+		return CalcSonLocation(pSosed, nIndex);
 	}
 	return GetOwner()->GetActorLocation();
 }
 
-float UFlatComponent::CalcTargetYaw(int32 Index)
+float UFlatComponent::CalcSonRotationYaw(int32 Index)
 {
 	return GetOwner()->GetActorRotation().Yaw + SosedPoints[Index].DeltaRotationYaw;
 }
 
-float UFlatComponent::CalcTargetYaw(ASosed* pSosed)
+float UFlatComponent::CalcSonRotationYaw(ASosed* pSosed)
 {
-	int32 nIndex = CalcClosestPoint(pSosed);
+	int32 nIndex = CalcNearSon(pSosed);
 	if (nIndex >= 0)
 	{
-		return CalcTargetYaw(nIndex);
+		return CalcSonRotationYaw(nIndex);
 	}
 	return 0.0f;
 }
+
+#if WITH_EDITOR
+void UFlatComponent::PostEditChangeProperty(FPropertyChangedEvent& e)
+{
+	if (e.Property)
+	{
+		if (e.Property->GetFName() == TEXT("Type"))
+		{
+			SetType(Type);
+		}
+		else if (e.Property->GetFName() == TEXT("Mode"))
+		{
+			SetMode(Mode);
+		}
+	}
+	Super::PostEditChangeProperty(e);
+}
+
+#endif

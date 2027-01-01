@@ -1,232 +1,260 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Sosed/Behaviors/Hunt/BehHunt.h"
+#include "Framework/Util.h"
+#include "Gameplay/Sosed/ControlPoint.h"
 #include "Gameplay/Objects/Handset.h"
-#include "Gameplay/Objects/Parrot.h"
 #include "Gameplay/Objects/VideoCamera.h"
+#include "Gameplay/Objects/Parrot.h"
 #include "Gameplay/Objects/Window.h"
-#include "Gameplay/Sosed/Behaviors/BehLookAround.h"
 #include "Gameplay/Sosed/Behaviors/Base/BehMove.h"
-#include "Gameplay/Sosed/Behaviors/Hunt/ControlPoint.h"
+#include "Gameplay/Sosed/Behaviors/Base/BehLookAround.h"
 
 UBehHunt::UBehHunt()
-	: m_pTargetControlPoint(NULL)
-	, m_nStep(0)
-	, m_pUnused80(NULL)
-	, m_pCurrentTask(NULL)
 {
-	m_strName = TEXT("BehHunt");
-	m_eClassType = BEH_HUNT;
-}
-
-void UBehHunt::OnDestroy()
-{
-	if (m_pSosed->m_eState == ENeighborState::NS_HUNT)
-	{
-		m_pSosed->SetState(ENeighborState::NS_IDLE);
-	}
+	m_pTargetControlPoint = nullptr;
+	m_eSubState = SS_NONE;
+	m_pCheckActor = nullptr;
+	m_pCurrentTask = nullptr;
+	m_fTimer = 1.0f;
+	SetDebugName(TEXT("BehHunt"));
+	SetClassType(EBehaviorClassType::BEH_HUNT);
 }
 
 void UBehHunt::OnStart()
 {
-	ResetControlPoints();
+	Super::OnStart();
+	ResetControlPoint();
 	Refresh();
 }
 
 void UBehHunt::OnTick(float DeltaTime)
 {
-}
-
-// The tasks changed: something to do at once (what he was doing is not interrupted here: the task is inserted)
-bool UBehHunt::OnScanChanged(bool bInterrupt)
-{
-	if (bInterrupt)
+	if (m_pSosed->GetBehavior() == this)
 	{
-		Refresh();
-	}
-	return true;
-}
-
-// States:
-//   37 a control point (m_nStep):
-//        1 walking to it: there: turned the way it faces, a look around (2); not reached: checked all the same
-//        2 looked around: checked
-//      then the next thing to do (Refresh)
-//   52 a task (m_pCurrentTask) done, whatever its code: the control points from the start again if the task says
-//      so, the task removed, the next thing to do
-void UBehHunt::OnReturn(EExitCode eExitCode)
-{
-	if (eExitCode == BREAK_CODE)
-	{
-		return;
-	}
-	if (m_nState == 37)
-	{
-		if (m_nStep == 1)
+		m_fTimer -= DeltaTime;
+		if (m_fTimer <= 0.0f)
 		{
-			if (eExitCode == SUCCESS_CODE)
-			{
-				// at the point: turned the way the point faces, a look around there; checked when it is done (step 2)
-				m_pSosed->SetAngle(m_pTargetControlPoint->GetActorRotation().Yaw);
-				CreateBehavior<UBehLookAround>(this);
-				m_nStep = 2;
-				return;
-			}
+			m_fTimer = 1.0f;
+			m_pTargetControlPoint = nullptr;
+			m_pCurrentTask = nullptr;
+			SetSubState(SS_NONE);
+			Refresh();
 		}
-		else if (m_nStep != 2)
-		{
-			return;
-		}
-		m_pTargetControlPoint->m_eState = PS_POINT_VERIFIED;
-		Refresh();
-	}
-	else if (m_nState == 52)
-	{
-		if (m_pCurrentTask->m_bResetPoints)
-		{
-			ResetControlPoints();
-		}
-		m_pSosed->RemoveScanTask(m_pCurrentTask);
-		m_pCurrentTask = NULL;
-		Refresh();
-	}
-}
-
-// A sound heard (awake, or a dangerous one; else nothing): the current task again: its object inspected; else it
-// becomes the current task (what he was doing interrupted). The place: made by no one he swears and goes to where he
-// heard it; the phone: to the phone; a camera or the parrot: to where he heard it; another object: he swears and goes
-// to it (a window: to where he heard it).
-bool UBehHunt::OnListen(const FSound& Sound, const FVector& Location, AFlatActor* pActor)
-{
-	if (!m_pSosed->m_bCanSee && Sound.Category != ESoundCategory::FSC_Danger)
-	{
-		return true;
-	}
-	if (pActor && m_pSosed->m_ScanTasks[0].Num() != 0 && m_pSosed->m_ScanTasks[0][0].m_pObject == pActor)
-	{
-		pActor->SetInspected(true);
-		return true;
-	}
-	m_pSosed->CutBehaviors(this);
-	FScanResult Noise;
-	Noise.m_nType = 2;
-	Noise.m_fLoudness = 1.0f;
-	if (!pActor)
-	{
-		UGameplayStatics::PlaySoundAtLocation(GetWorld(), m_pSosed->Sounds.SwearSound, m_pSosed->GetActorLocation());
-		Noise.m_vLocation = Location;
 	}
 	else
 	{
-		Noise.m_pObject = pActor;
-		if (pActor->GetClass()->IsChildOf(AHandset::StaticClass()))
-		{
-		}
-		else if (pActor->GetClass()->IsChildOf(AVideoCamera::StaticClass()))
-		{
-			Noise.m_vLocation = Location;
-		}
-		else if (pActor->GetClass()->IsChildOf<AParrot>())
-		{
-			Noise.m_vLocation = Location;
-		}
-		else
-		{
-			UGameplayStatics::PlaySoundAtLocation(GetWorld(), m_pSosed->Sounds.SwearSound, m_pSosed->GetActorLocation());
-			if (pActor->IsA(AWindow::StaticClass()))
-			{
-				Noise.m_vLocation = Location;
-			}
-		}
+		m_fTimer = 1.0f;
 	}
-	m_pSosed->AddScanTask(0, FScanTask(Noise, 0, true));
-	Refresh();
-	return true;
 }
 
-// An object he sees moved: the current task (what he was doing interrupted), the place where it stood
-bool UBehHunt::OnLook(AFlatActor* pActor)
+void UBehHunt::OnRelease(EBehaviorExitCode eExitCode)
 {
-	if (m_pSosed->m_ScanTasks[0].Num() != 0 && m_pSosed->m_ScanTasks[0][0].m_pObject == pActor)
+	if (eExitCode == EBehaviorExitCode::CODE_DESTROY)
+	{
+		return;
+	}
+	if (m_eState == EBehaviorState::BS_EXECUTE_TASK)
+	{
+		if (m_pCurrentTask)
+		{
+			if (m_pCurrentTask->m_bResetPatrul)
+			{
+				ResetControlPoint();
+			}
+			m_pSosed->RemoveTask(m_pCurrentTask);
+		}
+		m_pCurrentTask = m_pSosed->GeNearTask(this, 400.0f);
+		Refresh();
+	}
+	else if (m_eState == EBehaviorState::BS_PATRUL_ON_CONTROL_POINTS)
+	{
+		if (m_eSubState == SS_MOVE && eExitCode == EBehaviorExitCode::CODE_OK)
+		{
+			if (m_pTargetControlPoint)
+			{
+				m_pSosed->SetActorRotationYaw(m_pTargetControlPoint->GetActorRotation().Yaw);
+			}
+			CreateBehavior<UBehLookAround>(this);
+			SetSubState(SS_LOOKAROUND);
+		}
+		else if (m_eSubState != SS_NONE)
+		{
+			if (m_pTargetControlPoint)
+			{
+				m_pTargetControlPoint->SetState(EControlPointState::PS_POINT_VERIFIED);
+			}
+			Refresh();
+		}
+	}
+}
+
+bool UBehHunt::OnListen(const FSound& sound, const FVector& location, AFlatActor* pSource)
+{
+	if (!m_pSosed->IsEyesOpened() && sound.Category != ESoundCategory::FSC_Danger)
 	{
 		return true;
 	}
-	m_pSosed->CutBehaviors(this);
-	FScanResult Noise;
-	Noise.m_vLocation = pActor->m_vStartLocation;
-	Noise.m_fLoudness = 1.0f;
-	Noise.m_nType = 4;
-	Noise.m_pObject = pActor;
-	m_pSosed->AddScanTask(0, FScanTask(Noise, 0, true));
+	const TArray<UNeighborTask*>& Tasks = m_pSosed->GetDeferredTasks(EGroupTask::GROUP_SOUND_FLYOBJECT);
+	if (pSource && Tasks.Num() > 0 && Tasks[0]->m_ScanStruct.m_pObject == pSource)
+	{
+		pSource->SetIgnoreLoopSound(true);
+		return true;
+	}
+
+	m_pCurrentTask = nullptr;
+	m_pSosed->DestroyBehaviorTo(this);
+
+	FScanResult Scan;
+	Scan.m_eType = FScanResult::SOUND;
+	Scan.m_fValue = 1.0f;
+	if (pSource)
+	{
+		Scan.m_pObject = pSource;
+		if (pSource->IsA<AVideoCamera>() || pSource->IsA<AParrot>())
+		{
+			Scan.m_vPos = location;
+		}
+		else if (!pSource->IsA<AHandset>())
+		{
+			UGameplayStatics::PlaySoundAtLocation(GetWorld(), m_pSosed->Sounds.SwearSound, m_pSosed->GetActorLocation());
+			if (pSource->IsA<AWindow>())
+			{
+				Scan.m_vPos = location;
+			}
+		}
+	}
+	else
+	{
+		UGameplayStatics::PlaySoundAtLocation(GetWorld(), m_pSosed->Sounds.SwearSound, m_pSosed->GetActorLocation());
+		Scan.m_vPos = location;
+	}
+	UNeighborTask* pTask = new UNeighborTask(Scan);
+	pTask->m_bResetPatrul = true;
+	m_pSosed->InsertTask(EGroupTask::GROUP_SOUND_FLYOBJECT, pTask);
 	Refresh();
 	return true;
 }
 
-AControlPoint* UBehHunt::GetNearestPoint()
+bool UBehHunt::OnLook(AFlatActor* pObject)
 {
-	AControlPoint* pNearest = NULL;
-	float fMinDistance = FLT_MAX;
-	FVector vLocation = m_pSosed->m_HumanTransform.GetLocation();
-	for (AControlPoint* pPoint : m_pSosed->m_ControlPoints)
+	const TArray<UNeighborTask*>& Tasks = m_pSosed->GetDeferredTasks(EGroupTask::GROUP_SOUND_FLYOBJECT);
+	if (Tasks.Num() > 0 && Tasks[0]->m_ScanStruct.m_pObject == pObject)
 	{
-		if (pPoint->m_eState == PS_POINT_NOT_VERIFIED)
-		{
-			FVector vDelta = vLocation - pPoint->GetActorLocation();
-			float fDistance = vDelta.Size();
-			if (fDistance < fMinDistance && FMath::Abs(vDelta.Z) < 200.0f)
-			{
-				pNearest = pPoint;
-				fMinDistance = fDistance;
-			}
-		}
+		return true;
 	}
-	if (!pNearest)
+	m_pSosed->DestroyBehaviorTo(this);
+	m_pCurrentTask = nullptr;
+
+	FScanResult Scan;
+	Scan.m_eType = FScanResult::FLY_OBJECT;
+	Scan.m_fValue = 1.0f;
+	Scan.m_pObject = pObject;
+	Scan.m_vPos = pObject->exData.DropLocation;
+	UNeighborTask* pTask = new UNeighborTask(Scan);
+	pTask->m_bResetPatrul = true;
+	m_pSosed->InsertTask(EGroupTask::GROUP_SOUND_FLYOBJECT, pTask);
+	Refresh();
+	return true;
+}
+
+bool UBehHunt::OnAddNewTask(bool bNeedRunTask)
+{
+	if (bNeedRunTask)
 	{
-		for (AControlPoint* pPoint : m_pSosed->m_ControlPoints)
-		{
-			if (pPoint->m_eState == PS_POINT_NOT_VERIFIED)
-			{
-				float fDistance = (vLocation - pPoint->GetActorLocation()).Size();
-				if (fDistance < fMinDistance)
-				{
-					pNearest = pPoint;
-					fMinDistance = fDistance;
-				}
-			}
-		}
+		Refresh();
 	}
-	return pNearest;
+	return true;
 }
 
 void UBehHunt::Refresh()
 {
 	m_pSosed->SetSpeed(m_pSosed->m_eHuntSpeed);
-	m_pCurrentTask = m_pSosed->StartScanTask(this);
+	if (!m_pCurrentTask)
+	{
+		m_pCurrentTask = m_pSosed->CreateTask(this, nullptr);
+	}
 	if (m_pCurrentTask)
 	{
-		m_nState = 52;
+		SetState(EBehaviorState::BS_EXECUTE_TASK);
 		return;
 	}
-	m_pTargetControlPoint = GetNearestPoint();
-	if (!m_pTargetControlPoint)
+	if (MoveToControlPoint())
 	{
-		ResetControlPoints();
-		m_pTargetControlPoint = GetNearestPoint();
-		if (!m_pTargetControlPoint)
-		{
-			return;
-		}
+		return;
 	}
-	m_nState = 37;
-	m_nStep = 1;
-	UBehMove* pMove = CreateBehavior<UBehMove>(this);
-	pMove->m_fYaw = 360.0f;
-	pMove->m_pTarget = m_pTargetControlPoint;
+	ResetControlPoint();
+	MoveToControlPoint();
 }
 
-void UBehHunt::ResetControlPoints()
+AControlPoint* UBehHunt::GetNearControlPoint() const
 {
-	for (AControlPoint* pPoint : m_pSosed->m_ControlPoints)
+	AControlPoint* pCP = nullptr;
+	float fMinLen = MAX_FLT;
+	const FVector vSosedPos = m_pSosed->GetActorLocation();
+	for (AControlPoint* Item : m_pSosed->GetHuntControlPoints())
 	{
-		pPoint->m_eState = PS_POINT_NOT_VERIFIED;
+		if (Item->GetState() == EControlPointState::PS_POINT_NOT_VERIFIED)
+		{
+			const FVector vPos = Item->GetActorLocation();
+			const float fLen = FVector::Dist(vPos, vSosedPos);
+			if (FMath::Abs(vPos.Z - vSosedPos.Z) < 200.0f && fLen < fMinLen)
+			{
+				fMinLen = fLen;
+				pCP = Item;
+			}
+		}
+	}
+	if (pCP)
+	{
+		return pCP;
+	}
+	for (AControlPoint* Item : m_pSosed->GetHuntControlPoints())
+	{
+		if (Item->GetState() == EControlPointState::PS_POINT_NOT_VERIFIED)
+		{
+			const float fLen = FVector::Dist(Item->GetActorLocation(), vSosedPos);
+			if (fLen < fMinLen)
+			{
+				fMinLen = fLen;
+				pCP = Item;
+			}
+		}
+	}
+	return pCP;
+}
+
+bool UBehHunt::MoveToControlPoint()
+{
+	m_pTargetControlPoint = GetNearControlPoint();
+	if (!m_pTargetControlPoint)
+	{
+		return false;
+	}
+	SetState(EBehaviorState::BS_PATRUL_ON_CONTROL_POINTS);
+	SetSubState(SS_MOVE);
+	CreateBehavior<UBehMove>(this)->FastInit2(m_pTargetControlPoint, 360.0f);
+	return true;
+}
+
+void UBehHunt::ResetControlPoint()
+{
+	for (AControlPoint* Item : m_pSosed->GetHuntControlPoints())
+	{
+		Item->SetState(EControlPointState::PS_POINT_NOT_VERIFIED);
+	}
+}
+
+void UBehHunt::SetSubState(ESubState eSubState)
+{
+	m_eSubState = eSubState;
+}
+
+void UBehHunt::OnDestroy()
+{
+	if (m_pSosed->GetState() == ENeighborState::NS_HUNT)
+	{
+		m_pSosed->SetState(ENeighborState::NS_IDLE);
 	}
 }

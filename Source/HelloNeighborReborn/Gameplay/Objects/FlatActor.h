@@ -1,24 +1,74 @@
-// AFlatActor: size 0x4D0 in the original build, class flags 0x20900080, config Engine
-
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
 #pragma once
 
-#include "HNTypes.h"
+#include "HelloNeighborReborn.h"
+#include "Framework/JSON.h"
+#include "GameFramework/Actor.h"
+#include "Gameplay/HelpStruct.h"
+#include "Gameplay/Objects/Components/FlatComponent.h"
 #include "FlatActor.generated.h"
 
-class AActor;
-class AHuman;
-class ALocationPoint;
+class ACharacter;
 class ASosed;
-class UActionComponent;
 class UApplyComponent;
 class UAttacherComponent;
 class UElectricComponent;
 class UFlatComponent;
-class UHelperComponent;
 class UHideHumanComponent;
 class UInteractiveComponent;
 class UPrimitiveComponent;
+class USceneComponent;
 class UWaterComponent;
+
+UENUM(BlueprintType)
+enum EChangeState
+{
+	CS_CHANGE1 UMETA(DisplayName = "Change1"),
+	CS_CHANGE2 UMETA(DisplayName = "Change2"),
+	CS_CHANGE3 UMETA(DisplayName = "Change3"),
+	CS_CHANGE4 UMETA(DisplayName = "Change4"),
+	CS_CHANGE5 UMETA(DisplayName = "Change5"),
+	CS_CHANGE6 UMETA(DisplayName = "Change6"),
+	CS_CHANGE7 UMETA(DisplayName = "Change7"),
+	CS_CHANGE8 UMETA(DisplayName = "Change8"),
+};
+
+struct FFlatExData
+{
+	const float WAIT_CHECK_FLY;
+	FVector DropLocation;
+	ACharacter* m_pThrowCharacter;
+	float m_fWaitCheckFly;
+	bool m_bPowerThrow;
+
+	FFlatExData() : WAIT_CHECK_FLY(0.1f)
+	{
+		m_pThrowCharacter = nullptr;
+		m_fWaitCheckFly = 0.1f;
+		m_bPowerThrow = false;
+	}
+};
+
+UCLASS()
+class HELLONEIGHBORREBORN_API ALocationPoint : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ALocationPoint();
+	void SetParentObject(AFlatActor* pActor);
+	virtual bool IsScannerVisible(FScanResult& Result, ASosed* pSosed);
+
+protected:
+	AFlatActor* m_pParentActor;
+
+public:
+	AFlatActor* GetParentActor() const { return m_pParentActor; }
+
+protected:
+
+	USceneComponent* m_pSceneComponent;
+};
 
 UCLASS()
 class HELLONEIGHBORREBORN_API AFlatActor : public AActor
@@ -27,133 +77,181 @@ class HELLONEIGHBORREBORN_API AFlatActor : public AActor
 
 public:
 	AFlatActor();
-
+	DECLARE_MULTICAST_DELEGATE(FDestroyEvent);
 	virtual void BeginPlay() override;
-	virtual void Tick(float DeltaSeconds) override;
 	virtual void Destroyed() override;
-
-	// The noise the object made since the Neighbor last asked (every tick): it moved away from its location point, or
-	// it changed state (ChangeState), in the Neighbor's house
-	virtual bool ScanNoise(FScanResult& Noise, ASosed* pSosed);
-	// The game data changed (level restored or loaded): resets the change states and the location point, the blueprint
-	// refreshes itself
+	virtual void Tick(float DeltaTime) override;
+	virtual bool IsScannerVisible(FScanResult& Result, ASosed* pSosed);
 	virtual void RefreshGameData();
-	// First tick after BeginPlay
-	virtual void PostBeginPlay();
-	// Whether the player using this component of the object is an action (the blueprint may say no)
+	virtual void PostBeginPlay() { }
+	virtual bool IsNeedSave() const { return true; }
+	virtual void Load(const FJsonObject* pJsonObject);
+	virtual void LoadPost();
+	virtual void Pre_Save();
+	virtual void Save(FJsonObject* pJsonObject) const;
+
+	UFUNCTION(BlueprintPure, Category = "Flat", meta = (DisplayName = "IsLoad"))
+	bool IsLoad() const { return m_bLoad; }
+
 	virtual bool IsActionComponent(UPrimitiveComponent* pComponent);
-	// Whether the player can pick the object up
-	virtual bool IsTakeable();
-	// The player put the object into the inventory
-	virtual void GoToInventory(AHuman* pHuman);
+	virtual void OnAction(AActor* pActionMaker, UPrimitiveComponent* pSpecialComponent);
+	void ResetPositionLocationPoint();
+
+	UPrimitiveComponent* GetPrimitiveComponent() const;
+
+	UElectricComponent* GetElectricComponent();
+
+	UApplyComponent* GetApplyComponent();
 
 	UFlatComponent* GetFlatComponent();
-	UActionComponent* GetActionComponent();
-	// The location saved in a placement slot (m_vSavedLocation)
-	FVector GetVariantLocation(int32 Index);
-	// The object is as saved in a placement slot (OnTransformCheck)
-	bool TransformReady(int32 Index);
-	UApplyComponent* GetApplyComponent();
-	UElectricComponent* GetElectricComponent();
-	UHelperComponent* GetHelperComponent();
-	UHideHumanComponent* GetHideHumanComponent();
+
 	UInteractiveComponent* GetInteractiveComponent();
-	UPrimitiveComponent* GetPrimitiveComponent();
-	// Center of the bounds of the root primitive
+
+	UAttacherComponent* GetAttacherComponent();
+
+	UHideHumanComponent* GetHideHumanComponent();
+
+	UFUNCTION(BlueprintPure, Category = "Flat", meta = (DisplayName = "IsPickUp"))
+	bool IsPickUp() const { return m_bPickUp; }
+
+	UFUNCTION(BlueprintCallable, Category = "Flat", meta = (DisplayName = "SetPickUp"))
+	void SetPickUp(bool PickUp);
+
 	FVector GetCenter();
-	// Thrown: free, a physics object, faster than 50
-	bool IsFlying();
-	// The object is in the Neighbor's house (his Home box)
-	bool IsInHome(ASosed* pSosed);
-	// No noise for a while (ASosed::OnHit)
-	void SetNoiseDelay(float fDelay) { m_fNoiseDelay = fDelay; }
-	// Moves the location point to the object (no noise for the move)
-	void ResetLocationPoint();
-	// Plays a sound of the object at its center; bNotifySosed: the Neighbor may hear it (at NoiseLocation)
-	void PlaySound(const FSound& Sound, bool bPlay, bool bNotifySosed);
-	void PlaySound(const FSound& Sound, bool bPlay, bool bNotifySosed, const FVector& NoiseLocation);
-	void ClearChangeStates();
-	void SetIdleUsed(int32 nUsed);
-	void SetInspected(bool bInspected);
-	void SetIsInSosedHand(bool bInHand);
+	bool IsFlying() const;
+	bool IsTaked();
+	void PlaySound(const FSound& sound, bool realPlay, bool sosedNotify, const FVector& notifyLocation);
+	void PlaySound(const FSound& sound, bool realPlay, bool sosedNotify);
+	static AFlatActor* FindByName(const FString& name);
+	float GetSuspicion() const { return m_fSuspicion; }
+	bool IsIgnoreScanner() const { return m_bIgnoreScanner; }
 
-	// Placement slots (0: the placement at BeginPlay), bound to the helper component
-	void OnTransformCheck(int32 Index, bool* pResult);
-	void OnTransformSave(int32 Index);
-	void OnTransformSet(int32 Index, bool bInstant);
-	// Saved games, bound to the helper component
-	void OnWriteState(FArchive& Ar);
-	void OnReadState(FArchive& Ar);
+	UFUNCTION(BlueprintCallable, Category = "Flat", meta = (DisplayName = "SetIgnoreScanner"))
+	void SetIgnoreScanner(bool Ignore);
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UFlatComponent* FlatComponent;   // 0x380
+	void SetTimeIgnoreNeighborn(float fTime);
+	float GetTimeIgnoreNeighborn() const { return m_fTimeIgnoreNeighborn; }
+	bool IsChangeState() const { return (m_nChangeState != 0); }
+	void ClearState();
+	virtual void Grab(AActor* pGrabObject) { OnGrab(pGrabObject); }
+	virtual void Throw(ACharacter* pCharacter);
+	uint32 GetCountChanges() const { return m_nCountChanges; }
+	void AddChange() { m_nCountChanges = (m_nCountChanges + 1); }
+	const FTransform& GetStartTransform() const { return m_StartTransform; }
+	uint32 GetIdleSelect() const { return m_nIdleSelect; }
+	void SetIdleSelect(uint32 nSelect);
+	bool GetIgnoreLoopSound() const { return m_bIgnoreLoopSound; }
+	void SetIgnoreLoopSound(bool bIgnore);
+	bool IsOverlapHeighborHome(ASosed* pSosed) const;
+	bool IsPostBeginPlay() const { return m_bPostBeginPlay; }
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UWaterComponent* WaterComponent;   // 0x388
+	UFUNCTION(BlueprintImplementableEvent, Category = "Flat")
+	void EventRefreshGameData();
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UHelperComponent* HelperComponent;   // 0x390
+	// Event called when MakeAction
+	UFUNCTION(BlueprintImplementableEvent, Category = "HelloNeighbor", meta = (DisplayName = "OnActionComponent"))
+	void OnActionComponent();
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAttacherComponent* AttacherComponent;   // 0x398
+	// Event called when human take left handle
+	UFUNCTION(BlueprintImplementableEvent, Category = "HelloNeighbor", meta = (DisplayName = "OnTakeLeftHandle"))
+	void OnTakeLeftHandle();
 
-	// Broadcast when the object is destroyed (the attacher components detach)
-	FSimpleMulticastDelegate OnFlatDestroyed;   // 0x3A0
-	FVector m_vStartLocation;   // 0x410
-	ASosed* m_pSosed;   // 0x420
-	float m_fSightTimer;   // 0x428
-	bool m_bSeen;   // 0x42C
-	// Time since the last collision sound
-	float m_fCollideTime;   // 0x430
-	EFlatMode m_eSavedMode[2];   // 0x434
-	FVector m_vSavedLocation[2];   // 0x438
-	FRotator m_rSavedRotation[2];   // 0x450
-	// Loudness of the next noise
-	float m_fNoise;   // 0x468
+	// Event called when human apply
+	UFUNCTION(BlueprintImplementableEvent, Category = "HelloNeighbor", meta = (DisplayName = "OnActionApply"))
+	void OnActionApply(AActor* HitActor);
 
-private:
-	UPROPERTY()
-	ALocationPoint* m_pLocationPoint;   // 0x470
+	// Event called when character grab this actor
+	UFUNCTION(BlueprintImplementableEvent, Category = "HelloNeighbor", meta = (DisplayName = "OnGrab"))
+	void OnGrab(AActor* Character);
+
+	// Event called when character throw this actor
+	UFUNCTION(BlueprintImplementableEvent, Category = "HelloNeighbor", meta = (DisplayName = "OnThrow"))
+	void OnThrow(ACharacter* Character);
+
+	UFUNCTION(BlueprintImplementableEvent, Category = "HelloNeighbor", meta = (DisplayName = "OnLoad"))
+	void OnLoad(const FJSON JsonObject);
+
+	UFUNCTION(BlueprintImplementableEvent, Category = "HelloNeighbor", meta = (DisplayName = "OnPostLoad"))
+	void OnPostLoad();
+
+	// call before function Save()
+	UFUNCTION(BlueprintImplementableEvent, Category = "HelloNeighbor", meta = (DisplayName = "OnPreSave"))
+	void OnPreSave();
+
+	// save object data in blueprint
+	UFUNCTION(BlueprintImplementableEvent, Category = "HelloNeighbor", meta = (DisplayName = "OnSave"))
+	void OnSave(FJSON JsonObject) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Flat")
+	void ChangeState(EChangeState State);
+
+	UFUNCTION(BlueprintCallable, Category = "Flat", meta = (DisplayName = "BeginMagnet"))
+	void BeginMagnet(AActor* MagnetActor);
+
+	UFUNCTION(BlueprintCallable, Category = "Flat", meta = (DisplayName = "EndMagnet"))
+	void EndMagnet();
+
+	UFUNCTION(BlueprintCallable, Category = "Flat", meta = (DisplayName = "AttachToMagnet"))
+	void AttachToMagnet();
+
+	UFUNCTION(BlueprintPure, Category = "Flat", meta = (DisplayName = "IsMagnets"))
+	bool IsMagnets() const { return (m_pMagnetActor != nullptr); }
+
+
+protected:
+	UFUNCTION(BlueprintImplementableEvent, Category = "HelloNeighbor", meta = (DisplayName = "OnAction"))
+	void OnEventAction(AActor* ActionMaker, UPrimitiveComponent* SpecialComponent);
+
+	UFUNCTION(BlueprintImplementableEvent, Category = "HelloNeighbor", meta = (DisplayName = "OnIsActionComponent"))
+	void OnIsActionComponent(UPrimitiveComponent* Component, bool& Result);
+
 
 public:
-	// Makes no noise (carried by the Neighbor)
-	bool m_bInSosedHand;   // 0x478
-	// The hunting Neighbor checks the object
-	bool m_bInspected;   // 0x479
-	bool m_bPostBeginPlay;   // 0x47A
-	// One bit per EChangeState toggled since the Neighbor last heard the object
-	uint32 m_nChangeStates;   // 0x47C
-	// Times the Neighbor heard the object
-	uint32 m_nHeardCount;   // 0x480
-	FTransform m_StartTransform;   // 0x490
-	// The Neighbor's idle tasks used the object already
-	int32 m_nIdleUsed;   // 0x4C0
-	// Time left without noise (running out below 0)
-	float m_fNoiseDelay;   // 0x4C4
-	// Ticks since the Neighbor last asked for the noise
-	uint32 m_nNoiseTicks;   // 0x4C8
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flat")
+	UFlatComponent* FlatComponent;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flat")
+	UWaterComponent* WaterComponent;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flat")
+	UAttacherComponent* AttacherComponent;
+
+
+protected:
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flat", meta = (DisplayName = "PickUp"))
+	bool m_bPickUp;
+
 
 public:
-	UFUNCTION(BlueprintCallable, Category = "Default")
-	void ChangeState(EChangeState State);   // flags 0x04020401, parms 0x1
-
-public:
-	UFUNCTION(BlueprintImplementableEvent, Category = "Default")
-	void EventRefreshGameData();   // flags 0x08020800, parms 0x0
-
-public:
-	UFUNCTION(BlueprintImplementableEvent, Category = "Default")
-	void OnActionApply(AActor* HitActor);   // flags 0x08020800, parms 0x8
-
-public:
-	UFUNCTION(BlueprintImplementableEvent, Category = "Default")
-	void OnActionComponent();   // flags 0x08020800, parms 0x0
+	FDestroyEvent OnDestroy;
+	FFlatExData exData;
 
 private:
 	UFUNCTION()
-	void OnHit(AActor* pSelfActor, AActor* pOtherActor, FVector normalImpulse, const FHitResult& hit);   // flags 0x00C40401, parms 0xA8
+	void OnHit(AActor* pSelfActor, AActor* pOtherActor, FVector normalImpulse, const FHitResult& hit);
 
-public:
-	UFUNCTION(BlueprintImplementableEvent, Category = "Default")
-	void OnTakeLeftHandle();   // flags 0x08020800, parms 0x0
+
+protected:
+	ASosed* m_pSosed;
+
+private:
+	float lookCheck;
+	bool looking;
+	float noColideSoundTime;
+	float m_fSuspicion;
+
+	UPROPERTY()
+	ALocationPoint* m_pLocationPoint;
+
+	bool m_bIgnoreScanner;
+	bool m_bIgnoreLoopSound;
+	bool m_bPostBeginPlay;
+	bool m_bLoad;
+	uint32 m_nChangeState;
+	uint32 m_nCountChanges;
+	FTransform m_StartTransform;
+	uint32 m_nIdleSelect;
+	float m_fTimeIgnoreNeighborn;
+	uint32 m_nFrameVisibleScanner;
+	AActor* m_pMagnetActor;
 };

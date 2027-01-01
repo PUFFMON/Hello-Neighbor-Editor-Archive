@@ -1,24 +1,24 @@
-// ADoor: size 0x5C0 in the original build, class flags 0x20900080, config Engine
-
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
 #pragma once
 
+#include "HelloNeighborReborn.h"
+#include "Gameplay/HelpStruct.h"
+#include "Gameplay/Objects/Components/FlatComponent.h"
 #include "Gameplay/Objects/FlatActor.h"
 #include "Door.generated.h"
 
 class AActor;
 class ABucket;
 class AChair;
+class ACharacter;
 class ANavLinkProxy;
-class UActionComponent;
 class UAnimationAsset;
 class UBoxComponent;
 class UPrimitiveComponent;
+class UProperty;
+class USceneComponent;
 class UStaticMeshComponent;
 
-// A door: the blueprint moves its wing by its physics (m_fCurrentForce) as the state goes (OnChangeDoorState). A nav
-// link lets the Neighbor through; a chair under the handle or a lock keeps it closed (m_SoundDontOpen), a bucket can be
-// set on it, both change the link's area. The player going through it counts (m_nCountPass); the Neighbor at it shows
-// in the player's fear (BoundComponent, FFearParams::m_pSosedDoor).
 UCLASS()
 class HELLONEIGHBORREBORN_API ADoor : public AFlatActor
 {
@@ -26,154 +26,173 @@ class HELLONEIGHBORREBORN_API ADoor : public AFlatActor
 
 public:
 	ADoor();
-
 	virtual void BeginPlay() override;
-	virtual void Tick(float DeltaSeconds) override;
+	virtual void Tick(float DeltaTime) override;
+	virtual void Load(const FJsonObject* pJsonObject) override;
+	virtual void Save(FJsonObject* pJsonObject) const override;
 
-	// A chair under the handle of the closed door (null: none): the nav link's area follows
-	void SetBlockChair(AChair* pChair);
-	// A bucket set on the door (null: none): the nav link's area follows
-	void SetBucket(ABucket* pBucket);
-	// The bucket set on the closed door (the blueprint makes it), the bucket on it
-	ABucket* TrySetBucket();
-	// The chair under the handle
-	AChair* GetBlockChair() const { return m_pBlockChair; }
+	UFUNCTION(BlueprintPure, Category = "Door", meta = (DisplayName = "GetDoorState"))
+	EDoorState GetDoorState() const { return m_eState; }
+
+	UFUNCTION(BlueprintCallable, Category = "Door", meta = (DisplayName = "SetDoorState"))
+	void SetDoorState(EDoorState State, ACharacter* Pawn, float Force = 0.0f);
+
+	UFUNCTION(BlueprintCallable, Category = "Door", meta = (DisplayName = "SetForceDoorState"))
+	void SetForceDoorState(EDoorState State, ACharacter* Pawn);
+
+	UFUNCTION(BlueprintPure, Category = "Door", meta = (DisplayName = "IsBlockChair"))
+	bool IsBlockChair() const { return (m_pBlockChair != nullptr); }
+
+	UFUNCTION(BlueprintPure, Category = "Door", meta = (DisplayName = "IsLock"))
+	bool IsLock() const { return m_bLock; }
+
 	const FVector& GetDirectionOpen() const { return m_vDirectionOpen; }
+	FVector GetWorldDirectionOpen() const;
+	uint32 GetCountPass() const { return m_nCountPass; }
+	bool IsOpen() const { return (m_eState == EDoorState::DS_OPEN); }
+	bool IsClose() const { return (m_eState == EDoorState::DS_CLOSE); }
+	bool IsOpeningSide(const FVector& vPos) const;
+	FVector GetPosLeftPointLink() const { return LeftPointLinkProxy->GetComponentLocation(); }
+	FVector GetPosRightPointLink() const { return RightPointLinkProxy->GetComponentLocation(); }
+	FVector GetPosKeyHole() const { return KeyHole->GetComponentLocation(); }
+	FVector GetPosTrapPoint() const { return TrapPoint->GetComponentLocation(); }
 	float GetDefaultForce() const { return m_fDefaultForce; }
-	// What the player looks through
-	USceneComponent* GetKeyHole() const { return KeyHole; }
-	// The ends of the nav link
-	FVector GetLeftPoint() const { return LeftPointLinkProxy->GetComponentLocation(); }
-	FVector GetRightPoint() const { return RightPointLinkProxy->GetComponentLocation(); }
-	// The nav link is blocked for a while
-	void SetBlockTime(float fTime);
-	// The direction the door's front faces
-	FVector GetFrontVector();
-	// A location is in front of the door
-	bool CheckFront(const FVector& Location);
+
+	UFUNCTION(BlueprintPure, Category = "Door", meta = (DisplayName = "GetCurrentForce"))
+	float GetCurrentForce() const { return m_fCurrentForce; }
+
+	void BlockChair(AChair* pChair);
+	AChair* GetBlockChair() const { return m_pBlockChair; }
+	ABucket* GetBucket() const { return m_pBucket; }
+	ABucket* SetBucketOnDoor();
+	void SetBucket(ABucket* pBucket);
+	bool IsBlockByTime() const { return (0.0f < m_fTimeBlock); }
+	void SetTimeBlock(float fTime);
+	void SetCheckHit(bool bCheckHit);
 
 protected:
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UStaticMeshComponent* Casing;   // 0x4D0
+	UFUNCTION(BlueprintImplementableEvent, Category = "HelloNeighbor", meta = (DisplayName = "OnChangeDoorState"))
+	void OnChangeDoorState(EDoorState NewState);
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UBoxComponent* BoxComponent;   // 0x4D8
+	UFUNCTION(BlueprintImplementableEvent, Category = "HelloNeighbor", meta = (DisplayName = "OnSetBucketInDoor"))
+	void OnSetBucketOnDoor(ABucket*& Bucket);
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UBoxComponent* BoundComponent;   // 0x4E0
+	UFUNCTION(BlueprintImplementableEvent, Category = "HelloNeighbor", meta = (DisplayName = "OnForceChangeDoorState"))
+	void OnForceChangeDoorState(EDoorState NewState);
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UActionComponent* ActionComponent;   // 0x4E8
+	UFUNCTION()
+	void OnBeginOverlap(UPrimitiveComponent* OverlappedComp, AActor* Other, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& OverlapInfo);
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	USceneComponent* LeftPointLinkProxy;   // 0x4F0
+	UFUNCTION()
+	void OnBoundBeginOverlap(UPrimitiveComponent* OverlappedComp, AActor* Other, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& OverlapInfo);
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	USceneComponent* RightPointLinkProxy;   // 0x4F8
+	UFUNCTION()
+	void OnBoundEndOverlap(UPrimitiveComponent* OverlappedComp, AActor* Other, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex);
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	USceneComponent* KeyHole;   // 0x500
+	UFUNCTION()
+	void OnIntersectBeginOverlap(UPrimitiveComponent* OverlappedComp, AActor* Other, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& OverlapInfo);
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	EDoorState m_eState;   // 0x508
+	UFUNCTION()
+	void OnIntersectEndOverlap(UPrimitiveComponent* OverlappedComp, AActor* Other, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex);
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FVector m_vDirectionOpen;   // 0x50C
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float m_fDefaultForce;   // 0x518
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	AChair* m_pBlockChair;   // 0x520
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	bool m_bLock;   // 0x528 mask 0xFF
-
-public:
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FSound m_SoundOpenClose;   // 0x530
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FSound m_SoundClutch;   // 0x540
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FSound m_SoundDontOpen;   // 0x550
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FSound m_SoundKnock;   // 0x560
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* m_pAnimFrontOpen;   // 0x570
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* m_pAnimFrontClose;   // 0x578
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* m_pAnimBackOpen;   // 0x580
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* m_pAnimBackClose;   // 0x588
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* m_pAnimKnock;   // 0x590
-
-	// The nav link through the door
-	ANavLinkProxy* m_pNavLink;   // 0x598
-	// The player entered the door's box
-	uint32 m_nCountPass;   // 0x5A0
-	float m_fCurrentForce;   // 0x5A4
-	// Who changed the state last
-	ACharacter* m_pPawn;   // 0x5A8
-	ABucket* m_pBucket;   // 0x5B0
-	// The nav link's area goes back to the door's when it runs out (the Neighbor pushing the door: UBehDoor)
-	float m_fBlockTime;   // 0x5B8
+#if WITH_EDITOR
+	virtual void PreEditChange(UProperty* PropertyThatWillChange) override;
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
 
 private:
-	// Bound to ActionComponent
-	void OnAction(AActor* pActor, UPrimitiveComponent* pComponent);
+	virtual void OnAction(AActor* pActionMaker, UPrimitiveComponent* pSpecialComponent) override;
 
 public:
-	UFUNCTION(BlueprintPure, Category = "Default")
-	float GetCurrentForce() const { return m_fCurrentForce; }   // flags 0x54020401, parms 0x4
-
-	UFUNCTION(BlueprintPure, Category = "Default")
-	EDoorState GetDoorState() const { return m_eState; }   // flags 0x54020401, parms 0x1
-
-	UFUNCTION(BlueprintPure, Category = "Default")
-	bool IsBlockChair() const { return m_pBlockChair != nullptr; }   // flags 0x54020401, parms 0x1
-
-	UFUNCTION(BlueprintPure, Category = "Default")
-	bool IsLock() const { return m_bLock; }   // flags 0x54020401, parms 0x1
-
-	UFUNCTION(BlueprintCallable, Category = "Default")
-	void SetDoorState(EDoorState State, ACharacter* Pawn, float Force);   // flags 0x04020401, parms 0x18
-
-	UFUNCTION(BlueprintCallable, Category = "Default")
-	void SetLock(bool Lock) { m_bLock = Lock; }   // flags 0x04020401, parms 0x1
-
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnIntersect, ADoor*, AActor*);
+	FOnIntersect OnBeginIntersect;
+	FOnIntersect OnEndIntersect;
 
 protected:
-	UFUNCTION()
-	void OnBeginOverlap(UPrimitiveComponent* OverlappedComp, AActor* Other, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& OverlapInfo);   // flags 0x00480401, parms 0xA8
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Door", meta = (DisplayName = "Casing"))
+	UStaticMeshComponent* Casing;
 
-	UFUNCTION()
-	void OnBoundBeginOverlap(UPrimitiveComponent* OverlappedComp, AActor* Other, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& OverlapInfo);   // flags 0x00480401, parms 0xA8
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Door", meta = (DisplayName = "CountPass"))
+	UBoxComponent* BoxComponent;
 
-	UFUNCTION()
-	void OnBoundEndOverlap(UPrimitiveComponent* OverlappedComp, AActor* Other, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex);   // flags 0x00080401, parms 0x20
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Door", meta = (DisplayName = "Bound"))
+	UBoxComponent* BoundComponent;
 
-	UFUNCTION(BlueprintImplementableEvent, Category = "Default")
-	void OnChangeDoorState(EDoorState NewState);   // flags 0x08080800, parms 0x1
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Door", meta = (DisplayName = "Intersect"))
+	UBoxComponent* IntersectComponent;
 
-	UFUNCTION(BlueprintImplementableEvent, Category = "Default")
-	void OnEventAction(AActor* ActionMaker, UPrimitiveComponent* SpecialComponent);   // flags 0x08080800, parms 0x10
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Door", meta = (DisplayName = "Left Point Proxy"))
+	USceneComponent* LeftPointLinkProxy;
 
-	UFUNCTION(BlueprintImplementableEvent, Category = "Default")
-	void OnIsActionComponent(UPrimitiveComponent* Component, bool& Result);   // flags 0x08480800, parms 0x10
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Door", meta = (DisplayName = "Right Point Proxy"))
+	USceneComponent* RightPointLinkProxy;
 
-	UFUNCTION(BlueprintImplementableEvent, Category = "Default")
-	void OnSetBucketOnDoor(ABucket*& Bucket);   // flags 0x08480800, parms 0x8
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Door", meta = (DisplayName = "KeyHole"))
+	USceneComponent* KeyHole;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Door", meta = (DisplayName = "TrapPoint"))
+	USceneComponent* TrapPoint;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Door", meta = (DisplayName = "State"))
+	EDoorState m_eState;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Door", meta = (DisplayName = "Direction Open"))
+	FVector m_vDirectionOpen;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Door", meta = (DisplayName = "Default Force"))
+	float m_fDefaultForce;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Door", meta = (DisplayName = "Block Chair"))
+	AChair* m_pBlockChair;
+
 
 public:
-	virtual bool IsActionComponent(UPrimitiveComponent* pComponent) override;
+protected:
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	bool m_bLock;
+
+public:
+
+	// Sounds
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Door|Sound", meta = (DisplayName = "Open/Close"))
+	FSound m_SoundOpenClose;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Door|Sound", meta = (DisplayName = "Clutch"))
+	FSound m_SoundClutch;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Door|Sound", meta = (DisplayName = "Don't Open"))
+	FSound m_SoundDontOpen;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Door|Sound", meta = (DisplayName = "Knock"))
+	FSound m_SoundKnock;
+
+	// Animations
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Door|Animation", meta = (DisplayName = "Front Open"))
+	UAnimationAsset* m_pAnimFrontOpen;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Door|Animation", meta = (DisplayName = "Front Close"))
+	UAnimationAsset* m_pAnimFrontClose;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Door|Animation", meta = (DisplayName = "Back Open"))
+	UAnimationAsset* m_pAnimBackOpen;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Door|Animation", meta = (DisplayName = "Back Close"))
+	UAnimationAsset* m_pAnimBackClose;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Door|Animation", meta = (DisplayName = "Knock"))
+	UAnimationAsset* m_pAnimKnock;
+
+
+private:
+	ANavLinkProxy* m_pNavLinkProxy;
+	uint32 m_nCountPass;
+	float m_fCurrentForce;
+	ACharacter* m_pActionCharacter;
+	ABucket* m_pBucket;
+	float m_fTimeBlock;
+	bool m_bChechHit;
+
+public:
+	UFUNCTION(BlueprintCallable, Category = "HelloNeighbor")
+	void SetLock(bool Lock);
 };

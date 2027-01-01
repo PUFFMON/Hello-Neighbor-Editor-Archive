@@ -1,66 +1,93 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Tumbler.h"
+#include "Framework/Util.h"
 #include "Gameplay/Human/Human.h"
-#include "Gameplay/Objects/Components/ActionComponent.h"
+#include "Gameplay/Objects/Components/ElectricComponent.h"
 
 ATumbler::ATumbler()
-	: m_pNotifier(nullptr)
 {
 	m_eState = ETumblerState::TUMBLER_ON;
+	m_pElectricityChangeObject = nullptr;
 	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticMeshComponent"));
 	StaticMeshComponent->SetCanEverAffectNavigation(false);
 	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Ignore);
 	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 	RootComponent = StaticMeshComponent;
-	ActionComponent = CreateDefaultSubobject<UActionComponent>(TEXT("ActionComponent"));
-	ActionComponent->OnAction.BindUObject(this, &ATumbler::OnAction);
 }
 
 void ATumbler::BeginPlay()
 {
 	Super::BeginPlay();
+	UpdateData(false);
+}
 
-	switch (m_eState)
+void ATumbler::Load(const FJsonObject* pJsonObject)
+{
+	if (!pJsonObject)
 	{
-	case ETumblerState::TUMBLER_ON:
-		BlockElectricity(false);
-		break;
-	case ETumblerState::TUMBLER_OFF:
-		SetInspected(false);
-		BlockElectricity(true);
-		break;
-	default:
+		UE_LOG(LogTemp, Error, TEXT("ATumbler::Load() pJsonObject == nullptr"));
 		return;
 	}
-	if (m_bByHuman)
+	Super::Load(pJsonObject);
+	int32 nState = 0;
+	pJsonObject->TryGetNumberField(TEXT("TumblerState"), nState);
+	if ((ETumblerState)nState != m_eState)
 	{
-		ChangeState(CS_CHANGE1);
+		m_eState = (ETumblerState)nState;
+		ChangeTumblerState(m_eState);
+		OnChangeTumblerState(m_eState);
+		UpdateData(false);
 	}
-	ChangeConnection();
+}
+
+void ATumbler::Save(FJsonObject* pJsonObject) const
+{
+	if (!pJsonObject)
+	{
+		UE_LOG(LogTemp, Error, TEXT("ATumbler::Save() pJsonObject == nullptr"));
+		return;
+	}
+	Super::Save(pJsonObject);
+	pJsonObject->SetNumberField(TEXT("TumblerState"), (int32)m_eState);
+}
+
+void ATumbler::OnAction(AActor* pActionMaker, UPrimitiveComponent* SpecialComponent)
+{
+	m_bHumanChangeState = Cast<AHuman>(pActionMaker) != nullptr;
+	Super::OnAction(pActionMaker, SpecialComponent);
 }
 
 void ATumbler::ChangeConnection()
 {
 	Super::ChangeConnection();
-	AElectric* pNotifier = FindNotifier();
-	if (pNotifier)
+	AFlatActor* pActor = FindHumanChangeActor();
+	if (pActor)
 	{
 		ChangeState(CS_CHANGE2);
-		m_pNotifier = pNotifier;
+		m_pElectricityChangeObject = pActor;
 	}
 	else
 	{
-		m_pNotifier = nullptr;
+		m_pElectricityChangeObject = nullptr;
 	}
 }
 
-void ATumbler::ChangeTumblerState()
+void ATumbler::SetTumblerState(ETumblerState State)
 {
+	if (m_eState != State)
+	{
+		m_eState = State;
+		ChangeTumblerState(State);
+		OnChangeTumblerState(m_eState);
+		UpdateData(true);
+	}
 }
 
-void ATumbler::NeighborToggle()
+void ATumbler::NeighborChangeTumblerState()
 {
-	m_bByHuman = false;
+	m_bHumanChangeState = false;
 	switch (m_eState)
 	{
 	case ETumblerState::TUMBLER_ON:
@@ -70,52 +97,34 @@ void ATumbler::NeighborToggle()
 		SetTumblerState(ETumblerState::TUMBLER_ON);
 		break;
 	}
-	ClearChangeStates();
+	ClearState();
 }
 
-void ATumbler::OnAction(AActor* pActor, UPrimitiveComponent* pComponent)
+void ATumbler::UpdateData(bool bWithSound)
 {
-	m_bByHuman = Cast<AHuman>(pActor) != nullptr;
-	OnEventAction(pActor, pComponent);
-}
-
-bool ATumbler::IsActionComponent(UPrimitiveComponent* pComponent)
-{
-	bool bResult = true;
-	OnIsActionComponent(pComponent, bResult);
-	return bResult;
-}
-
-ETumblerState ATumbler::GetTumblerState() const
-{
-	return m_eState;
-}
-
-void ATumbler::SetTumblerState(ETumblerState State)
-{
-	if (m_eState != State)
+	switch (m_eState)
 	{
-		m_eState = State;
-		ChangeTumblerState();
-		OnChangeTumblerState(m_eState);
-		switch (m_eState)
+	case ETumblerState::TUMBLER_ON:
+		if (bWithSound)
 		{
-		case ETumblerState::TUMBLER_ON:
-			PlaySound(m_SoundOn, true, m_bByHuman);
-			BlockElectricity(false);
-			break;
-		case ETumblerState::TUMBLER_OFF:
-			PlaySound(m_SoundOff, true, m_bByHuman);
-			SetInspected(false);
-			BlockElectricity(true);
-			break;
-		default:
-			return;
+			PlaySound(m_SoundOn, true, m_bHumanChangeState, GetCenter());
 		}
-		if (m_bByHuman)
+		BreakElectricity(false);
+		break;
+	case ETumblerState::TUMBLER_OFF:
+		if (bWithSound)
 		{
-			ChangeState(CS_CHANGE1);
+			PlaySound(m_SoundOff, true, m_bHumanChangeState, GetCenter());
 		}
-		ChangeConnection();
+		SetIgnoreLoopSound(false);
+		BreakElectricity(true);
+		break;
+	default:
+		return;
 	}
+	if (m_bHumanChangeState)
+	{
+		ChangeState(CS_CHANGE1);
+	}
+	ChangeConnection();
 }

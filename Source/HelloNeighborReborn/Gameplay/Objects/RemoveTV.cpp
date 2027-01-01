@@ -1,23 +1,22 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/RemoveTV.h"
-#include "Gameplay/Human/Human.h"
+#include "Framework/Util.h"
 #include "Gameplay/Objects/TV.h"
-#include "Gameplay/Objects/Components/ElectricComponent.h"
-#include "Gameplay/Objects/Components/FlatComponent.h"
 #include "Gameplay/Objects/Components/InteractiveComponent.h"
-#include "Gameplay/Sosed/Sosed.h"
 
 ARemoveTV::ARemoveTV()
 {
 	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticMeshComponent"));
-	RootComponent = StaticMeshComponent;
 	StaticMeshComponent->SetCanEverAffectNavigation(false);
 	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Ignore);
 	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel3, ECR_Ignore);
+	RootComponent = StaticMeshComponent;
 	InteractiveComponent = CreateDefaultSubobject<UInteractiveComponent>(TEXT("InteractiveComponent"));
-	InteractiveComponent->OnInteract.BindUObject(this, &ARemoveTV::OnChangeInteract);
-	InteractiveComponent->OnInteractEnd.BindUObject(this, &ARemoveTV::OnChangeInteract);
+	InteractiveComponent->OnInteractBeginDelegate.BindUObject(this, &ARemoveTV::OnChangeInteract);
+	InteractiveComponent->OnInteractEndDelegate.BindUObject(this, &ARemoveTV::OnChangeInteract);
 	InteractiveComponent->Type = EInteractiveType::IT_Independent;
 	FlatComponent->Type = EFlatType::FT_Physic;
 }
@@ -27,37 +26,28 @@ void ARemoveTV::BeginPlay()
 	Super::BeginPlay();
 }
 
-void ARemoveTV::Tick(float DeltaSeconds)
+void ARemoveTV::OnChangeInteract(AActor* pInteractMaker)
 {
-	Super::Tick(DeltaSeconds);
-}
-
-void ARemoveTV::OnChangeInteract(AActor* pActor)
-{
-	if (!pActor->GetClass()->IsChildOf<AHuman>() && !pActor->GetClass()->IsChildOf<ASosed>())
+	APawn* pMaker = Cast<APawn>(pInteractMaker);
+	if (!pMaker)
 	{
 		return;
 	}
-	APawn* pPawn = Cast<APawn>(pActor);
-	FCollisionQueryParams Params;
-	Params.AddIgnoredActor(pPawn);
-	Params.AddIgnoredActor(this);
-	FHitResult Hit;
-	for (TGameObjectIterator<ATV> It; It; ++It)
+	FCollisionQueryParams params;
+	params.AddIgnoredActor(pInteractMaker);
+	params.AddIgnoredActor(this);
+	FHitResult hit;
+	for (TObjectIterator<ATV> it; it; ++it)
 	{
-		if (It->IsActorInitialized())
+		ATV* pTV = *it;
+		if (!pTV->IsActorInitialized() || !GetWorld()->LineTraceSingleByChannel(hit, pMaker->GetActorLocation(), pTV->GetCenter(), ECC_PhysicsBody, params) || hit.GetActor() != pTV)
 		{
-			if (GetWorld()->LineTraceSingleByChannel(Hit, GetActorLocation(), It->GetActorLocation(), ECC_PhysicsBody, Params) && Hit.GetActor() == *It)
-			{
-				FVector Direction = (It->GetActorLocation() - GetActorLocation()).GetSafeNormal();
-				if (FMath::Abs(FMath::Acos(Direction | pPawn->GetControlRotation().Vector()) * 180.0f / PI) < 30.0f)
-				{
-					if (It->GetElectricComponent()->IsGenerator())
-					{
-						It->GetElectricComponent()->m_bEnabled = !It->GetElectricComponent()->m_bEnabled;
-					}
-				}
-			}
+			continue;
+		}
+		const FVector ToTV = (pTV->GetCenter() - pMaker->GetActorLocation()).GetSafeNormal();
+		if (FMath::Abs(RadToDeg(FMath::Acos(pMaker->GetControlRotation().Vector() | ToTV))) < 30.0f)
+		{
+			pTV->OnAction(pInteractMaker, nullptr);
 		}
 	}
 }

@@ -1,14 +1,15 @@
-// ALockpick: size 0x500 in the original build, class flags 0x20900080, config Engine
-
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
 #pragma once
 
+#include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/FlatActor.h"
 #include "Lockpick.generated.h"
 
+class AActor;
 class UApplyComponent;
+class UPrimitiveComponent;
 class UStaticMeshComponent;
 
-// Opens a lock having its Code (used on it); bOneOff: used up then
 UCLASS()
 class HELLONEIGHBORREBORN_API ALockpick : public AFlatActor
 {
@@ -17,22 +18,21 @@ class HELLONEIGHBORREBORN_API ALockpick : public AFlatActor
 public:
 	ALockpick();
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Lockpick")
+	UStaticMeshComponent* StaticMeshComponent;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Lockpick")
+	UApplyComponent* ApplyComponent;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Lockpick")
+	FString Code;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Lockpick")
+	bool bOneOff;
+
 	virtual void BeginPlay() override;
-	virtual void Tick(float DeltaSeconds) override;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UStaticMeshComponent* StaticMeshComponent;   // 0x4D0
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UApplyComponent* ApplyComponent;   // 0x4D8
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FString Code;   // 0x4E0
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	bool bOneOff;   // 0x4F0 mask 0xFF
+	virtual void Tick(float DeltaTime) override;
 
 private:
-	bool OnApply(AActor* pActor, AFlatActor* pTarget, UPrimitiveComponent* pComponent);
-
+	bool OnApply(AActor* pApplyMaker, AFlatActor* pTarget, UPrimitiveComponent* pComponent);
 };

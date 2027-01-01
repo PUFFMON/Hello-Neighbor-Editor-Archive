@@ -1,17 +1,19 @@
-// ABanana: size 0x510 in the original build, class flags 0x20900080, config Engine
-
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
 #pragma once
 
+#include "HelloNeighborReborn.h"
+#include "Gameplay/Objects/Components/FlatTypes.h"
 #include "Gameplay/Objects/FlatActor.h"
 #include "Banana.generated.h"
 
+class AActor;
+class ACharacter;
 class AHuman;
 class ASosed;
 class UInteractiveComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
 
-// A banana: peeled (used while held) the player running slips on it for TimeSlipping seconds
 UCLASS()
 class HELLONEIGHBORREBORN_API ABanana : public AFlatActor
 {
@@ -19,31 +21,42 @@ class HELLONEIGHBORREBORN_API ABanana : public AFlatActor
 
 public:
 	ABanana();
-
+	enum EBananaMesh
+	{
+		FULL_BANANA,
+		PEEL_BANANA,
+		MAX_MESH,
+	};
 	virtual void BeginPlay() override;
-	virtual void Tick(float DeltaSeconds) override;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UStaticMeshComponent* StaticMeshComponent;   // 0x4C8
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UStaticMesh* MeshFullBanana;   // 0x4D0
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UStaticMesh* MeshPellBanana;   // 0x4D8
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UInteractiveComponent* InteractiveComponent;   // 0x4E0
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float TimeSlipping;   // 0x4E8
-
-	AHuman* m_pHuman;   // 0x4F0
-	ASosed* m_pSosed;   // 0x4F8
-	// 0: whole, 1: peeled
-	int32 m_nState;   // 0x500
+	virtual void Tick(float DeltaTime) override;
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& e) override;
+#endif
+	void SetBananaMesh(EBananaMesh eMesh);
 
 private:
-	void OnInteractChanged(AActor* pActor);
+	void OnInteractChange(AActor* pInteractMaker);
+	void OnChangeMode(EFlatMode oldMode, EFlatMode newMode);
 
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MyProperty")
+	UStaticMeshComponent* StaticMeshComponent;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MyProperty")
+	UStaticMesh* MeshFullBanana;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MyProperty")
+	UStaticMesh* MeshPellBanana;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MyProperty")
+	UInteractiveComponent* InteractiveComponent;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MyProperty")
+	float TimeSlipping;
+
+
+private:
+	AHuman* pHuman;
+	ASosed* pSosed;
+	EBananaMesh m_eCurrentMesh;
 };

@@ -1,32 +1,36 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Drink.h"
-#include "Gameplay/Objects/Components/FlatComponent.h"
+#include "Framework/Util.h"
 
 ADrink::ADrink()
 {
+	bHypnotic = false;
 	PrimaryActorTick.bCanEverTick = false;
 	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticMeshComponent"));
-	RootComponent = StaticMeshComponent;
 	StaticMeshComponent->SetCanEverAffectNavigation(false);
 	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Ignore);
 	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel3, ECR_Ignore);
+	RootComponent = StaticMeshComponent;
 	FlatComponent->Type = EFlatType::FT_Physic;
-	bHypnotic = false;
 }
 
 void ADrink::BeginPlay()
 {
 	Super::BeginPlay();
-	HealtyMaterial = StaticMeshComponent->StaticMesh->GetMaterial(0);
+	if (StaticMeshComponent->GetStaticMesh())
+	{
+		HealtyMaterial = StaticMeshComponent->GetStaticMesh()->GetMaterial(0);
+	}
 	SetHypnotic(bHypnotic);
 }
 
-
-void ADrink::SetHypnotic(bool bNewHypnotic)
+void ADrink::SetHypnotic(bool hypnotic)
 {
-	bHypnotic = bNewHypnotic;
-	for (int32 i = 0; i < StaticMeshComponent->GetNumMaterials(); i++)
+	bHypnotic = hypnotic;
+	for (int32 i = 0; i < StaticMeshComponent->GetNumMaterials(); ++i)
 	{
 		StaticMeshComponent->SetMaterial(i, bHypnotic ? PoisonMaterial : HealtyMaterial);
 	}

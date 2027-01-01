@@ -1,6 +1,8 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/PuzzleSchool/ChildPapep.h"
-#include "Gameplay/Objects/Components/FlatComponent.h"
+#include "Framework/Util.h"
 
 AChildPapep::AChildPapep()
 {
@@ -11,40 +13,40 @@ AChildPapep::AChildPapep()
 	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel3, ECR_Ignore);
 	FlatComponent->Type = EFlatType::FT_Physic;
+	bAircraft = false;
 }
 
 void AChildPapep::BeginPlay()
 {
-	AFlatActor::BeginPlay();
+	Super::BeginPlay();
 }
 
-void AChildPapep::Tick(float DeltaSeconds)
+static void LimitVector(FVector& Vector, float Limit)
 {
-	AFlatActor::Tick(DeltaSeconds);
+	for (int32 i = 0; i < 3; ++i)
+	{
+		Vector[i] = FMath::Clamp(Vector[i], -Limit, Limit);
+	}
+}
+
+void AChildPapep::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
 	if (!bAircraft)
 	{
 		return;
 	}
-	FVector vLinear = GetPrimitiveComponent()->GetPhysicsLinearVelocity();
-	if (vLinear.Size2D() > 100.0f && GetPrimitiveComponent()->GetPhysicsAngularVelocity().Size() < 10.0f)
+	FVector velocity = GetPrimitiveComponent()->GetPhysicsLinearVelocity();
+	if (velocity.Size2D() > 100.0f && GetPrimitiveComponent()->GetPhysicsAngularVelocity().Size() < 10.0f)
 	{
-		float fSpeed = FMath::Min(FMath::Abs(vLinear.Z), 17.0f);
-		vLinear.Z = copysignf(1.0f, vLinear.Z) * fSpeed;
+		velocity.Z = FMath::Clamp(velocity.Z, -17.0f, 17.0f);
 	}
 	else
 	{
-		for (int32 i = 0; i < 3; i++)
-		{
-			float fSpeed = FMath::Min(FMath::Abs(vLinear[i]), 200.0f);
-			vLinear[i] = copysignf(1.0f, vLinear[i]) * fSpeed;
-		}
-		FVector vAngular = GetPrimitiveComponent()->GetPhysicsAngularVelocity();
-		for (int32 i = 0; i < 3; i++)
-		{
-			float fSpeed = FMath::Min(FMath::Abs(vAngular[i]), 90.0f);
-			vAngular[i] = copysignf(1.0f, vAngular[i]) * fSpeed;
-		}
-		GetPrimitiveComponent()->SetPhysicsAngularVelocity(vAngular);
+		LimitVector(velocity, 200.0f);
+		FVector angular = GetPrimitiveComponent()->GetPhysicsAngularVelocity();
+		LimitVector(angular, 90.0f);
+		GetPrimitiveComponent()->SetPhysicsAngularVelocity(angular);
 	}
-	GetPrimitiveComponent()->SetPhysicsLinearVelocity(vLinear);
+	GetPrimitiveComponent()->SetPhysicsLinearVelocity(velocity);
 }

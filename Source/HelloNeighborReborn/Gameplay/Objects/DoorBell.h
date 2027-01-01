@@ -1,14 +1,15 @@
-// ADoorBell: size 0x500 in the original build, class flags 0x20900080, config Engine
-
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
 #pragma once
 
+#include "HelloNeighborReborn.h"
+#include "Gameplay/Objects/Components/FlatComponent.h"
 #include "Gameplay/Objects/Electric.h"
 #include "DoorBell.generated.h"
 
-class UActionComponent;
+class AActor;
+class UPrimitiveComponent;
 class UStaticMeshComponent;
 
-// A door bell: rings (Sound, the Neighbor hears it) when pressed while it has electricity
 UCLASS()
 class HELLONEIGHBORREBORN_API ADoorBell : public AElectric
 {
@@ -18,22 +19,13 @@ public:
 	ADoorBell();
 
 protected:
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UStaticMeshComponent* StaticMeshComponent;   // 0x4D8
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DoorBel")
+	UStaticMeshComponent* StaticMeshComponent;
 
-public:
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DoorBel")
+	FSound Sound;
 
-protected:
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UActionComponent* ActionComponent;   // 0x4E0
-
-public:
-
-protected:
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FSound Sound;   // 0x4E8
 
 private:
-	void OnAction(AActor* pActor, UPrimitiveComponent* pComponent);
-
+	virtual void OnAction(AActor* pActionMaker, UPrimitiveComponent* SpecialComponent) override;
 };

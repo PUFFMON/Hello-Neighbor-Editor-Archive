@@ -1,17 +1,24 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Sosed/Behaviors/Base/BehWait.h"
 
 UBehWait::UBehWait()
-	: m_fTime(0.0f)
 {
-	m_strName = TEXT("BehWait");
+	m_fTimer = 0.0f;
+	SetDebugName(TEXT("BehWait"));
+}
+
+void UBehWait::Initialize(float fDelay)
+{
+	m_fTimer = fDelay;
 }
 
 void UBehWait::OnTick(float DeltaTime)
 {
-	m_fTime -= DeltaTime;
-	if (m_fTime <= 0.0f)
+	m_fTimer -= DeltaTime;
+	if (m_fTimer <= 0.0f)
 	{
-		m_eExitCode = SUCCESS_CODE;
+		Finish(EBehaviorExitCode::CODE_OK);
 	}
 }

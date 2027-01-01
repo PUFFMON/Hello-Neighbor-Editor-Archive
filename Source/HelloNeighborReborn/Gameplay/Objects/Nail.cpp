@@ -1,115 +1,102 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Nail.h"
-#include "Framework/FlatStatics.h"
+#include "Framework/Util.h"
+#include "Gameplay/Objects/Board.h"
 #include "Gameplay/Objects/Components/AttacherComponent.h"
-#include "Gameplay/Objects/Components/FlatComponent.h"
-#include "Gameplay/Objects/Components/HelperComponent.h"
-#include "Gameplay/PuzzleSchool/Board.h"
 
 ANail::ANail()
 {
+	PrimaryActorTick.bCanEverTick = false;
 	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticMeshComponent"));
 	RootComponent = StaticMeshComponent;
 	StaticMeshComponent->SetCanEverAffectNavigation(false);
-	HelperComponent->OnTransformSave.AddUObject(this, &ANail::OnTransformSave);
-	HelperComponent->OnTransformSet.AddUObject(this, &ANail::OnTransformSet);
-	HelperComponent->OnTransformCheck.AddUObject(this, &ANail::OnTransformCheck);
-	HelperComponent->OnWriteState.AddUObject(this, &ANail::OnWriteState);
-	HelperComponent->OnReadState.AddUObject(this, &ANail::OnReadState);
 	FlatComponent->Type = EFlatType::FT_Physic;
 	FlatComponent->bIgnorePawns = true;
 }
 
-void ANail::BeginPlay()
+void ANail::Load(const FJsonObject* pJsonObject)
 {
-	Super::BeginPlay();
-	trueBoard[0] = Board;
-}
-
-void ANail::Tick(float DeltaSeconds)
-{
-	Super::Tick(DeltaSeconds);
-}
-
-void ANail::Empty()
-{
-	if (Board)
+	if (!pJsonObject)
 	{
-		// the board falls with its last nail
-		bool bLastNail = true;
-		for (TGameObjectIterator<ANail> It; It; ++It)
-		{
-			ANail* pNail = *It;
-			if (pNail->IsActorInitialized() && pNail != this && pNail->Board == Board)
-			{
-				bLastNail = false;
-				break;
-			}
-		}
-		if (bLastNail)
-		{
-			ABoard* pBoard = Board;
-			pBoard->Door = nullptr;
-			pBoard->AttacherComponent->AttachTo(nullptr);
-			pBoard->FlatComponent->SetMode(EFlatMode::FM_Free);
-		}
-		Board = nullptr;
-		AttacherComponent->AttachTo(nullptr);
-		FlatComponent->SetMode(EFlatMode::FM_Free);
-		PlaySound(EjectNailSound, true, true, GetCenter());
+		UE_LOG(LogTemp, Error, TEXT("ANail::Load() pJsonObject == nullptr"));
+		return;
+	}
+	Super::Load(pJsonObject);
+	FString srBoard;
+	JSON::GetJsonValue(pJsonObject, TEXT("Board"), srBoard);
+	if (srBoard.IsEmpty())
+	{
+		SetBoard(nullptr);
 	}
 }
 
-void ANail::OnTransformCheck(int32 Index, bool* pResult)
+void ANail::Save(FJsonObject* pJsonObject) const
 {
-	if (*pResult)
+	if (!pJsonObject)
 	{
-		*pResult = Board == trueBoard[Index];
+		UE_LOG(LogTemp, Error, TEXT("ANail::Save() pJsonObject == nullptr"));
+		return;
 	}
+	Super::Save(pJsonObject);
+	pJsonObject->SetStringField(TEXT("Board"), Board ? Board->GetName() : FString());
 }
 
-void ANail::OnTransformSave(int32 Index)
+void ANail::SetBoard(ABoard* pBoard)
 {
-	trueBoard[Index] = Board;
-}
-
-void ANail::OnTransformSet(int32 Index, bool bInstant)
-{
-	Board = trueBoard[Index];
-	if (Board)
+	Board = pBoard;
+	if (pBoard)
 	{
-		AttacherComponent->AttachTo(Board);
+		AttacherComponent->AttachTo(pBoard);
 		FlatComponent->SetMode(EFlatMode::FM_Hold);
 	}
 	else
 	{
-		AttacherComponent->AttachTo(nullptr);
+		AttacherComponent->Detach();
 		FlatComponent->SetMode(EFlatMode::FM_Free);
 	}
 }
 
-void ANail::OnWriteState(FArchive& Ar)
+void ANail::Eject()
 {
-	for (int32 i = 0; i < 2; i++)
+	if (!Board)
 	{
-		FString Name;
-		if (trueBoard[i])
-		{
-			Name = trueBoard[i]->GetName();
-		}
-		Ar << Name;
+		return;
 	}
+	bool free = true;
+	for (TObjectIterator<ANail> it; it; ++it)
+	{
+		if (it->IsActorInitialized() && *it != this && it->Board == Board)
+		{
+			free = false;
+			break;
+		}
+	}
+	if (free)
+	{
+		Board->SetDoor(nullptr);
+	}
+	SetBoard(nullptr);
+	PlaySound(EjectNailSound, true, true);
 }
 
-void ANail::OnReadState(FArchive& Ar)
+#if WITH_EDITOR
+void ANail::PreEditChange(UProperty* e)
 {
-	for (int32 i = 0; i < 2; i++)
+	if (e && e->GetFName() == TEXT("Board"))
 	{
-		FString Name;
-		Ar << Name;
-		if (Name.Len() > 0)
-		{
-			trueBoard[i] = Cast<ABoard>(UFlatStatics::FindActor(Name));
-		}
+		SetBoard(nullptr);
 	}
+	Super::PreEditChange(e);
 }
+
+void ANail::PostEditChangeProperty(FPropertyChangedEvent& e)
+{
+	if (e.Property && e.Property->GetFName() == TEXT("Board"))
+	{
+		SetBoard(Board);
+	}
+	Super::PostEditChangeProperty(e);
+}
+#endif

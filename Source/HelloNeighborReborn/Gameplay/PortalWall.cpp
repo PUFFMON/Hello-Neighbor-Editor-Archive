@@ -1,110 +1,152 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/PortalWall.h"
 #include "Gameplay/PortalCamera.h"
 #include "Gameplay/Human/Human.h"
-#include "Framework/FlatStatics.h"
+#include "Framework/Util.h"
 
 APortalWall::APortalWall()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	ArrowComponent = CreateDefaultSubobject<UArrowComponent>(TEXT("ArrowComponent"));
 	ArrowComponent->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
+	ToWall = nullptr;
+	Material = nullptr;
+	Texture = nullptr;
 	Camera = nullptr;
-}
-
-void APortalWall::BeginPlay()
-{
-	Super::BeginPlay();
-
-	Texture = NewObject<UTextureRenderTarget2D>(this);
-	Texture->InitAutoFormat(UFlatStatics::ScreenSizeX(), UFlatStatics::ScreenSizeY());
-	Texture->OverrideFormat = PF_FloatRGB;
-	Texture->bNeedsTwoCopies = false;
-	Texture->AddressX = TA_Wrap;
-	Texture->AddressY = TA_Wrap;
-	Texture->ClearColor = FLinearColor::Black;
-	Texture->UpdateResourceImmediate();
-
-	Material = UMaterialInstanceDynamic::Create(GetStaticMeshComponent()->GetMaterial(0), nullptr);
-	Material->SetTextureParameterValue(TEXT("Texture"), Texture);
-	GetStaticMeshComponent()->SetMaterial(0, Material);
-
-	m_pHuman = AHuman::FindHuman();
-	if (m_pHuman && ToWall)
-	{
-		FRotator Rotation = (-ToWall->ArrowComponent->GetComponentRotation().Vector()).ToOrientationRotator();
-		m_DeltaRotation = Rotation - m_pHuman->GetCameraRotation() - FRotator(0.0f, 90.0f, 0.0f);
-	}
-}
-
-void APortalWall::Tick(float DeltaSeconds)
-{
-	Super::Tick(DeltaSeconds);
-	if (!m_pHuman)
-	{
-		return;
-	}
-	if (!ToWall)
-	{
-		return;
-	}
-
-	// the camera behind ToWall renders while the player is near one of the walls
-	if (FVector::Dist(GetRootComponent()->Bounds.GetBox().GetCenter(), m_pHuman->GetActorLocation()) < 300.0f ||
-		FVector::Dist(ToWall->GetRootComponent()->Bounds.GetBox().GetCenter(), m_pHuman->GetActorLocation()) < 300.0f)
-	{
-		if (!Camera)
-		{
-			Camera = GetWorld()->SpawnActor<APortalCamera>();
-			Camera->GetCaptureComponent2D()->TextureTarget = Texture;
-			Camera->Wall = this;
-			Camera->m_DeltaRotation = m_DeltaRotation;
-		}
-	}
-	else if (Camera)
-	{
-		Camera->Destroy();
-		Camera = nullptr;
-	}
-
-	// the player touching the wall comes out at ToWall
-	FVector Location = m_pHuman->GetActorLocation();
-	FBox Box = GetRootComponent()->Bounds.GetBox();
-	FVector Point;
-	for (int32 i = 0; i < 3; i++)
-	{
-		Point[i] = FMath::Clamp(Location[i], Box.Min[i], Box.Max[i]);
-	}
-	if (FVector::Dist(Location, Point) < 10.0f)
-	{
-		FRotator Rotation = (-ToWall->ArrowComponent->GetComponentRotation().Vector()).ToOrientationRotator();
-		m_pHuman->SetActorLocation(TeleportLocation(Point) + Rotation.Vector() * 20.0f);
-		m_pHuman->GetController()->SetControlRotation(Rotation + (m_pHuman->GetCameraRotation() - ArrowComponent->GetComponentRotation()));
-		m_pHuman->OnHumanEvent.Broadcast(HE_ThroughPortal);
-	}
+	startRotation = FRotator::ZeroRotator;
+	pHuman = nullptr;
 }
 
 void APortalWall::Destroyed()
 {
 	Super::Destroyed();
-	if (ToWall && ToWall->IsValidLowLevel() && !ToWall->IsPendingKill())
+	if (IsValid(ToWall) && ToWall->IsValidLowLevel())
 	{
 		ToWall->ToWall = nullptr;
 	}
-	if (Camera && Camera->IsValidLowLevel() && !Camera->IsPendingKill())
+	if (IsValid(Camera) && Camera->IsValidLowLevel())
 	{
 		Camera->Destroy();
 	}
 }
 
-FVector APortalWall::TeleportLocation(const FVector& Location)
+/** The rotation the arrow points away from. */
+static FRotator InverseRotation(const UArrowComponent* pArrow)
+{
+	return (-pArrow->GetComponentRotation().Vector()).Rotation();
+}
+
+void APortalWall::BeginPlay()
+{
+	Super::BeginPlay();
+	Texture = NewObject<UTextureRenderTarget2D>(this);
+	Texture->InitAutoFormat(FMath::Max(1, (int32)ScreenGetSizeX()), FMath::Max(1, (int32)ScreenGetSizeY()));
+	Texture->OverrideFormat = PF_A16B16G16R16;
+	Texture->bForceLinearGamma = false;
+	Texture->AddressX = TA_Wrap;
+	Texture->AddressY = TA_Wrap;
+	Texture->UpdateResourceImmediate(true);
+	Material = UMaterialInstanceDynamic::Create(GetStaticMeshComponent()->GetMaterial(0), nullptr);
+	if (Material)
+	{
+		Material->SetTextureParameterValue(TEXT("Texture"), Texture);
+		GetStaticMeshComponent()->SetMaterial(0, Material);
+	}
+	pHuman = AHuman::FindHuman();
+	if (pHuman && ToWall)
+	{
+		const FRotator Inverse = (-ToWall->ArrowComponent->GetComponentRotation().Vector()).Rotation();
+		const FRotator CameraRotation = pHuman->GetCameraRotation();
+		startRotation = FRotator(CameraRotation.Pitch - Inverse.Pitch, CameraRotation.Yaw - Inverse.Yaw - 90.0f, CameraRotation.Roll - Inverse.Roll);
+	}
+}
+
+void APortalWall::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+	if (!pHuman || !ToWall)
+	{
+		return;
+	}
+	const FVector HumanLocation = pHuman->GetActorLocation();
+	const FBox WallBox = RootComponent->Bounds.GetBox();
+	const FBox ToBox = ToWall->GetRootComponent()->Bounds.GetBox();
+	const bool bNear = FVector::DistSquared(HumanLocation, WallBox.GetCenter()) < 90000.0f || FVector::DistSquared(HumanLocation, ToBox.GetCenter()) < 90000.0f;
+	if (!bNear)
+	{
+		if (Camera)
+		{
+			Camera->Destroy();
+			Camera = nullptr;
+		}
+	}
+	else if (!Camera)
+	{
+		Camera = GetWorld()->SpawnActor<APortalCamera>();
+		if (Camera)
+		{
+			Camera->GetCaptureComponent2D()->TextureTarget = Texture;
+			Camera->Wall = this;
+			Camera->SetStartRotation(startRotation);
+		}
+	}
+	const FVector HumanPoint = HumanLocation;
+	const FVector WallPoint = WallBox.GetClosestPointTo(HumanPoint);
+	if (FVector::DistSquared(HumanPoint, WallPoint) >= 100.0f)
+	{
+		return;
+	}
+	const FRotator Inverse = InverseRotation(ToWall->ArrowComponent);
+	pHuman->SetActorLocation(Teleport(HumanPoint) + Inverse.Vector() * 20.0f);
+	if (pHuman->Controller)
+	{
+		pHuman->Controller->SetControlRotation(pHuman->Controller->GetControlRotation() - ArrowComponent->GetComponentRotation() + Inverse);
+	}
+	pHuman->OnHumanEvent.Broadcast(EHumanEvent::HE_ThroughPortal);
+}
+
+FVector APortalWall::Teleport(const FVector& point)
 {
 	if (!ToWall)
 	{
 		return FVector::ZeroVector;
 	}
-	FRotator Rotation = (-ToWall->ArrowComponent->GetComponentRotation().Vector()).ToOrientationRotator();
-	FTransform From(ArrowComponent->GetComponentRotation(), GetActorLocation());
-	FTransform To(Rotation, ToWall->GetActorLocation());
-	return To.TransformPosition(From.Inverse().TransformPosition(Location));
+	const FTransform From(ArrowComponent->GetComponentRotation(), GetActorLocation());
+	const FTransform To(InverseRotation(ToWall->ArrowComponent), ToWall->GetActorLocation());
+	return To.TransformPosition(From.InverseTransformPosition(point));
 }
+
+FVector APortalWall::Teleport2(const FVector& Param)
+{
+	// Declared in the original, but no code for it is left in the game.
+	return Teleport(Param);
+}
+
+#if WITH_EDITOR
+void APortalWall::PreEditChange(UProperty* e)
+{
+	if (e && e->GetFName() == TEXT("ToWall") && ToWall && ToWall->ToWall == this)
+	{
+		ToWall->ToWall = nullptr;
+	}
+	Super::PreEditChange(e);
+}
+
+void APortalWall::PostEditChangeProperty(FPropertyChangedEvent& e)
+{
+	if (e.Property && e.Property->GetFName() == TEXT("ToWall") && ToWall)
+	{
+		if (ToWall != this)
+		{
+			ToWall->ToWall = this;
+		}
+		else
+		{
+			ToWall = nullptr;
+		}
+	}
+	Super::PostEditChangeProperty(e);
+}
+#endif

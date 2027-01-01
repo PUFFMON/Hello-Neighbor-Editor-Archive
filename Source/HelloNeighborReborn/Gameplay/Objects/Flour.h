@@ -1,15 +1,26 @@
-// AFlour: size 0x500 in the original build, class flags 0x20900080, config Engine
-
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
 #pragma once
 
+#include "HelloNeighborReborn.h"
+#include "Gameplay/HelpStruct.h"
 #include "Gameplay/Objects/FlatActor.h"
 #include "Flour.generated.h"
 
-class AFootPrint;
+class ACharacter;
+class ASosed;
 class UStaticMeshComponent;
 
-// Flour on the floor: a character walking out of it leaves footprints (m_nMaxPoints each time, m_nLimitFootPrints in
-// all, one each m_fStepPoints); the Neighbor sees them and follows them
+UCLASS()
+class HELLONEIGHBORREBORN_API AFootPrint : public ALocationPoint
+{
+	GENERATED_BODY()
+
+public:
+	AFootPrint() {}
+	virtual bool IsScannerVisible(FScanResult& Result, ASosed* pSosed) override;
+};
+
+// *     AFlour ????
 UCLASS()
 class HELLONEIGHBORREBORN_API AFlour : public AFlatActor
 {
@@ -17,45 +28,39 @@ class HELLONEIGHBORREBORN_API AFlour : public AFlatActor
 
 public:
 	AFlour();
-
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaTime) override;
 	virtual void BeginDestroy() override;
-	virtual void Tick(float DeltaSeconds) override;
 	virtual void RefreshGameData() override;
-
-	// The last footprint's location, else the flour's
-	FVector GetLastPoint();
+	bool IsPutFootPrints() const { return (m_nCurPoint < m_nMaxPoints); }
+	void ResetPutFootPrint();
+	FVector GetPosLastFootPrint() const;
 
 protected:
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UStaticMeshComponent* StaticMeshComponent;   // 0x4D0
+	UFUNCTION(BlueprintCallable, Category = "Flour", meta = (DisplayName = "BeginOverlapCharacter"))
+	void BeginOverlapCharacter(ACharacter* Character);
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	int32 m_nMaxPoints;   // 0x4D8
+	UFUNCTION(BlueprintCallable, Category = "Flour", meta = (DisplayName = "EndOverlapCharacter"))
+	void EndOverlapCharacter(ACharacter* Character);
 
-	friend class AHuman;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flour", meta = (DisplayName = "StaticMeshComponent"))
+	UStaticMeshComponent* StaticMeshComponent;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	int32 m_nLimitFootPrints;   // 0x4DC
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flour", meta = (DisplayName = "Max Points"))
+	int32 m_nMaxPoints;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float m_fStepPoints;   // 0x4E0
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flour", meta = (DisplayName = "Limit FootPrints"))
+	int32 m_nLimitFootPrints;
 
-public:
-	// The footprints left since the character walked out of it
-	int32 m_nPoints;   // 0x4E4
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Flour", meta = (DisplayName = "Step Points"))
+	float m_fStepPoints;
+
 
 private:
+	int32 m_nCurPoint;
+
 	UPROPERTY()
-	TArray<AFootPrint*> m_FootPrints;   // 0x4E8
+	TArray<AFootPrint*> m_FootPrints;
 
-public:
-	// The character leaving footprints
-	ACharacter* m_pCharacter;   // 0x4F8
-
-protected:
-	UFUNCTION(BlueprintCallable, Category = "Default")
-	void BeginOverlapCharacter(ACharacter* Character);   // flags 0x04080401, parms 0x8
-
-	UFUNCTION(BlueprintCallable, Category = "Default")
-	void EndOverlapCharacter(ACharacter* Character);   // flags 0x04080401, parms 0x8
+	ACharacter* m_pCharacter;
 };

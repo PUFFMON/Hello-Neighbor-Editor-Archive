@@ -1,11 +1,12 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Elevator.h"
-#include "AI/Navigation/NavLinkProxy.h"
-#include "AI/Navigation/NavigationSystem.h"
-#include "Gameplay/Sosed/Navigation/NavArea_Elevator.h"
-#include "Gameplay/Objects/Floors.h"
+#include "Framework/Util.h"
 #include "Gameplay/Objects/OutDoors.h"
-#include "Gameplay/Objects/Components/FlatComponent.h"
+#include "Gameplay/Objects/Floors.h"
+#include "Gameplay/Objects/Components/ElectricComponent.h"
+#include "Gameplay/Sosed/NavArea_Elevator.h"
 
 AElevator::AElevator()
 {
@@ -26,175 +27,198 @@ AElevator::AElevator()
 
 void AElevator::BeginPlay()
 {
-	AFlatActor::BeginPlay();
-	m_vDoor1Start = Door1Component->GetRelativeTransform().GetLocation();
-	m_vDoor2Start = Door2Component->GetRelativeTransform().GetLocation();
-	m_fDoorProgress = 1.0f;
-	m_nDoorState = 1;
-	CallInstantly(0);
+	Super::BeginPlay();
+	state = ES_NONE;
+	door1CloseLocation = Door1Component->GetRelativeTransform().GetLocation();
+	door2CloseLocation = Door2Component->GetRelativeTransform().GetLocation();
+	doorsAlpha = 1.0f;
+	doorsState = EDR_CLOSED;
+	CallNow(0);
 }
 
-void AElevator::Tick(float DeltaSeconds)
+void AElevator::Tick(float DeltaTime)
 {
-	AFlatActor::Tick(DeltaSeconds);
-	// moving (doors closed)
-	if (m_nArrived == 0 && m_nDoorState == 1)
+	Super::Tick(DeltaTime);
+	if (state == ES_MOVE && doorsState == EDR_CLOSED && FloorHeights.IsValidIndex(targetFloor))
 	{
-		FVector Location = GetActorLocation();
-		float fStep = DeltaSeconds * 100.0f;
-		if (fStep < FMath::Abs(Location.Z - FloorHeights[m_nTargetFloor]))
+		const float localSpeed = DeltaTime * 100.0f;
+		FVector location = GetActorLocation();
+		const float Height = FloorHeights[targetFloor];
+		if (FMath::Abs(location.Z - Height) <= localSpeed)
 		{
-			SetActorLocation(Location + FVector(0.0f, 0.0f, copysignf(1.0f, FloorHeights[m_nTargetFloor] - Location.Z)) * fStep);
+			location.Z = Height;
+			SetActorLocation(location);
+			curFloor = targetFloor;
+			state = ES_NONE;
+			OpenDoors();
+			if (FloorDoors.IsValidIndex(targetFloor) && FloorDoors[targetFloor])
+			{
+				FloorDoors[targetFloor]->Open();
+			}
 		}
 		else
 		{
-			SetActorLocation(FVector(Location.X, Location.Y, FloorHeights[m_nTargetFloor]));
-			m_nFloor = m_nTargetFloor;
-			m_nArrived = 1;
-			if (m_nDoorState == 1 || m_nDoorState == 3)
-			{
-				m_nDoorState = 2;
-			}
-			if (FloorDoors[m_nFloor]->m_nState == 1 || FloorDoors[m_nFloor]->m_nState == 3)
-			{
-				FloorDoors[m_nFloor]->m_nState = 2;
-			}
+			location.Z += FMath::Sign(Height - location.Z) * localSpeed;
+			SetActorLocation(location);
 		}
 	}
-	// the doors
-	if (m_nDoorState == 3)
-	{
-		m_fDoorProgress += DeltaSeconds;
-		if (m_fDoorProgress < 1.0f)
-		{
-			Door1Component->SetRelativeLocation(FMath::Lerp(m_vDoor1Start + Door1OpenDelta, m_vDoor1Start, m_fDoorProgress));
-			Door2Component->SetRelativeLocation(FMath::Lerp(m_vDoor2Start + Door2OpenDelta, m_vDoor2Start, m_fDoorProgress));
-			return;
-		}
-		m_fDoorProgress = 1.0f;
-		m_nDoorState = 1;
-		Door1Component->SetRelativeLocation(m_vDoor1Start);
-		Door2Component->SetRelativeLocation(m_vDoor2Start);
-	}
-	else if (m_nDoorState == 2)
-	{
-		m_fDoorProgress -= DeltaSeconds;
-		if (m_fDoorProgress > 0.0f)
-		{
-			Door1Component->SetRelativeLocation(FMath::Lerp(m_vDoor1Start + Door1OpenDelta, m_vDoor1Start, m_fDoorProgress));
-			Door2Component->SetRelativeLocation(FMath::Lerp(m_vDoor2Start + Door2OpenDelta, m_vDoor2Start, m_fDoorProgress));
-			return;
-		}
-		m_fDoorProgress = 0.0f;
-		m_nDoorState = 0;
-		Door1Component->SetRelativeLocation(m_vDoor1Start + Door1OpenDelta);
-		Door2Component->SetRelativeLocation(m_vDoor2Start + Door2OpenDelta);
-	}
-	else
+	if (doorsState != EDR_CLOSING && doorsState != EDR_OPENING)
 	{
 		return;
 	}
-	UNavigationSystem::UpdateActorInNavOctree(*this);
-}
-
-void AElevator::Call(int32 NewFloor)
-{
-	if (NewFloor == m_nFloor)
+	bool bDone = false;
+	if (doorsState == EDR_CLOSING)
 	{
-		if (m_nArrived == 1)
+		doorsAlpha += DeltaTime;
+		if (doorsAlpha >= 1.0f)
 		{
-			if (m_nDoorState == 1 || m_nDoorState == 3)
-			{
-				m_nDoorState = 2;
-			}
-			if (FloorDoors[m_nFloor]->m_nState == 1 || FloorDoors[m_nFloor]->m_nState == 3)
-			{
-				FloorDoors[m_nFloor]->m_nState = 2;
-			}
+			doorsAlpha = 1.0f;
+			doorsState = EDR_CLOSED;
+			bDone = true;
 		}
 	}
 	else
 	{
-		m_nTargetFloor = NewFloor;
-		m_nArrived = 0;
-		if (m_nDoorState == 0 || m_nDoorState == 2)
+		doorsAlpha -= DeltaTime;
+		if (doorsAlpha <= 0.0f)
 		{
-			m_nDoorState = 3;
+			doorsAlpha = 0.0f;
+			doorsState = EDR_OPENED;
+			bDone = true;
 		}
-		if (FloorDoors[m_nFloor]->m_nState == 0 || FloorDoors[m_nFloor]->m_nState == 2)
+	}
+	Door1Component->SetRelativeLocation(door1CloseLocation + Door1OpenDelta * (1.0f - doorsAlpha));
+	Door2Component->SetRelativeLocation(door2CloseLocation + Door2OpenDelta * (1.0f - doorsAlpha));
+	if (bDone)
+	{
+		UNavigationSystem::UpdateActorInNavOctree(*this);
+	}
+}
+
+bool AElevator::IsFloored()
+{
+	return state == ES_NONE;
+}
+
+void AElevator::Call(int32 floor)
+{
+	if (floor != curFloor)
+	{
+		targetFloor = floor;
+		state = ES_MOVE;
+		CloseDoors();
+		if (FloorDoors.IsValidIndex(curFloor) && FloorDoors[curFloor])
 		{
-			FloorDoors[m_nFloor]->m_nState = 3;
+			FloorDoors[curFloor]->Close();
+		}
+	}
+	else if (state == ES_NONE)
+	{
+		OpenDoors();
+		if (FloorDoors.IsValidIndex(curFloor) && FloorDoors[curFloor])
+		{
+			FloorDoors[curFloor]->Open();
 		}
 	}
 }
 
-void AElevator::CallInstantly(int32 NewFloor)
+void AElevator::CallNow(int32 floor)
 {
-	m_nFloor = NewFloor;
-	SetActorLocation(FVector(GetActorLocation().X, GetActorLocation().Y, FloorHeights[NewFloor]));
-	m_nArrived = 1;
+	curFloor = floor;
+	if (FloorHeights.IsValidIndex(floor))
+	{
+		FVector location = GetActorLocation();
+		location.Z = FloorHeights[floor];
+		SetActorLocation(location);
+	}
 }
 
-bool AElevator::IsFinished()
+void AElevator::OpenDoors()
 {
-	return m_nArrived == 1;
+	if (doorsState == EDR_CLOSED || doorsState == EDR_CLOSING)
+	{
+		doorsState = EDR_OPENING;
+	}
+}
+
+void AElevator::CloseDoors()
+{
+	if (doorsState == EDR_OPENED || doorsState == EDR_OPENING)
+	{
+		doorsState = EDR_CLOSING;
+	}
+}
+
+bool AElevator::IsDoorsClosed()
+{
+	return doorsState == EDR_CLOSED;
+}
+
+bool AElevator::IsDoorsOpened()
+{
+	return doorsState == EDR_OPENED;
+}
+
+FVector AElevator::CastDown(const FVector& location)
+{
+	FHitResult hit;
+	return GetWorld()->LineTraceSingleByChannel(hit, location, location - FVector(0.0f, 0.0f, 300.0f), ECC_PhysicsBody) ? hit.ImpactPoint : location;
+}
+
+void AElevator::ElectricityOn()
+{
+	if (PathProxys.Num() > 0)
+	{
+		return;
+	}
+	// One link for every pair of floors.
+	const FVector Center = GetPrimitiveComponent()->Bounds.Origin;
+	for (int32 i = 0; i < FloorHeights.Num(); ++i)
+	{
+		for (int32 j = i + 1; j < FloorHeights.Num(); ++j)
+		{
+			if (!FloorDoors.IsValidIndex(j) || !FloorDoors[i] || !FloorDoors[j])
+			{
+				continue;
+			}
+			const FVector Door1 = FloorDoors[i]->GetCenter();
+			const FVector Door2 = FloorDoors[j]->GetCenter();
+			const FVector delta1 = (Door1 - Center).GetSafeNormal2D();
+			const FVector delta2 = (Door2 - Center).GetSafeNormal2D();
+			ANavLinkProxy* pPathProxy = GetWorld()->SpawnActor<ANavLinkProxy>();
+			pPathProxy->SetActorLocation(FVector(Center.X, Center.Y, FloorHeights[i]));
+			pPathProxy->PointLinks[0].Left = CastDown(Door1 + delta1 * 75.0f) - pPathProxy->GetActorLocation();
+			pPathProxy->PointLinks[0].Right = CastDown(Door2 + delta2 * 75.0f) - pPathProxy->GetActorLocation();
+			pPathProxy->PointLinks[0].SetAreaClass(UNavArea_Elevator::StaticClass());
+			PathProxys.Add(pPathProxy);
+			UNavigationSystem::UpdateActorInNavOctree(*pPathProxy);
+		}
+	}
+}
+
+void AElevator::ElectricityOff()
+{
+	for (int32 i = 0; i < PathProxys.Num(); ++i)
+	{
+		if (PathProxys[i])
+		{
+			PathProxys[i]->Destroy();
+		}
+	}
+	PathProxys.Empty();
 }
 
 bool AElevator::IsMoving()
 {
-	return m_nArrived == 0;
+	return state == ES_MOVE;
 }
 
-void AElevator::FillNavLinks()
+bool AElevator::IsOpening()
 {
-	if (m_NavLinks.Num() < 1)
-	{
-		for (int32 i = 0; i < FloorHeights.Num(); i++)
-		{
-			for (int32 j = i + 1; j < FloorHeights.Num(); j++)
-			{
-				const FVector vCenter = GetPrimitiveComponent()->Bounds.GetBox().GetCenter();
-				const FVector vDoor1 = FloorDoors[i]->GetPrimitiveComponent()->Bounds.GetBox().GetCenter();
-				const FVector vDoor2 = FloorDoors[j]->GetPrimitiveComponent()->Bounds.GetBox().GetCenter();
-				FVector vDir1 = vDoor1 - vCenter;
-				vDir1.Z = 0.0f;
-				vDir1.Normalize();
-				FVector vDir2 = vDoor2 - vCenter;
-				vDir2.Z = 0.0f;
-				vDir2.Normalize();
-				// a link in the elevator at the first floor's height
-				ANavLinkProxy* pLink = GetWorld()->SpawnActor<ANavLinkProxy>();
-				pLink->SetActorLocation(FVector(vCenter.X, vCenter.Y, FloorHeights[i]));
-				// its ends: the floor (300 down at most) 75 out of each floor's doors
-				const FVector vLink1 = pLink->GetActorLocation();
-				FVector vLeft = vDoor1 + vDir1 * 75.0f;
-				FHitResult Hit1;
-				if (GetWorld()->LineTraceSingleByChannel(Hit1, vLeft, vLeft - FVector(0.0f, 0.0f, 300.0f), ECC_PhysicsBody))
-				{
-					vLeft = Hit1.ImpactPoint;
-				}
-				pLink->PointLinks[0].Left = vLeft - vLink1;
-				const FVector vLink2 = pLink->GetActorLocation();
-				FVector vRight = vDoor2 + vDir2 * 75.0f;
-				FHitResult Hit2;
-				if (GetWorld()->LineTraceSingleByChannel(Hit2, vRight, vRight - FVector(0.0f, 0.0f, 300.0f), ECC_PhysicsBody))
-				{
-					vRight = Hit2.ImpactPoint;
-				}
-				pLink->PointLinks[0].Right = vRight - vLink2;
-				pLink->PointLinks[0].AreaClass = UNavArea_Elevator::StaticClass();
-				m_NavLinks.Add(pLink);
-				GetWorld()->GetNavigationSystem()->OnActorRegistered(m_NavLinks.Last());
-			}
-		}
-	}
+	return doorsState == EDR_OPENING;
 }
 
-void AElevator::EmptyNavLinks()
+bool AElevator::isClosing()
 {
-	for (int32 i = 0; i < m_NavLinks.Num(); i++)
-	{
-		m_NavLinks[i]->Destroy();
-	}
-	m_NavLinks.SetNum(0);
+	return doorsState == EDR_CLOSING;
 }

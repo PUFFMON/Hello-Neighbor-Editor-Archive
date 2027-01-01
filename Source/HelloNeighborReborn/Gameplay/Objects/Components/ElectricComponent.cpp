@@ -1,148 +1,187 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Components/ElectricComponent.h"
 #include "Gameplay/Objects/Electric.h"
-#include "Gameplay/Objects/Components/HelperComponent.h"
 
 UElectricComponent::UElectricComponent()
 {
-	bWantsBeginPlay = true;
-	PrimaryComponentTick.bCanEverTick = false;
 	m_bGenerator = false;
-	m_bEnabled = true;
-	m_bElectricity = false;
-	m_bBlocked = false;
-	if (GetOwner())
-	{
-		UHelperComponent* pHelper = Cast<AFlatActor>(GetOwner())->GetHelperComponent();
-		pHelper->OnTransformSave.AddUObject(this, &UElectricComponent::OnTransformSave);
-		pHelper->OnTransformSet.AddUObject(this, &UElectricComponent::OnTransformSet);
-		pHelper->OnTransformCheck.AddUObject(this, &UElectricComponent::OnTransformCheck);
-		pHelper->OnWriteState.AddUObject(this, &UElectricComponent::OnWriteState);
-		pHelper->OnReadState.AddUObject(this, &UElectricComponent::OnReadState);
-	}
+	bLocalElectricity = true;
+	m_bHasElectricity = false;
+	m_bBreakElectricity = false;
+	PrimaryComponentTick.bCanEverTick = false;
+}
+
+static UElectricComponent* GetElectric(AActor* pActor)
+{
+	return pActor ? pActor->FindComponentByClass<UElectricComponent>() : nullptr;
 }
 
 void UElectricComponent::BeginPlay()
 {
 	Super::BeginPlay();
-	m_bSavedEnabled[0] = m_bEnabled;
 }
 
-void UElectricComponent::UpdateElectricity()
+void UElectricComponent::ConnectTo(AElectric* pElectricActor)
 {
-	if (m_bGenerator)
+	if (!m_ConnectTo.Contains(pElectricActor))
 	{
-		m_bElectricity = true;
-		return;
-	}
-	m_bElectricity = false;
-	for (AElectric* pElectric : m_ConnectTo)
-	{
-		if (pElectric)
+		GetElectric(pElectricActor)->m_Links.AddUnique(Cast<AElectric>(GetOwner()));
+		m_ConnectTo.AddUnique(pElectricActor);
+		if (GetOwner()->IsActorInitialized())
 		{
-			m_bElectricity |= pElectric->HasElectricity();
+			UpdateConnections();
 		}
 	}
 }
 
-bool UElectricComponent::IsGenerator()
+void UElectricComponent::DisconnectFrom(AElectric* pElectricActor)
+{
+	if (m_ConnectTo.Contains(pElectricActor))
+	{
+		GetElectric(pElectricActor)->m_Links.Remove(Cast<AElectric>(GetOwner()));
+		m_ConnectTo.Remove(pElectricActor);
+		if (GetOwner()->IsActorInitialized())
+		{
+			UpdateConnections();
+		}
+	}
+}
+
+bool UElectricComponent::IsGlobalElectricityExists()
 {
 	if (m_bGenerator)
 	{
 		return true;
 	}
-	for (int32 i = 0; i < m_ConnectTo.Num(); i++)
+	for (int32 i = 0; i < m_ConnectTo.Num(); ++i)
 	{
-		if (m_ConnectTo[i])
+		UElectricComponent* pComponent = GetElectric(m_ConnectTo[i]);
+		if (pComponent && pComponent->bLocalElectricity && pComponent->IsGlobalElectricityExists())
 		{
-			UElectricComponent* pElectric = m_ConnectTo[i]->GetElectricComponent();
-			if (pElectric->m_bEnabled && pElectric->IsGenerator())
-			{
-				return true;
-			}
+			return true;
 		}
 	}
 	return false;
 }
 
-bool UElectricComponent::IsElectricity()
+bool UElectricComponent::IsElectricityExists()
 {
-	return m_bEnabled && IsGenerator();
+	return bLocalElectricity && IsGlobalElectricityExists();
 }
 
-void UElectricComponent::Connect(AElectric* pElectric)
+void UElectricComponent::SetLocalElectricity(bool _localElectricity)
 {
-	if (m_ConnectTo.Find(pElectric) < 0)
+	bLocalElectricity = _localElectricity;
+}
+
+void UElectricComponent::SetLocalElectricityNow(bool _localElectricity)
+{
+	bLocalElectricity = _localElectricity;
+}
+
+#if WITH_EDITOR
+void UElectricComponent::PreEditChange(UProperty* e)
+{
+	if (e)
 	{
-		pElectric->GetElectricComponent()->m_Links.AddUnique(Cast<AElectric>(GetOwner()));
-		m_ConnectTo.AddUnique(pElectric);
-		if (GetOwner()->IsActorInitialized())
+		AElectric* pOwner = Cast<AElectric>(GetOwner());
+		if (e->GetFName() == TEXT("m_ConnectTo"))
 		{
-			UpdateElectricity();
+			for (AElectric* pElectric : m_ConnectTo)
+			{
+				if (pElectric)
+				{
+					GetElectric(pElectric)->m_Links.Remove(pOwner);
+				}
+			}
+		}
+		else if (e->GetFName() == TEXT("m_Links"))
+		{
+			for (AElectric* pElectric : m_Links)
+			{
+				if (pElectric)
+				{
+					GetElectric(pElectric)->m_ConnectTo.Remove(pOwner);
+				}
+			}
 		}
 	}
+	Super::PreEditChange(e);
 }
 
-void UElectricComponent::Disconnect(AElectric* pElectric)
+void UElectricComponent::PostEditChangeProperty(FPropertyChangedEvent& e)
 {
-	if (m_ConnectTo.Find(pElectric) >= 0)
+	if (e.Property)
 	{
-		pElectric->GetElectricComponent()->m_Links.Remove(Cast<AElectric>(GetOwner()));
-		m_ConnectTo.Remove(pElectric);
-		if (GetOwner()->IsActorInitialized())
+		AElectric* pOwner = Cast<AElectric>(GetOwner());
+		if (e.Property->GetFName() == TEXT("m_ConnectTo"))
 		{
-			UpdateElectricity();
+			for (AElectric* pElectric : m_ConnectTo)
+			{
+				if (pElectric)
+				{
+					GetElectric(pElectric)->m_Links.AddUnique(pOwner);
+				}
+			}
+		}
+		else if (e.Property->GetFName() == TEXT("m_Links"))
+		{
+			for (AElectric* pElectric : m_Links)
+			{
+				if (pElectric)
+				{
+					GetElectric(pElectric)->m_ConnectTo.AddUnique(pOwner);
+				}
+			}
 		}
 	}
+	Super::PostEditChangeProperty(e);
+}
+#endif
+
+void UElectricComponent::SetGenerator(bool bGenerator)
+{
+	m_bGenerator = bGenerator;
 }
 
-void UElectricComponent::SetLight(bool bOn)
+bool UElectricComponent::HasElectricity() const
 {
-	m_bEnabled = bOn;
+	return !m_bBreakElectricity && m_bHasElectricity;
 }
 
-void UElectricComponent::SetLightOn(bool bOn)
+void UElectricComponent::BreakElectricity(bool bBreak)
 {
-	m_bEnabled = bOn;
+	m_bBreakElectricity = bBreak;
+	UpdateConnections();
 }
 
-void UElectricComponent::OnTransformCheck(int32 Index, bool* pResult)
+AElectric* UElectricComponent::GetBreakElectricityObject() const
 {
-	if (*pResult)
+	for (AElectric* pElectricActor : m_ConnectTo)
 	{
-		*pResult = m_bSavedEnabled[Index] == m_bEnabled;
+		if (pElectricActor && pElectricActor->IsBreakElectricity())
+		{
+			return pElectricActor;
+		}
 	}
+	return nullptr;
 }
 
-void UElectricComponent::OnTransformSave(int32 Index)
+void UElectricComponent::UpdateConnections()
 {
-	m_bSavedEnabled[Index] = m_bEnabled;
-}
-
-void UElectricComponent::OnTransformSet(int32 Index, bool bInstant)
-{
-	if (bInstant)
+	if (m_bGenerator)
 	{
-		m_bEnabled = m_bSavedEnabled[Index];
+		m_bHasElectricity = true;
+		return;
 	}
-	else
+	m_bHasElectricity = false;
+	for (AElectric* pElectricActor : m_ConnectTo)
 	{
-		m_bEnabled = m_bSavedEnabled[Index];
-	}
-}
-
-void UElectricComponent::OnWriteState(FArchive& Ar)
-{
-	for (int32 i = 0; i < 2; i++)
-	{
-		Ar << m_bSavedEnabled[i];
-	}
-}
-
-void UElectricComponent::OnReadState(FArchive& Ar)
-{
-	for (int32 i = 0; i < 2; i++)
-	{
-		Ar << m_bSavedEnabled[i];
+		if (pElectricActor)
+		{
+			m_bHasElectricity |= pElectricActor->HasElectricity();
+		}
 	}
 }

@@ -1,32 +1,25 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Components/InteractiveComponent.h"
 #include "Gameplay/Objects/FlatActor.h"
 #include "Gameplay/Objects/Components/FlatComponent.h"
-#include "Gameplay/Objects/Components/HelperComponent.h"
 
 UInteractiveComponent::UInteractiveComponent()
 {
-	bWantsBeginPlay = true;
 	PrimaryComponentTick.bCanEverTick = true;
 	Type = EInteractiveType::IT_HandleOnly;
 	bInteract = false;
-	if (GetOwner())
+	if (AFlatActor* pActor = Cast<AFlatActor>(GetOwner()))
 	{
-		UHelperComponent* pHelper = Cast<AFlatActor>(GetOwner())->GetHelperComponent();
-		pHelper->OnTransformSave.AddUObject(this, &UInteractiveComponent::OnTransformSave);
-		pHelper->OnTransformSet.AddUObject(this, &UInteractiveComponent::OnTransformSet);
-		pHelper->OnTransformCheck.AddUObject(this, &UInteractiveComponent::OnTransformCheck);
-		pHelper->OnWriteState.AddUObject(this, &UInteractiveComponent::OnWriteState);
-		pHelper->OnReadState.AddUObject(this, &UInteractiveComponent::OnReadState);
-		Cast<AFlatActor>(GetOwner())->FlatComponent->OnModeSet.AddUObject(this, &UInteractiveComponent::OnChangeMode);
+		pActor->FlatComponent->OnWillChangeModeDelegate.AddUObject(this, &UInteractiveComponent::OnChangeMode);
 	}
 }
 
 void UInteractiveComponent::BeginPlay()
 {
 	Super::BeginPlay();
-	SetIsInteract(nullptr, bInteract);
-	m_bSavedInteract[0] = bInteract;
+	SetInteract(nullptr, bInteract);
 }
 
 void UInteractiveComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -34,101 +27,68 @@ void UInteractiveComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 }
 
-void UInteractiveComponent::SetIsInteract(AActor* pActor, bool bNewInteract)
+void UInteractiveComponent::SetInteract(AActor* pInteractMaker, bool interact)
 {
-	if (bInteract == bNewInteract)
+	if (bInteract == interact)
 	{
 		return;
 	}
-	if (!bNewInteract)
+	if (interact)
 	{
-		bInteract = false;
-		OnInteractEnd.ExecuteIfBound(pActor);
-		return;
-	}
-	EFlatMode Mode = Cast<AFlatActor>(GetOwner())->FlatComponent->Mode;
-	switch (Type)
-	{
-	case EInteractiveType::IT_HandleOnly:
-		if (Mode == EFlatMode::FM_HumanHand || Mode == EFlatMode::FM_SosedHand)
-		{
-			bInteract = true;
-		}
-		break;
-	case EInteractiveType::IT_HandleAndInventory:
-		if (Mode == EFlatMode::FM_HumanHand || Mode == EFlatMode::FM_SosedHand || Mode == EFlatMode::FM_SosedBelt || Mode == EFlatMode::FM_Inventory)
-		{
-			bInteract = true;
-		}
-		break;
-	case EInteractiveType::IT_Independent:
-	case EInteractiveType::IT_PressOnly:
-		bInteract = true;
-		break;
-	}
-	if (bInteract)
-	{
-		OnInteract.ExecuteIfBound(pActor);
-	}
-}
-
-void UInteractiveComponent::OnChangeMode(EFlatMode OldMode, EFlatMode NewMode)
-{
-	if (bInteract)
-	{
+		const EFlatMode mode = GetFlatActor()->FlatComponent->Mode;
 		switch (Type)
 		{
 		case EInteractiveType::IT_HandleOnly:
-		case EInteractiveType::IT_PressOnly:
-			if (NewMode == EFlatMode::FM_HumanHand || NewMode == EFlatMode::FM_SosedHand)
-			{
-				return;
-			}
+			bInteract = mode == EFlatMode::FM_HumanHand || mode == EFlatMode::FM_SosedHand;
 			break;
 		case EInteractiveType::IT_HandleAndInventory:
-			if (NewMode == EFlatMode::FM_HumanHand || NewMode == EFlatMode::FM_SosedHand || NewMode == EFlatMode::FM_SosedBelt || NewMode == EFlatMode::FM_Inventory)
-			{
-				return;
-			}
+			bInteract = mode == EFlatMode::FM_HumanHand || mode == EFlatMode::FM_SosedHand || mode == EFlatMode::FM_Inventory;
 			break;
-		default:
-			return;
+		case EInteractiveType::IT_Independent:
+		case EInteractiveType::IT_PressOnly:
+			bInteract = true;
+			break;
 		}
+		if (bInteract)
+		{
+			OnInteractBeginDelegate.ExecuteIfBound(pInteractMaker);
+		}
+	}
+	else
+	{
 		bInteract = false;
-		OnInteractEnd.ExecuteIfBound(nullptr);
+		OnInteractEndDelegate.ExecuteIfBound(pInteractMaker);
 	}
 }
 
-void UInteractiveComponent::OnTransformCheck(int32 Index, bool* pResult)
+AFlatActor* UInteractiveComponent::GetFlatActor()
 {
-	if (*pResult)
+	return Cast<AFlatActor>(GetOwner());
+}
+
+void UInteractiveComponent::OnChangeMode(EFlatMode oldMode, EFlatMode newMode)
+{
+	if (!bInteract)
 	{
-		*pResult = m_bSavedInteract[Index] == bInteract;
+		return;
 	}
-}
-
-void UInteractiveComponent::OnTransformSave(int32 Index)
-{
-	m_bSavedInteract[Index] = bInteract;
-}
-
-void UInteractiveComponent::OnTransformSet(int32 Index, bool bInstant)
-{
-	SetIsInteract(nullptr, m_bSavedInteract[Index]);
-}
-
-void UInteractiveComponent::OnWriteState(FArchive& Ar)
-{
-	for (int32 i = 0; i < 2; i++)
+	const bool bInHand = newMode == EFlatMode::FM_HumanHand || newMode == EFlatMode::FM_SosedHand;
+	bool bStop = false;
+	switch (Type)
 	{
-		Ar << m_bSavedInteract[i];
+	case EInteractiveType::IT_HandleOnly:
+	case EInteractiveType::IT_PressOnly:
+		bStop = !bInHand;
+		break;
+	case EInteractiveType::IT_HandleAndInventory:
+		bStop = !bInHand && newMode != EFlatMode::FM_Inventory;
+		break;
+	default:
+		break;
 	}
-}
-
-void UInteractiveComponent::OnReadState(FArchive& Ar)
-{
-	for (int32 i = 0; i < 2; i++)
+	if (bStop)
 	{
-		Ar << m_bSavedInteract[i];
+		bInteract = false;
+		OnInteractEndDelegate.ExecuteIfBound(nullptr);
 	}
 }

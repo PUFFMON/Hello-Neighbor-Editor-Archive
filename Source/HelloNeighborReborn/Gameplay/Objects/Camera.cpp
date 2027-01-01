@@ -1,9 +1,10 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Camera.h"
+#include "Framework/Util.h"
 #include "Gameplay/Human/Human.h"
 #include "Gameplay/Objects/Components/ElectricComponent.h"
-#include "Gameplay/Objects/Components/FlatComponent.h"
-#include "Gameplay/Objects/Components/HelperComponent.h"
 
 ACamera::ACamera()
 {
@@ -12,91 +13,45 @@ ACamera::ACamera()
 	StaticMeshComponent->SetCanEverAffectNavigation(false);
 	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Ignore);
 	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
-	HelperComponent->OnTransformSave.AddUObject(this, &ACamera::OnTransformSave);
-	HelperComponent->OnTransformSet.AddUObject(this, &ACamera::OnTransformSet);
-	HelperComponent->OnTransformCheck.AddUObject(this, &ACamera::OnTransformCheck);
-	HelperComponent->OnWriteState.AddUObject(this, &ACamera::OnWriteState);
-	HelperComponent->OnReadState.AddUObject(this, &ACamera::OnReadState);
 	SmokeComponent = CreateDefaultSubobject<UParticleSystemComponent>(TEXT("SmokeComponent"));
 	SmokeComponent->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
 	FlatComponent->Type = EFlatType::FT_Physic;
-	FlatComponent->OnFlatHit.AddUObject(this, &ACamera::OnHit);
-	FlatComponent->OnModeChanged.AddUObject(this, &ACamera::OnChangeMode);
-	m_bPowered = true;
+	FlatComponent->OnHitDelegate.AddUObject(this, &ACamera::OnHit);
+	FlatComponent->OnChangeModeDelegate.AddUObject(this, &ACamera::OnChangeMode);
 }
 
 void ACamera::BeginPlay()
 {
-	AFlatActor::BeginPlay();
-	m_eState = CS_Idle;
-	UpdateState();
-	OnTransformSave(0);
-	m_bPowered = true;
-	UpdateState();
+	Super::BeginPlay();
+	pHuman = AHuman::FindHuman();
+	state = ES_UNGUARDED;
+	UpdateIndicator();
+	SetAcceptable(true);
 }
 
-void ACamera::Tick(float DeltaSeconds)
+void ACamera::SetAcceptable(bool _acceptable)
 {
-	AFlatActor::Tick(DeltaSeconds);
-	if (StaticMeshComponent->GetMaterial(1) == MaterialOn)
+	acceptable = _acceptable;
+	UpdateIndicator();
+}
+
+void ACamera::OnHit(AActor* pActor, const FVector& normalImpulse, const FHitResult& hit)
+{
+	AFlatActor* pFlat = Cast<AFlatActor>(pActor);
+	if (pFlat && pFlat->FlatComponent->Type == EFlatType::FT_Physic && state != ES_CRACKED)
 	{
-		FVector EyeLocation = GetPrimitiveComponent()->Bounds.GetBox().GetCenter() + m_vDirection * 25.0f;
-		m_fTimer += DeltaSeconds;
-		if (m_fTimer >= 0.14f)
-		{
-			m_fTimer = fmodf(m_fTimer, 0.14f);
-			if (!m_pHuman)
-			{
-				m_pHuman = AHuman::FindHuman();
-				if (!m_pHuman)
-				{
-					return;
-				}
-			}
-			TArray<AActor*> Ignore;
-			Ignore.Add(this);
-			if (m_pHuman->CalcVisibility(EyeLocation, m_vDirection, 2000.0f, 90.0f, 90.0f, Ignore) <= 0.5f)
-			{
-				m_bSeeHuman = false;
-			}
-			else if (!m_bSeeHuman)
-			{
-				m_bSeeHuman = true;
-				PlaySound(Sound, true, true, m_pHuman->GetActorLocation());
-			}
-		}
+		Crack();
 	}
 }
 
-void ACamera::Hang(const FVector& Direction)
+void ACamera::UpdateIndicator()
 {
-	m_vDirection = Direction;
-	m_vDirection.Z = -0.2f;
-	m_vDirection.Normalize();
-	m_bSeeHuman = false;
-	m_fTimer = FMath::FRand() * 0.14f;
-	SetActorRotation(FRotator(0.0f, m_vDirection.ToOrientationRotator().Yaw - 90.0f, 0.0f));
-	FlatComponent->SetMode(EFlatMode::FM_Fixed);
-	m_eState = CS_Hung;
-	ElectricComponent->m_bEnabled = true;
-	UpdateState();
-}
-
-void ACamera::HangTo(const FVector& Point)
-{
-	Hang((Point - GetActorLocation()).GetSafeNormal());
-}
-
-void ACamera::UpdateState()
-{
-	if (!MaterialOn)
+	Prepare();
+	const bool bElectricity = ElectricComponent->IsElectricityExists();
+	StaticMeshComponent->SetMaterial(1, bElectricity && state == ES_GUARDED && acceptable ? MaterialOn : MaterialOff);
+	if (bElectricity && state == ES_CRACKED)
 	{
-		MaterialOn = StaticMeshComponent->GetMaterial(1);
-	}
-	StaticMeshComponent->SetMaterial(1, ElectricComponent->m_bEnabled && ElectricComponent->IsGenerator() && m_eState == CS_Hung && m_bPowered ? MaterialOn : MaterialOff);
-	if (ElectricComponent->m_bEnabled && ElectricComponent->IsGenerator() && m_eState == CS_Broken)
-	{
-		SmokeComponent->Activate();
+		SmokeComponent->Activate(false);
 	}
 	else
 	{
@@ -104,73 +59,94 @@ void ACamera::UpdateState()
 	}
 }
 
-void ACamera::OnHit(AActor* pOther, const FVector& NormalImpulse, const FHitResult& Hit)
+void ACamera::Prepare()
 {
-	AFlatActor* pFlat = Cast<AFlatActor>(pOther);
-	if (pFlat && pFlat->FlatComponent->Type == EFlatType::FT_Physic && m_eState != CS_Broken)
+	if (!MaterialOn)
 	{
-		m_eState = CS_Broken;
-		UpdateState();
+		MaterialOn = StaticMeshComponent->GetMaterial(1);
 	}
 }
 
-void ACamera::OnChangeMode(EFlatMode OldMode, EFlatMode NewMode)
+void ACamera::Tick(float DeltaTime)
 {
-	if (HasElectricity() && NewMode != EFlatMode::FM_Fixed)
+	Super::Tick(DeltaTime);
+	if (StaticMeshComponent->GetMaterial(1) != MaterialOn)
 	{
-		ElectricComponent->m_bEnabled = false;
+		return;
 	}
-}
-
-void ACamera::OnTransformCheck(int32 Index, bool* pResult)
-{
-	if (*pResult)
+	checkTime += DeltaTime;
+	if (checkTime < 0.14f)
 	{
-		*pResult = m_eSavedState[Index] == m_eState && m_vSavedDirection[Index] == m_vDirection;
+		return;
 	}
-}
-
-void ACamera::OnTransformSave(int32 Index)
-{
-	m_eSavedState[Index] = m_eState;
-	m_vSavedDirection[Index] = m_vDirection;
-}
-
-void ACamera::OnTransformSet(int32 Index, bool bInstant)
-{
-	if (m_eSavedState[Index] == CS_Hung)
+	checkTime = FMath::Fmod(checkTime, 0.14f);
+	if (!pHuman)
 	{
-		Hang(m_vSavedDirection[Index]);
+		pHuman = AHuman::FindHuman();
 	}
-	else if (m_eSavedState[Index] == CS_Idle)
+	if (!pHuman)
 	{
-		m_eState = CS_Idle;
-		UpdateState();
+		return;
+	}
+	const FVector viewPoint = GetCenter() + direction * 25.0f;
+	TArray<AActor*> ignoredActors;
+	ignoredActors.Add(this);
+	if (pHuman->CalcVisibled(viewPoint, direction, 2000.0f, 90.0f, 90.0f, &ignoredActors) > 0.5f)
+	{
+		if (!detected)
+		{
+			detected = true;
+			PlaySound(Sound, true, true, pHuman->GetActorLocation());
+		}
 	}
 	else
 	{
-		m_eState = CS_Broken;
-		UpdateState();
+		detected = false;
 	}
 }
 
-void ACamera::OnWriteState(FArchive& Ar)
+void ACamera::GuardPoint(const FVector& targetPoint)
 {
-	for (int32 i = 0; i < 2; i++)
-	{
-		int32 State = m_eSavedState[i];
-		Ar << State;
-		Ar << m_vSavedDirection[i];
-	}
+	GuardDirection((targetPoint - GetActorLocation()).GetSafeNormal());
 }
 
-void ACamera::OnReadState(FArchive& Ar)
+void ACamera::GuardDirection(const FVector& _direction)
 {
-	for (int32 i = 0; i < 2; i++)
+	direction = _direction;
+	direction.Z = -0.2f;
+	checkTime = RandFloat(0.14f);
+	FRotator rotation = direction.Rotation();
+	rotation.Roll = 0.0f;
+	rotation.Pitch = 0.0f;
+	rotation.Yaw -= 90.0f;
+	SetActorRotation(rotation);
+	Reguard();
+}
+
+void ACamera::Crack()
+{
+	state = ES_CRACKED;
+	UpdateIndicator();
+}
+
+void ACamera::Reguard()
+{
+	FlatComponent->SetMode(EFlatMode::FM_Fixed);
+	state = ES_GUARDED;
+	ElectricComponent->SetLocalElectricity(true);
+	UpdateIndicator();
+}
+
+void ACamera::Unguard()
+{
+	state = ES_UNGUARDED;
+	UpdateIndicator();
+}
+
+void ACamera::OnChangeMode(EFlatMode oldMode, EFlatMode newMode)
+{
+	if (ElectricComponent->HasElectricity() && newMode != EFlatMode::FM_Fixed)
 	{
-		int32 State;
-		Ar << State;
-		m_eSavedState[i] = (ECameraState)State;
-		Ar << m_vSavedDirection[i];
+		ElectricComponent->SetLocalElectricity(false);
 	}
 }

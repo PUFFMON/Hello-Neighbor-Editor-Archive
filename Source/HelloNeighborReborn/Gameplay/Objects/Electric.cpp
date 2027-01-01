@@ -1,9 +1,12 @@
+// Rebuilt from Hello Neighbor Alpha 4. Not the original source.
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Electric.h"
+#include "Gameplay/Objects/Bulb.h"
 #include "Gameplay/Objects/Components/ElectricComponent.h"
 
 AElectric::AElectric()
-	: m_bByHuman(false)
+	: m_bHumanChangeState(false)
 {
 	ElectricComponent = CreateDefaultSubobject<UElectricComponent>(TEXT("ElectricComponent"));
 }
@@ -13,107 +16,113 @@ void AElectric::BeginPlay()
 	Super::BeginPlay();
 }
 
-void AElectric::Tick(float DeltaSeconds)
-{
-	Super::Tick(DeltaSeconds);
-}
-
 void AElectric::RefreshGameData()
 {
 	Super::RefreshGameData();
-	m_bByHuman = false;
+	m_bHumanChangeState = false;
 }
 
-void AElectric::PostBeginPlay()
+bool AElectric::FindChangeBulbs(TArray<ABulb*>& ListBulbs)
 {
-	if (IsGenerator())
+	for (AElectric* pObject : ElectricComponent->m_Links)
 	{
-		ChangeConnection();
+		if (pObject && pObject->GetElectricComponent()->IsGlobalElectricityExists())
+		{
+			if (ABulb* pBulb = Cast<ABulb>(pObject))
+			{
+				ListBulbs.Add(pBulb);
+			}
+			pObject->FindChangeBulbs(ListBulbs);
+		}
 	}
+	return false;
+}
+
+AFlatActor* AElectric::FindChangeActor() const
+{
+	for (AElectric* pObject : ElectricComponent->m_ConnectTo)
+	{
+		if (pObject)
+		{
+			if (pObject->IsChangeState())
+			{
+				return pObject;
+			}
+			if (AFlatActor* pObj = pObject->FindChangeActor())
+			{
+				return pObj;
+			}
+		}
+	}
+	return nullptr;
+}
+
+AFlatActor* AElectric::FindHumanChangeActor() const
+{
+	for (AElectric* pObject : ElectricComponent->m_ConnectTo)
+	{
+		if (pObject)
+		{
+			if (pObject->IsHumanChangeState())
+			{
+				return pObject;
+			}
+			if (AFlatActor* pObj = pObject->FindHumanChangeActor())
+			{
+				return pObj;
+			}
+		}
+	}
+	return nullptr;
 }
 
 void AElectric::ChangeConnection()
 {
-	ElectricComponent->UpdateElectricity();
+	ElectricComponent->UpdateConnections();
 	OnChangeConnection();
-	for (AElectric* pElectric : ElectricComponent->m_Links)
+	for (AElectric* pElectricActor : ElectricComponent->m_Links)
 	{
-		if (pElectric)
+		if (pElectricActor)
 		{
-			pElectric->ChangeConnection();
+			pElectricActor->ChangeConnection();
 		}
 	}
 }
 
-void AElectric::BlockElectricity(bool bBlock)
+void AElectric::ConnectTo(AElectric* pElectricActor)
 {
-	ElectricComponent->m_bBlocked = bBlock;
-	ElectricComponent->UpdateElectricity();
-}
-
-void AElectric::Connect(AElectric* pElectric)
-{
-	if (pElectric)
+	if (pElectricActor)
 	{
-		ElectricComponent->Connect(pElectric);
+		ElectricComponent->ConnectTo(pElectricActor);
 	}
 }
 
-AElectric* AElectric::FindChanged()
+void AElectric::DisconnectFrom(AElectric* pElectricActor)
 {
-	for (AElectric* pElectric : ElectricComponent->m_ConnectTo)
+	if (pElectricActor)
 	{
-		if (pElectric)
-		{
-			if (pElectric->m_nChangeStates != 0)
-			{
-				return pElectric;
-			}
-			AElectric* pChanged = pElectric->FindChanged();
-			if (pChanged)
-			{
-				return pChanged;
-			}
-		}
+		ElectricComponent->DisconnectFrom(pElectricActor);
 	}
-	return nullptr;
 }
 
-AElectric* AElectric::FindBlocked()
+void AElectric::BreakElectricity(bool bBreak)
 {
-	for (AElectric* pElectric : ElectricComponent->m_ConnectTo)
-	{
-		if (pElectric && pElectric->ElectricComponent->m_bBlocked)
-		{
-			return pElectric;
-		}
-	}
-	return nullptr;
+	ElectricComponent->BreakElectricity(bBreak);
 }
 
-AElectric* AElectric::FindNotifier()
+bool AElectric::IsBreakElectricity() const
 {
-	for (AElectric* pElectric : ElectricComponent->m_ConnectTo)
-	{
-		if (pElectric)
-		{
-			if (pElectric->m_bByHuman)
-			{
-				return pElectric;
-			}
-			AElectric* pNotifier = pElectric->FindNotifier();
-			if (pNotifier)
-			{
-				return pNotifier;
-			}
-		}
-	}
-	return nullptr;
+	return ElectricComponent->IsBreakElectricity();
 }
 
-bool AElectric::HasElectricity() const
+AElectric* AElectric::GetBreakElectricityObject() const
 {
-	return !ElectricComponent->m_bBlocked && ElectricComponent->m_bElectricity;
+	return ElectricComponent->GetBreakElectricityObject();
+}
+
+void AElectric::UpdateConnections()
+{
+	ElectricComponent->UpdateConnections();
 }
 
 bool AElectric::IsGenerator() const
@@ -123,5 +132,23 @@ bool AElectric::IsGenerator() const
 
 void AElectric::SetGenerator(bool Generator)
 {
-	ElectricComponent->m_bGenerator = Generator;
+	ElectricComponent->SetGenerator(Generator);
+}
+
+bool AElectric::HasElectricity() const
+{
+	return ElectricComponent->HasElectricity();
+}
+
+void AElectric::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+}
+
+void AElectric::PostBeginPlay()
+{
+	if (ElectricComponent->m_bGenerator)
+	{
+		ChangeConnection();
+	}
 }
