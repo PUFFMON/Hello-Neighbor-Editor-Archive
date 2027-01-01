@@ -1,70 +1,48 @@
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Flashlight.h"
 #include "Gameplay/Human/Human.h"
-#include "Gameplay/Sosed/Sosed.h"
-#include "Gameplay/Objects/Components/FlashlightComponent.h"
 #include "Gameplay/Objects/Components/FlatComponent.h"
 #include "Gameplay/Objects/Components/InteractiveComponent.h"
-#include "Components/SpotLightComponent.h"
 
 AFlashlight::AFlashlight()
 {
-	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticMeshComponent"));
-	RootComponent = StaticMeshComponent;
-	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Ignore);
-	StaticMeshComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
-	StaticMeshComponent->SetCollisionResponseToChannel(ECC_GameTraceChannel3, ECR_Ignore);
 	StaticMeshComponent->SetCanEverAffectNavigation(false);
-	SpotLightComponent = CreateDefaultSubobject<USpotLightComponent>(TEXT("SpotLightComponent"));
-	SpotLightComponent->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
-	SpotLightComponent->SetVisibility(false);
+	SpotlightComponent = CreateDefaultSubobject<USpotLightComponent>(TEXT("SpotlightComponent"));
+	SpotlightComponent->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
+	SpotlightComponent->SetVisibility(false);
 	InteractiveComponent = CreateDefaultSubobject<UInteractiveComponent>(TEXT("InteractiveComponent"));
 	InteractiveComponent->OnInteract.BindUObject(this, &AFlashlight::OnInteractChanged);
 	InteractiveComponent->OnInteractEnd.BindUObject(this, &AFlashlight::OnInteractChanged);
 	InteractiveComponent->Type = EInteractiveType::IT_Independent;
-	FlatComponent->OnModeChanged.AddUObject(this, &AFlashlight::OnModeChanged);
+	FlatComponent->Type = EFlatType::FT_Physic;
+	SetTumblerState(ETumblerState::TUMBLER_OFF);
+	m_Points.SetNum(3);
 }
 
-bool AFlashlight::IsOn() const
+void AFlashlight::Tick(float DeltaSeconds)
 {
-	return InteractiveComponent && InteractiveComponent->bInteract;
-}
-
-FVector AFlashlight::GetBeamLocation() const
-{
-	return SpotLightComponent->GetComponentLocation();
+	Super::Tick(DeltaSeconds);
+	if (m_eState == ETumblerState::TUMBLER_ON)
+	{
+		FCollisionQueryParams Params;
+		Params.AddIgnoredActor(this);
+		const FVector vStart = SpotlightComponent->GetComponentLocation();
+		const FVector vDirection = SpotlightComponent->GetComponentRotation().Vector();
+		FVector vEnd = vStart + vDirection * SpotlightComponent->AttenuationRadius;
+		FHitResult Hit;
+		if (GetWorld()->LineTraceSingleByChannel(Hit, vStart, vEnd, ECC_PhysicsBody, Params))
+		{
+			vEnd = Hit.ImpactPoint;
+		}
+		for (int32 i = 0; i < m_Points.Num(); i++)
+		{
+			m_Points[i] = vStart + vDirection * ((float)(i + 1) * (vStart - vEnd).Size() * (1.0f / (float)m_Points.Num()));
+		}
+	}
 }
 
 void AFlashlight::OnInteractChanged(AActor* pActor)
 {
-	const bool bBySosed = pActor && pActor->IsA(ASosed::StaticClass());
-	PlaySound(IsOn() ? SwitchOnSound : SwitchOffSound, true, !bBySosed, GetActorLocation());
-	UpdateLights(FlatComponent->Mode);
-}
-
-void AFlashlight::OnModeChanged(EFlatMode OldMode, EFlatMode NewMode)
-{
-	UpdateLights(NewMode);
-}
-
-void AFlashlight::UpdateLights(EFlatMode Mode)
-{
-	AHuman* pHuman = AHuman::FindHuman();
-	UFlashlightComponent* pHand = pHuman ? pHuman->FlashlightComponent : nullptr;
-	if (IsOn() && Mode == EFlatMode::FM_HumanHand)
-	{
-		if (pHand)
-		{
-			pHand->SetVisibility(true);
-		}
-		SpotLightComponent->SetVisibility(false);
-		StaticMeshComponent->SetHiddenInGame(true);
-		return;
-	}
-	if (pHand)
-	{
-		pHand->SetVisibility(false);
-	}
-	SpotLightComponent->SetVisibility(IsOn());
-	StaticMeshComponent->SetHiddenInGame(false);
+	m_bByHuman = Cast<AHuman>(pActor) != nullptr;
+	OnEventAction(pActor, nullptr);
 }

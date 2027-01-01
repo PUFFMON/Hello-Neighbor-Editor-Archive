@@ -10,6 +10,7 @@
 #include "Gameplay/Objects/Switcher.h"
 #include "Gameplay/Objects/Components/ElectricComponent.h"
 #include "Gameplay/Sosed/SosedPathFollowingComponent.h"
+#include "Gameplay/Sosed/Behaviors/BehCleanObject.h"
 #include "Gameplay/Sosed/Behaviors/BehDoor.h"
 #include "Gameplay/Sosed/Behaviors/BehElevator.h"
 #include "Gameplay/Sosed/Behaviors/BehJump.h"
@@ -22,7 +23,6 @@ UBehMove::UBehMove()
 	, m_nLastSegment(0)
 	, m_nBackSegments(0)
 	, m_bNoForced(false)
-	, m_bHouseRoute(false)
 {
 	m_strName = TEXT("BehMove");
 	m_eClassType = BEH_MOVE;
@@ -30,11 +30,6 @@ UBehMove::UBehMove()
 
 void UBehMove::OnStart()
 {
-	ADoor* TargetDoor = Cast<ADoor>(m_pTarget);
-	if (TargetDoor && !TargetDoor->CanNeighborUse()) { m_eExitCode = FAILED_CODE; return; }
-	for (UBehavior* Parent = m_pParent; Parent; Parent = Parent->m_pParent)
-		if (Parent->GetClassType() == BEH_HOUSEWORK) m_bHouseRoute = true;
-	if (IsValid(m_pPathFollowing)) m_pPathFollowing->OnMoveSegment.Remove(m_hSegment);
 	m_pSosed->ResetAnimation();
 	m_nLastSegment = 0;
 	m_pMechanic = NULL;
@@ -42,8 +37,8 @@ void UBehMove::OnStart()
 	UPathFollowingComponent* pPathFollowing = NULL;
 	m_pSosed->GetController()->InitNavigationControl(pPathFollowing);
 	m_pPathFollowing = Cast<USosedPathFollowingComponent>(pPathFollowing);
-	if (!m_pPathFollowing) { m_eExitCode = FAILED_CODE; return; }
 	m_hSegment = m_pPathFollowing->OnMoveSegment.AddUObject(this, &UBehMove::OnSegment);
+	// in an elevator?
 	AElevator* pElevator = NULL;
 	for (TGameObjectIterator<AElevator> It; It; ++It)
 	{
@@ -58,6 +53,8 @@ void UBehMove::OnStart()
 		MoveLow(0);
 		return;
 	}
+	// in the elevator: out at the floor (the outer doors) nearest in height to where he goes (a target: the center of
+	// its bounds)
 	AOutDoors* pNearest = NULL;
 	float fNearest = 0.0f;
 	for (TGameObjectIterator<AOutDoors> It; It; ++It)
@@ -80,6 +77,8 @@ void UBehMove::OnStart()
 			}
 		}
 	}
+	// the floor in front of those doors, out of the cabin: 500 below the point 200 out from their center (where the
+	// elevator behavior takes him)
 	FVector vDirection = pNearest->GetActorLocation() - pElevator->GetActorLocation();
 	vDirection.Z = 0.0f;
 	vDirection.Normalize();
@@ -98,9 +97,10 @@ void UBehMove::OnStart()
 	}
 }
 
+// Walks to where he goes with the query filter of a mode (0 static, 1 dynamic, 2 through everything, 3 with the traps,
+// 4 through everything, reaching the place not needed): the state tells the mode
 void UBehMove::MoveLow(uint8 nMode)
 {
-	if (m_bHouseRoute && nMode != 0) { m_eExitCode = FAILED_CODE; return; }
 	m_nBackSegments = 0;
 	check(m_pSosed->GetBehavior()->GetClassType() != BEH_MOVELOW);
 	UBehMoveLow* pBehavior = CreateBehavior<UBehMoveLow>(this);
@@ -134,11 +134,11 @@ void UBehMove::MoveLow(uint8 nMode)
 	}
 	pBehavior->m_bNoForced = m_bNoForced;
 	pBehavior->m_nFilter = nMode;
-	if (m_bHouseRoute) { pBehavior->m_nFilter = 5; }
 }
 
 void UBehMove::OnTick(float DeltaTime)
 {
+	// more than a second with no child: failed
 	m_fTime += DeltaTime;
 	if (m_fTime > 1.0f)
 	{
@@ -146,23 +146,21 @@ void UBehMove::OnTick(float DeltaTime)
 	}
 }
 
-bool UBehMove::OnHit(AActor* pActor)
-{
-	ADoor* Door = Cast<ADoor>(pActor);
-	const FVector Goal = m_pTarget ? m_pTarget->GetActorLocation() : m_vLocation;
-	const bool CrossesDoor = Door && Door->CheckFront(m_pSosed->GetActorLocation()) != Door->CheckFront(Goal);
-	if (Door && m_eExitCode == UNKNOWN_CODE && m_nState >= 6 && m_nState <= 10 &&
-		Door->CanNeighborUse() && Door->m_fBlockTime <= 0.0f && CrossesDoor)
-	{
-		m_pDoor = Door;
-		m_nState = 54;
-		m_pSosed->GetController()->StopMovement();
-		InsertBehavior<UBehDoor>(this, this)->m_pDoor = Door;
-		return true;
-	}
-	return false;
-}
-
+// What the child behaviors leave him to do (a child broken off changes nothing):
+//   6  walked with the static filter: there, else with the dynamic filter (7)
+//   7  walked with the dynamic filter: there, else with the traps (8)
+//   8  walked with the traps: there, else through everything (9)
+//   9  walked through everything: there, else once more, reaching the place not needed (10)
+//   10 walked the last time: a door at him is opened (54), else failed
+//   47 out of a trap (set by UBehAttack): the move fails, and a walk with the static filter starts all the same, as
+//      after a door or a jump (the parent gets the failure when the walk returns)
+//   11 at the switcher of a mechanic (the static filter): used (13), else once more with the dynamic filter (12) unless
+//      he went to that switcher already (failed then)
+//   12 at the switcher again: used (13), else failed
+//   13 a switcher used or the way cleared, 14 a window jumped through, 15 the elevator left: on with the static
+//      filter (6)
+//   54 a door passed: when it failed, its link is blocked for 30 seconds, a locked one fails the move; else on with the
+//      static filter (6)
 void UBehMove::OnReturn(EExitCode eExitCode)
 {
 	if (eExitCode == BREAK_CODE)
@@ -182,7 +180,7 @@ void UBehMove::OnReturn(EExitCode eExitCode)
 	case 7:
 		if (eExitCode != SUCCESS_CODE)
 		{
-			m_eExitCode = FAILED_CODE;
+			MoveLow(3);
 			return;
 		}
 		break;
@@ -219,6 +217,8 @@ void UBehMove::OnReturn(EExitCode eExitCode)
 		}
 		return;
 	case 11:
+		// used: the action on the switcher (UBehAction), then the walk goes on (13)
+		// not reached: once more with the dynamic filter, the switcher remembered (m_Switchers)
 		if (eExitCode == SUCCESS_CODE)
 		{
 			TakeSwitcher();
@@ -252,6 +252,7 @@ void UBehMove::OnReturn(EExitCode eExitCode)
 		m_eExitCode = FAILED_CODE;
 		return;
 	case 47:
+		// a jump out, the attack speed and the animation blueprint back
 		m_pSosed->Jump();
 		m_pSosed->SetSpeed(m_pSosed->m_eAttackSpeed);
 		m_pSosed->ResetAnimation();
@@ -261,22 +262,13 @@ void UBehMove::OnReturn(EExitCode eExitCode)
 	case 13:
 	case 14:
 	case 15:
+		// whatever the child's code: on with the static filter
 		MoveLow(0);
 		return;
 	case 54:
-		if (eExitCode == SUCCESS_CODE && !m_pTarget &&
-			(m_pSosed->GetActorLocation() - m_vLocation).Size2D() < 10.0f &&
-			FMath::Abs(m_pSosed->GetActorLocation().Z - m_vLocation.Z) <= m_pSosed->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 10.0f)
-		{
-			m_pDoor = nullptr;
-			m_eExitCode = SUCCESS_CODE;
-			return;
-		}
 		if (eExitCode == FAILED_CODE)
 		{
-			const bool bChase = m_pSosed->GetState() == ENeighborState::NS_ATTACK || m_pSosed->GetState() == ENeighborState::NS_HUNT;
-			if (bChase && !m_pDoor->IsLock() && m_pDoor->CanNeighborUse()) { m_pDoor->SetDoorState(EDoorState::DS_OPENING, m_pSosed, 0.0f); m_pDoor->SetBlockTime(1.0f); m_pDoor = NULL; MoveLow(0); return; }
-			m_pDoor->SetBlockTime(bChase ? 3.0f : 8.0f);
+			m_pDoor->SetBlockTime(30.0f);
 			if (m_pDoor->IsLock())
 			{
 				m_pDoor = NULL;
@@ -290,6 +282,7 @@ void UBehMove::OnReturn(EExitCode eExitCode)
 	default:
 		return;
 	}
+	// there
 	if (m_fYaw < 360.0f)
 	{
 		m_pSosed->SetAngle(m_fYaw);
@@ -304,10 +297,12 @@ void UBehMove::OnDestroy()
 		m_pPathFollowing->OnMoveSegment.Remove(m_hSegment);
 	}
 	m_pSosed->GetController()->StopMovement();
+	// attacking: turned to the player
 	if (m_pSosed->GetState() == ENeighborState::NS_ATTACK)
 	{
 		m_pSosed->RotateTo(GetHuman()->GetActorLocation());
 	}
+	// failed: a movable object under his feet (he may be stuck on it) flies off, a chair goes off its door
 	if (m_eExitCode == FAILED_CODE)
 	{
 		FCollisionQueryParams Params;
@@ -320,9 +315,9 @@ void UBehMove::OnDestroy()
 			if (pObject && Hit.GetComponent()->Mobility == EComponentMobility::Movable)
 			{
 				AChair* pChair = Cast<AChair>(pObject);
-				if (pChair && pChair->Door)
+				if (pChair && pChair->m_pDoor)
 				{
-					pChair->Door->SetBlockChair(nullptr);
+					pChair->m_pDoor->SetBlockChair(nullptr);
 				}
 				const FVector vDirection = pObject->GetPrimitiveComponent()->Bounds.GetBox().GetCenter() + FVector(0.1f, 0.0f, 1.0f);
 				pObject->GetPrimitiveComponent()->SetPhysicsLinearVelocity(vDirection.GetSafeNormal() * 1000.0f);
@@ -332,9 +327,9 @@ void UBehMove::OnDestroy()
 	}
 }
 
+// Another target: what runs for the old one is broken off, it starts over
 void UBehMove::SetTarget(AActor* pTarget)
 {
-	if (m_pTarget == pTarget) return;
 	m_pTarget = pTarget;
 	if (m_bStarted)
 	{
@@ -343,6 +338,8 @@ void UBehMove::SetTarget(AActor* pTarget)
 	}
 }
 
+// A path segment starts: the elevator, a window or a door at its start, a mechanic at one of the next points (the
+// doors and the mechanics not with the static filter). Back along the path for the 8th time: the way is cleared.
 void UBehMove::OnSegment(int32 index, FNavPathSharedPtr& Path)
 {
 	if (m_eExitCode != UNKNOWN_CODE || !Path.IsValid())
@@ -354,12 +351,17 @@ void UBehMove::OnSegment(int32 index, FNavPathSharedPtr& Path)
 		m_nBackSegments = 0;
 		m_nLastSegment = index;
 		m_pSosed->GetController()->StopMovement();
+		if (m_eExitCode == UNKNOWN_CODE)
+		{
+			InsertBehavior<UBehCleanObject>(this, this);
+			m_nState = 13;
+		}
 		return;
 	}
 	TArray<FNavPathPoint>& PathPoint = Path->GetPathPoints();
 	int32 nSize = PathPoint.Num();
-	if (!PathPoint.IsValidIndex(index)) return;
 	m_nLastSegment = index;
+	// the elevator
 	if (m_nState != 15 && (FNavMeshNodeFlags(PathPoint[index].Flags).AreaFlags & (1 << ENavAreaFlag::Elevator)))
 	{
 		check(index + 1 < nSize);
@@ -369,6 +371,7 @@ void UBehMove::OnSegment(int32 index, FNavPathSharedPtr& Path)
 		m_nState = 15;
 		return;
 	}
+	// a window to jump through
 	if (m_nState != 14 && ((FNavMeshNodeFlags(PathPoint[index].Flags).AreaFlags & (1 << ENavAreaFlag::Window)) || (FNavMeshNodeFlags(PathPoint[index].Flags).AreaFlags & (1 << ENavAreaFlag::WindowLong))))
 	{
 		check(index + 1 < nSize);
@@ -378,8 +381,14 @@ void UBehMove::OnSegment(int32 index, FNavPathSharedPtr& Path)
 		m_nState = 14;
 		return;
 	}
-	if ((m_nState >= 6 && m_nState <= 10) || m_nState == 12)
+	if ((m_nState >= 7 && m_nState <= 10) || m_nState == 12)
 	{
+		// a door that is not open: opened (the nearest one)
+		//
+		// (the door behavior goes in right after this one: whatever this one started is broken off, the walk too;
+		// state 54 starts a new walk once the door is passed)
+		//
+		// DetectDoors: the doors within 80 of the point
 		const uint16 nFlags = FNavMeshNodeFlags(PathPoint[index].Flags).AreaFlags;
 		if ((nFlags & (1 << ENavAreaFlag::Door)) || (nFlags & (1 << ENavAreaFlag::DoorWithChair)) || (nFlags & (1 << ENavAreaFlag::DoorWithBucket)))
 		{
@@ -393,6 +402,8 @@ void UBehMove::OnSegment(int32 index, FNavPathSharedPtr& Path)
 				return;
 			}
 		}
+		// a mechanic that is not open on the next points: its switcher first (none: failed); a walk of a child is
+		// popped first
 		int32 nEnd = FMath::Min(index + 3, nSize);
 		for (int32 i = index; i < nEnd; i++)
 		{
@@ -442,7 +453,7 @@ bool UBehMove::DetectDoors(TArray<ADoor*>& Doors, const FVector& Location)
 	for (int32 i = 0; i < Overlaps.Num(); i++)
 	{
 		ADoor* pDoor = Cast<ADoor>(Overlaps[i].GetActor());
-		if (pDoor && pDoor->CanNeighborUse() && pDoor->GetDoorState() != EDoorState::DS_OPEN && pDoor->m_fBlockTime <= 0.0f)
+		if (pDoor && pDoor->GetDoorState() != EDoorState::DS_OPEN && pDoor->m_fBlockTime <= 0.0f)
 		{
 			Doors.AddUnique(pDoor);
 		}
@@ -459,7 +470,7 @@ ADoor* UBehMove::FindDoor(const FVector& Location)
 	for (int32 i = 0; i < Overlaps.Num(); i++)
 	{
 		ADoor* pDoor = Cast<ADoor>(Overlaps[i].GetActor());
-		if (pDoor && pDoor->CanNeighborUse() && pDoor->m_fBlockTime <= 0.0f)
+		if (pDoor && pDoor->m_fBlockTime <= 0.0f)
 		{
 			Doors.AddUnique(pDoor);
 		}

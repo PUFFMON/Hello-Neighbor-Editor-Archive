@@ -22,6 +22,7 @@ UBehTV::UBehTV()
 	m_nUnusedF0 = 0;
 }
 
+// The on/off animation's notify switches the TV
 bool UBehTV::OnAnimNotify(UAnimNotify* pNotify, UAnimSequenceBase* pAnimation)
 {
 	if (pAnimation != m_pTV->AnimOnOff)
@@ -68,6 +69,22 @@ void UBehTV::OnTick(float DeltaTime)
 	m_fTime -= DeltaTime;
 }
 
+// States:
+//    4 walking to the TV: turned to it; moved away from its place (10 or more): taken and carried back (17); off:
+//      switched on (22); on: a seat (SearchSeat)
+//   17 carrying it back: restored (49); failed: dropped
+//   49 restored: turned to it; in its place: the on/off animation (22), else failed
+//   22 the TV switched: with electricity, a seat (none: failed); else to the tumbler that cuts it (44)
+//   44 at the tumbler: turned to it, on again when off; a seat (none: failed)
+//   21 at the seat: come to move the chair: it is set where it fits in front of the TV (circles around where it is,
+//      radius 0, 50 and 100), facing the TV, a seat again. Else, a chair turned by others: failed; turned the way it
+//      faces, the sit down animation (23)
+//   23 watching (his head on the TV): the sit animation, every other time a random one, until more than 7 played
+//      and the time is up: the stand up animation (2)
+//    2 up: back to the TV (25)
+//   25 at the TV: turned to it, switched off (24)
+//   24 done
+// Failed walks fail it.
 void UBehTV::OnReturn(EExitCode eExitCode)
 {
 	if (eExitCode == BREAK_CODE)
@@ -242,6 +259,7 @@ void UBehTV::OnReturn(EExitCode eExitCode)
 			return;
 		}
 		m_pSosed->m_pHeadSeeObject = m_pTV;
+		// the time runs while he watches
 		UBehAnim* pAnim = CreateBehavior<UBehAnim>(this);
 		pAnim->m_bTickParent = true;
 		if (m_nCount % 2 == 0)
@@ -328,71 +346,65 @@ void UBehTV::OnReturn(EExitCode eExitCode)
 	m_eExitCode = FAILED_CODE;
 }
 
+// The seats: the TV's forward direction F; a seat within 600 of it that faces it (its own forward against F below -0.5)
+// and stands in front of it (the direction from the TV to it along F above 0.5). The beds first, then the chairs. Else
+// a chair within 600 in front of it: he goes to move it (no physics while he goes).
 bool UBehTV::SearchSeat()
 {
 	FVector vTVLocation = m_pTV->GetActorLocation();
 	FVector vTVDirection = m_pTV->GetActorRotation().Vector().GetSafeNormal();
-	ABed* pBed = nullptr; float fBed = MAX_FLT;
 	for (TGameObjectIterator<ABed> It; It; ++It)
 	{
-		const float fD = (vTVLocation - It->GetActorLocation()).Size();
-		if (It->IsActorInitialized() && It->HasActorBegunPlay() && fD < 600.0f && fD < fBed)
+		if (It->IsActorInitialized() && It->HasActorBegunPlay() && (vTVLocation - It->GetActorLocation()).Size() < 600.0f)
 		{
 			FVector vDirection = It->GetActorRotation().Vector().GetSafeNormal();
 			FVector vToSeat = (It->GetActorLocation() - vTVLocation).GetSafeNormal();
-			if ((vDirection | vTVDirection) < -0.5f && (vToSeat | vTVDirection) > 0.5f) { pBed = *It; fBed = fD; }
+			if ((vDirection | vTVDirection) < -0.5f && (vToSeat | vTVDirection) > 0.5f)
+			{
+				m_pBed = *It;
+				UBehMove* pMove = CreateBehavior<UBehMove>(this);
+				pMove->m_pTarget = m_pBed;
+				pMove->m_fYaw = 360.0f;
+				m_nState = 21;
+				return true;
+			}
 		}
 	}
-	if (pBed)
-	{
-		m_pBed = pBed;
-		UBehMove* pMove = CreateBehavior<UBehMove>(this);
-		pMove->m_pTarget = m_pBed;
-		pMove->m_fYaw = 360.0f;
-		m_nState = 21;
-		return true;
-	}
-	AChair* pChair = nullptr; float fChair = MAX_FLT;
 	for (TGameObjectIterator<AChair> It; It; ++It)
 	{
-		const float fD = (vTVLocation - It->GetActorLocation()).Size();
-		if (It->IsActorInitialized() && It->HasActorBegunPlay() && fD < 600.0f && fD < fChair)
+		if (It->IsActorInitialized() && It->HasActorBegunPlay() && (vTVLocation - It->GetActorLocation()).Size() < 600.0f)
 		{
 			FVector vDirection = It->GetActorRotation().Vector().GetSafeNormal();
 			FVector vToSeat = (It->GetActorLocation() - vTVLocation).GetSafeNormal();
-			if ((vDirection | vTVDirection) < -0.5f && (vToSeat | vTVDirection) > 0.5f) { pChair = *It; fChair = fD; }
+			if ((vDirection | vTVDirection) < -0.5f && (vToSeat | vTVDirection) > 0.5f)
+			{
+				m_pChair = *It;
+				m_rChair = m_pChair->GetActorRotation();
+				UBehMove* pMove = CreateBehavior<UBehMove>(this);
+				pMove->m_pTarget = m_pChair;
+				pMove->m_fYaw = 360.0f;
+				m_nState = 21;
+				return true;
+			}
 		}
 	}
-	if (pChair)
-	{
-		m_pChair = pChair;
-		m_rChair = m_pChair->GetActorRotation();
-		UBehMove* pMove = CreateBehavior<UBehMove>(this);
-		pMove->m_pTarget = m_pChair;
-		pMove->m_fYaw = 360.0f;
-		m_nState = 21;
-		return true;
-	}
-	pChair = nullptr; fChair = MAX_FLT;
 	for (TGameObjectIterator<AChair> It; It; ++It)
 	{
-		const float fD = (vTVLocation - It->GetActorLocation()).Size();
-		if (It->IsActorInitialized() && It->HasActorBegunPlay() && fD < 600.0f && fD < fChair)
+		if (It->IsActorInitialized() && It->HasActorBegunPlay() && (vTVLocation - It->GetActorLocation()).Size() < 600.0f)
 		{
 			FVector vToSeat = (It->GetActorLocation() - vTVLocation).GetSafeNormal();
-			if ((vToSeat | vTVDirection) > 0.5f) { pChair = *It; fChair = fD; }
+			if ((vToSeat | vTVDirection) > 0.5f)
+			{
+				m_pChair = *It;
+				UBehMove* pMove = CreateBehavior<UBehMove>(this);
+				pMove->m_pTarget = m_pChair;
+				pMove->m_fYaw = 360.0f;
+				m_pChair->GetPrimitiveComponent()->SetSimulatePhysics(false);
+				m_bMoveChair = true;
+				m_nState = 21;
+				return true;
+			}
 		}
-	}
-	if (pChair)
-	{
-		m_pChair = pChair;
-		UBehMove* pMove = CreateBehavior<UBehMove>(this);
-		pMove->m_pTarget = m_pChair;
-		pMove->m_fYaw = 360.0f;
-		m_pChair->GetPrimitiveComponent()->SetSimulatePhysics(false);
-		m_bMoveChair = true;
-		m_nState = 21;
-		return true;
 	}
 	return false;
 }

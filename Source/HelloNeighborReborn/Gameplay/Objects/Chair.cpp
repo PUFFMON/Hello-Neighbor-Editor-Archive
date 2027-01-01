@@ -7,7 +7,7 @@
 #include "Gameplay/Objects/Components/HelperComponent.h"
 
 AChair::AChair()
-	: Door(nullptr)
+	: m_pDoor(nullptr)
 {
 	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticMeshComponent"));
 	RootComponent = StaticMeshComponent;
@@ -24,14 +24,15 @@ AChair::AChair()
 void AChair::BeginPlay()
 {
 	Super::BeginPlay();
-	trueDoor[0] = Door;
+	trueDoor[0] = m_pDoor;
 }
 
+// Into the inventory: off the door
 void AChair::GoToInventory(AHuman* pHuman)
 {
-	if (Door)
+	if (m_pDoor)
 	{
-		Door->SetBlockChair(nullptr);
+		m_pDoor->SetBlockChair(nullptr);
 	}
 }
 
@@ -39,12 +40,12 @@ void AChair::SetDoor(ADoor* pDoor)
 {
 	if (!pDoor)
 	{
-		if (Door && (FlatComponent->Mode < EFlatMode::FM_HumanHand || FlatComponent->Mode > EFlatMode::FM_Inventory))
+		if (m_pDoor && (FlatComponent->Mode < EFlatMode::FM_HumanHand || FlatComponent->Mode > EFlatMode::FM_Inventory))
 		{
 			FlatComponent->SetMode(EFlatMode::FM_Free);
 		}
 	}
-	else if (!Door)
+	else if (!m_pDoor)
 	{
 		if (pDoor->GetDirectionOpen().Y <= 0.0f)
 		{
@@ -56,26 +57,14 @@ void AChair::SetDoor(ADoor* pDoor)
 		}
 		FlatComponent->SetMode(EFlatMode::FM_Fixed);
 	}
-	Door = pDoor;
+	m_pDoor = pDoor;
 }
 
 bool AChair::OnApply(AActor* pActor, AFlatActor* pFlat, UPrimitiveComponent* pComponent)
 {
 	ADoor* pDoor = Cast<ADoor>(pFlat);
-	if (!pDoor)
+	if (pDoor && pDoor->GetDoorState() == EDoorState::DS_CLOSE && pDoor->CheckFront(pActor->GetActorLocation()))
 	{
-		return false;
-	}
-	for (int32 i = 0; i < pDoor->GetPartCount(); i++)
-	{
-		if (pDoor->GetDoorState() != EDoorState::DS_CLOSE)
-		{
-			return false;
-		}
-	}
-	if (pDoor->bCanChairLock && pActor && pDoor->CheckFront(pActor->GetActorLocation()))
-	{
-		SetDoor(pDoor);
 		pDoor->SetBlockChair(this);
 		return true;
 	}
@@ -86,13 +75,13 @@ void AChair::OnTransformCheck(int32 Index, bool* pResult)
 {
 	if (pResult)
 	{
-		*pResult = Door == trueDoor[Index];
+		*pResult = m_pDoor == trueDoor[Index];
 	}
 }
 
 void AChair::OnTransformSave(int32 Index)
 {
-	trueDoor[Index] = Door;
+	trueDoor[Index] = m_pDoor;
 }
 
 void AChair::OnTransformSet(int32 Index, bool bInstant)

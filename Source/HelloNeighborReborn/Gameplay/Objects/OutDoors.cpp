@@ -78,12 +78,14 @@ void AOutDoors::UpdateNavigation()
 	{
 		if (!m_pNavLink)
 		{
+			// the floor 100 in front of the doors (500 down at most): a link through them, 60 to both sides
 			FHitResult Hit;
 			FCollisionQueryParams Params;
 			if (GetWorld()->LineTraceSingleByChannel(Hit, StaticMeshComponent->Bounds.GetBox().GetCenter() + GetActorRotation().Vector() * 100.0f, StaticMeshComponent->Bounds.GetBox().GetCenter() + GetActorRotation().Vector() * 100.0f - FVector(0.0f, 0.0f, 500.0f), ECC_PhysicsBody, Params))
 			{
 				m_pNavLink = GetWorld()->SpawnActor<ANavLinkProxy>();
 				m_pNavLink->GetRootComponent()->AttachToComponent(StaticMeshComponent, FAttachmentTransformRules::KeepRelativeTransform);
+				// at the bottom of the frame and the doors (the loop starts at Z: only the heights take the doors in)
 				FBox Box = StaticMeshComponent->Bounds.GetBox();
 				for (int32 i = 2; i < 3; i++)
 				{

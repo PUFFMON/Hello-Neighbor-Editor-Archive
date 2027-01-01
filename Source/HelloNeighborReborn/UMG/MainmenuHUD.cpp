@@ -2,7 +2,6 @@
 #include "UMG/MainmenuHUD.h"
 #include "Framework/GestMgr.h"
 #include "Framework/GuiElements.h"
-#include "Camera/CameraActor.h"
 
 AMainmenuHUD::AMainmenuHUD()
 	: m_pPanel(NULL)
@@ -25,14 +24,6 @@ void AMainmenuHUD::BeginPlay()
 
 	GetWorld()->SpawnActor<AGestMgr>(AGestMgr::StaticClass());
 	GetWorld()->GetFirstPlayerController()->bShowMouseCursor = true;
-	for (TActorIterator<ACameraActor> It(GetWorld()); It; ++It)
-	{
-		if (It->ActorHasTag(FName(TEXT("MenuCamera"))))
-		{
-			GetWorld()->GetFirstPlayerController()->SetViewTarget(*It);
-			break;
-		}
-	}
 	m_pPanel = new FGuiPanel(GetWorld());
 	m_pPanel->AddWindow(new FGuiWindowMain(NormalFont, SmallFont, false));
 }

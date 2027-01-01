@@ -68,6 +68,7 @@ void FGuiNode::Tick(float DeltaTime)
 	}
 }
 
+// A child is deleted with its parent while bOwnedByParent
 void FGuiNode::Add(FGuiNode* pNode)
 {
 	check(pNode->pParent == NULL);

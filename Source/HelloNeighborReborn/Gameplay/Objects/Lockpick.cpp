@@ -35,7 +35,7 @@ bool ALockpick::OnApply(AActor* pActor, AFlatActor* pTarget, UPrimitiveComponent
 	AHuman* pHuman = Cast<AHuman>(pActor);
 	if (pLock)
 	{
-		if (pLock->Door && pLock->Codes.Find(Code) >= 0)
+		if (pLock->m_pDoor && pLock->m_Codes.Find(Code) >= 0)
 		{
 			if (pHuman)
 			{

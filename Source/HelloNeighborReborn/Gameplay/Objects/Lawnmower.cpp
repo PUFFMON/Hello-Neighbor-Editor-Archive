@@ -55,6 +55,7 @@ void ALawnmower::Tick(float DeltaSeconds)
 	FRotator Rotation = GetActorRotation();
 	if (InteractiveComponent->bInteract)
 	{
+		// on the ground and upright: rolls forward
 		if (FlatComponent->Mode == EFlatMode::FM_Free)
 		{
 			FBox Box = GetPrimitiveComponent()->Bounds.GetBox();

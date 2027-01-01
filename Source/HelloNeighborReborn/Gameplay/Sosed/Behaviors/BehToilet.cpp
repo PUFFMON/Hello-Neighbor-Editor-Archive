@@ -92,6 +92,7 @@ void UBehToilet::OnReturn(EExitCode eExitCode)
 	}
 	else if (m_nState == 31)
 	{
+		// a wash stand near: his hands washed
 		FVector vLocation = m_pSosed->GetActorLocation();
 		for (TGameObjectIterator<AWashStand> It; It; ++It)
 		{

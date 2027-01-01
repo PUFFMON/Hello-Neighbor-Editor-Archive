@@ -4,6 +4,11 @@
 #include "Gameplay/Objects/Components/FlatComponent.h"
 #include "Gameplay/Objects/FlatActor.h"
 
+// The inventory: 4 slots the blueprint adds (AddSlot), each with an image (the item's icon while it holds one) and
+// an item; the selected slot's item is in the player's hand (attached to the mesh at the item's HumanSocket) and
+// the others are kept hidden in the FM_Inventory mode. An item taken out is ignored by the player's capsule for 0.05
+// seconds more (m_IgnoreItems, checked every tick), so that it does not push the player when it is put down
+
 UInventory::UInventory(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -11,6 +16,8 @@ UInventory::UInventory(const FObjectInitializer& ObjectInitializer)
 	m_pHuman = NULL;
 }
 
+// An emptied slot's brush: no image and no size (the slot image takes no room; a brush of the default size would draw
+// the slot as a white square)
 static FSlateBrush EmptySlotBrush()
 {
 	FSlateBrush Brush;
@@ -18,36 +25,19 @@ static FSlateBrush EmptySlotBrush()
 	return Brush;
 }
 
+// The player owning the inventory
 void UInventory::PostInitProperties()
 {
 	Super::PostInitProperties();
+	m_pHuman = AHuman::FindHuman();
 }
 
-void UInventory::NativeConstruct()
-{
-	m_pHuman = Cast<AHuman>(GetOwningPlayerPawn());
-	Super::NativeConstruct();
-}
-
-void UInventory::NativeDestruct()
-{
-	m_IgnoreItems.Empty();
-	m_pHuman = nullptr;
-	Super::NativeDestruct();
-}
-
+// The items taken out stop being ignored by the player's capsule when their time is over (the list ages
+// every tick)
 void UInventory::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
-	TickIgnore(InDeltaTime);
-}
-
-void UInventory::TickIgnore(float InDeltaTime)
-{
-	if (!m_pHuman)
-	{
-		return;
-	}
+	// the items taken out stop being ignored by the capsule after their time
 	TArray<TDoubleLinkedList<FInventoryIgnore>::TDoubleLinkedListNode*> Removed;
 	for (TDoubleLinkedList<FInventoryIgnore>::TDoubleLinkedListNode* pNode = m_IgnoreItems.GetHead(); pNode; pNode = pNode->GetNextNode())
 	{
@@ -64,12 +54,15 @@ void UInventory::TickIgnore(float InDeltaTime)
 	}
 }
 
+// A slot of the inventory: its image (from the blueprint), empty
 void UInventory::AddSlot(UImage* Image)
 {
 	m_Slots.Add(Image);
 	m_Items.Add(NULL);
 }
 
+// The first slot without an icon (-1: all are full); every slot must have its image
+// (the blueprint adds them all before the inventory is used)
 int32 UInventory::GetFreeSlot()
 {
 	int32 nSlots = m_Slots.Num();
@@ -116,6 +109,9 @@ void UInventory::SelectSlot(int32 NumSlot)
 	ShowInventory(NumSlot);
 }
 
+// Into the first free slot, selected: the item must have an icon (its flat component's ItemIcon); the item that
+// was in the hand goes back into its slot first. Held, the item is no longer ignored for a moment but for as long
+// as it is held
 bool UInventory::Add(AFlatActor* pItem)
 {
 	if (!pItem)
@@ -137,6 +133,7 @@ bool UInventory::Add(AFlatActor* pItem)
 		return false;
 	}
 	check(!m_Slots[ NumSlot ]->Brush.HasUObject());
+	// the item in the hand goes back into its slot
 	AFlatActor* pCurrent = GetCurrentItem();
 	if (pCurrent)
 	{
@@ -148,6 +145,7 @@ bool UInventory::Add(AFlatActor* pItem)
 	m_Items[NumSlot] = pItem;
 	m_Slots[NumSlot]->SetBrushFromTexture(pIcon, true);
 	ShowInventory(NumSlot);
+	// held, the capsule ignores it (not just for a moment)
 	for (TDoubleLinkedList<FInventoryIgnore>::TDoubleLinkedListNode* pNode = m_IgnoreItems.GetHead(); pNode; pNode = pNode->GetNextNode())
 	{
 		if (pNode->GetValue().pActor == pItem)
@@ -177,6 +175,7 @@ AFlatActor* UInventory::Retrieve(int32* pNextSlot)
 	pItem->DetachRootComponentFromParent(true);
 	m_Slots[m_nSelected]->SetBrush(EmptySlotBrush());
 	m_Items[m_nSelected] = NULL;
+	// the capsule ignores it for a moment more
 	bool bIgnored = false;
 	for (TDoubleLinkedList<FInventoryIgnore>::TDoubleLinkedListNode* pNode = m_IgnoreItems.GetHead(); pNode; pNode = pNode->GetNextNode())
 	{
@@ -194,6 +193,7 @@ AFlatActor* UInventory::Retrieve(int32* pNextSlot)
 		Ignore.fTime = 0.05f;
 		m_IgnoreItems.AddTail(Ignore);
 	}
+	// the next item: after the selected slot, else before it
 	int32 nNext = -1;
 	for (int32 i = m_nSelected + 1; i < 4; i++)
 	{
@@ -223,12 +223,9 @@ AFlatActor* UInventory::Retrieve(int32* pNextSlot)
 
 UInventory* UInventory::GetInventory(AHuman* pHuman)
 {
-	if (!IsValid(pHuman)) return nullptr;
-	{
-	}
 	for (TGameObjectIterator<UInventory> It; It; ++It)
 	{
-		if (It->GetWorld() == pHuman->GetWorld() && It->m_pHuman == pHuman)
+		if (It->m_pHuman == pHuman)
 		{
 			return *It;
 		}

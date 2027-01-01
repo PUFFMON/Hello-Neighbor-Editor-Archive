@@ -37,8 +37,6 @@ AFlatActor::AFlatActor()
 	, m_nNoiseTicks(0)
 {
 	PrimaryActorTick.bCanEverTick = true;
-	bReplicates = true;
-	bReplicateMovement = true;
 	FlatComponent = CreateDefaultSubobject<UFlatComponent>(TEXT("FlatComponent"));
 	WaterComponent = CreateDefaultSubobject<UWaterComponent>(TEXT("WaterComponent"));
 	AttacherComponent = CreateDefaultSubobject<UAttacherComponent>(TEXT("AttacherComponent"));
@@ -112,6 +110,7 @@ void AFlatActor::Tick(float DeltaSeconds)
 	{
 		if (m_pSosed->m_fFlyingDelay > 0.0f)
 		{
+			// the Neighbor pushes things around: not this one for a second
 			m_fNoiseDelay = 1.0f;
 		}
 		else if (m_pSosed->GetBehavior())
@@ -119,15 +118,6 @@ void AFlatActor::Tick(float DeltaSeconds)
 			m_pSosed->GetBehavior()->NotifyObjectMoved(this);
 		}
 	}
-}
-
-void AFlatActor::PostNetReceiveLocationAndRotation()
-{
-	if (RootComponent && RootComponent->GetAttachParent())
-	{
-		return;
-	}
-	Super::PostNetReceiveLocationAndRotation();
 }
 
 void AFlatActor::Destroyed()
@@ -212,8 +202,9 @@ bool AFlatActor::ScanNoise(FScanResult& Noise, ASosed* pSosed)
 			}
 			m_nChangeStates = 0;
 		}
-		else if (IsA(AFlashlight::StaticClass()) && ((AFlashlight*)this)->IsOn() && FlatComponent->Mode == EFlatMode::FM_HumanHand)
+		else if (IsA(AFlashlight::StaticClass()) && ((AFlashlight*)this)->GetTumblerState() == ETumblerState::TUMBLER_ON && FlatComponent->Mode == EFlatMode::FM_HumanHand)
 		{
+			// the flashlight on in the player's hands
 			if (IsInHome(pSosed))
 			{
 				Noise.m_fLoudness = 1.2f;
@@ -234,10 +225,20 @@ bool AFlatActor::IsActionComponent(UPrimitiveComponent* pComponent)
 	return true;
 }
 
+// The object as a sphere (of its bounds) in the Neighbor's Home box
 bool AFlatActor::IsInHome(ASosed* pSosed)
 {
-	AHuman* pHuman = AHuman::FindHuman();
-	return pHuman && pHuman->IsNeighborHome();
+	if (!pSosed->GetHome())
+	{
+		return false;
+	}
+	FCollisionShape Shape;
+	UPrimitiveComponent* pPrimitive = Cast<UPrimitiveComponent>(RootComponent);
+	if (pPrimitive)
+	{
+		Shape.SetSphere(pPrimitive->Bounds.SphereRadius);
+	}
+	return pSosed->GetHome()->OverlapComponent(GetActorLocation(), GetActorRotation().Quaternion(), Shape);
 }
 
 void AFlatActor::RefreshGameData()

@@ -35,6 +35,7 @@ void AMagnet::Tick(float DeltaSeconds)
 	{
 		return;
 	}
+	// pulls the objects (accelerating at 8000 up to 4000) to its center, a third of their radius off, and holds them
 	float fAcceleration = DeltaSeconds * 8000.0f;
 	for (int32 i = 0; i < m_Attracting.Num(); i++)
 	{
@@ -60,6 +61,7 @@ void AMagnet::Tick(float DeltaSeconds)
 	{
 		return;
 	}
+	// looks for an object to pull
 	FCollisionQueryParams Params;
 	Params.AddIgnoredActor(this);
 	TArray<FOverlapResult> Overlaps;
@@ -76,15 +78,16 @@ void AMagnet::Tick(float DeltaSeconds)
 			{
 				continue;
 			}
+			// in front of the player, or under his aim
 			bool bSeen = false;
 			FVector vToObject = (pFlat->GetCenter() - m_pHuman->Camera->GetComponentLocation()).GetSafeNormal();
-			if (Angle * 0.5f < acosf(vToObject | m_pHuman->GetCameraRotation().Vector()) * 180.0f / PI)
+			if (Angle * 0.5f < acosf(vToObject | m_pHuman->GetController()->GetControlRotation().Vector()) * 180.0f / PI)
 			{
 				FCollisionQueryParams AimParams;
 				AimParams.AddIgnoredActor(this);
 				AimParams.AddIgnoredActor(m_pHuman);
 				FHitResult AimHit;
-				if (GetWorld()->LineTraceSingleByChannel(AimHit, m_pHuman->Camera->GetComponentLocation(), m_pHuman->Camera->GetComponentLocation() + m_pHuman->GetCameraRotation().Vector() * Distance, ECC_PhysicsBody, AimParams) && AimHit.GetActor() == pFlat)
+				if (GetWorld()->LineTraceSingleByChannel(AimHit, m_pHuman->Camera->GetComponentLocation(), m_pHuman->Camera->GetComponentLocation() + m_pHuman->GetController()->GetControlRotation().Vector() * Distance, ECC_PhysicsBody, AimParams) && AimHit.GetActor() == pFlat)
 				{
 					bSeen = true;
 				}
@@ -117,6 +120,7 @@ void AMagnet::Tick(float DeltaSeconds)
 			{
 				continue;
 			}
+			// nothing between it and the player's camera but physics objects close to the magnet
 			FCollisionQueryParams ViewParams;
 			ViewParams.AddIgnoredActor(pFlat);
 			ViewParams.AddIgnoredActor(this);

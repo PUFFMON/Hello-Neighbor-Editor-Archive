@@ -6,6 +6,8 @@
 #include "Gameplay/Objects/Components/InteractiveComponent.h"
 #include "UMG/Cursor.h"
 
+// (blank lines keep the check() calls on the original's line numbers)
+
 ABinoculars::ABinoculars()
 {
 	m_fDefaultFOV = 90.0f;
@@ -44,15 +46,17 @@ void ABinoculars::Tick(float DeltaSeconds)
 	m_pHuman = AHuman::FindHuman();
 	if (m_pHuman)
 	{
-		APlayerController* pController = Cast<APlayerController>(m_pHuman->Controller);
-		if (!pController || !pController->PlayerCameraManager)
-		{
-			m_pHuman = nullptr;
-			return;
-		}
-		m_fDefaultFOV = pController->PlayerCameraManager->GetFOVAngle();
+		m_fDefaultFOV = Cast<APlayerController>(m_pHuman->Controller)->PlayerCameraManager->GetFOVAngle();
 	}
 }
+
+
+
+
+
+
+
+
 
 void ABinoculars::OnInteractChanged(AActor* pActor)
 {
@@ -62,19 +66,31 @@ void ABinoculars::OnInteractChanged(AActor* pActor)
 		m_nState = 1;
 		Cast<APlayerController>(m_pHuman->Controller)->PlayerCameraManager->SetFOV(BinocularsFOV);
 		UCursor* pCursor = UCursor::GetInstance();
-		if (pCursor) pCursor->Hide();
+		check(pCursor);
+		pCursor->Hide();
 		return;
 	}
 
+	// zooming: back to the normal view
+	// and the cursor
 	if (m_nState == 1)
 	{
 		NotZooming();
 		m_nState = 0;
 		Cast<APlayerController>(m_pHuman->Controller)->PlayerCameraManager->SetFOV(m_fDefaultFOV);
 		UCursor* pCursor = UCursor::GetInstance();
-		if (pCursor) pCursor->Show();
+		check(pCursor);
+		pCursor->Show();
 	}
 }
+
+
+
+
+
+
+
+
 
 void ABinoculars::OnChangeMode(EFlatMode OldMode, EFlatMode NewMode)
 {
@@ -84,9 +100,16 @@ void ABinoculars::OnChangeMode(EFlatMode OldMode, EFlatMode NewMode)
 		m_nState = 0;
 		Cast<APlayerController>(m_pHuman->Controller)->PlayerCameraManager->SetFOV(m_fDefaultFOV);
 		UCursor* pCursor = UCursor::GetInstance();
-		if (pCursor) pCursor->Show();
+		check(pCursor);
+		pCursor->Show();
 	}
 }
+
+
+
+
+
+
 
 void ABinoculars::RefreshGameData()
 {
@@ -99,6 +122,7 @@ void ABinoculars::RefreshGameData()
 	m_nState = 0;
 	Cast<APlayerController>(m_pHuman->Controller)->PlayerCameraManager->SetFOV(m_fDefaultFOV);
 	UCursor* pCursor = UCursor::GetInstance();
-	if (pCursor) pCursor->Show();
+	check(pCursor);
+	pCursor->Show();
 	m_pHuman = nullptr;
 }

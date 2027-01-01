@@ -17,6 +17,7 @@ void UInventoryComponent::InitializeComponent()
 
 void UInventoryComponent::Add(AFlatActor* item, int32 index)
 {
+	// the slot must be free (line 21 as in the original's check)
 	check(index >= 0 && !items[index]);
 	items[index] = item;
 	item->FlatComponent->SetMode(EFlatMode::FM_Inventory);

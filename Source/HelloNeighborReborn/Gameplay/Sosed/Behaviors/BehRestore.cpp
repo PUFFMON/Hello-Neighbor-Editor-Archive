@@ -16,6 +16,7 @@ void UBehRestore::OnStart()
 	AFlatActor* pObject = m_pObject;
 	if (pObject != m_pSosed->GetFlat(ESosedSocket::SS_Hand) && pObject != m_pSosed->GetFlat(ESosedSocket::SS_Belt))
 	{
+		// not carried: in its place already (to it), else taken first
 		if (pObject->TransformReady(0))
 		{
 			UBehMove* pMove = CreateBehavior<UBehMove>(this);
@@ -28,6 +29,7 @@ void UBehRestore::OnStart()
 		m_nState = 17;
 		return;
 	}
+	// carried: to its place
 	UBehMove* pMove = CreateBehavior<UBehMove>(this);
 	FVector vLocation = m_pObject->GetVariantLocation(0);
 	pMove->m_vLocation = FVector(vLocation.X, vLocation.Y, vLocation.Z + 5.0f);
@@ -43,6 +45,7 @@ void UBehRestore::OnReturn(EExitCode eExitCode)
 	}
 	if (m_nState == 17)
 	{
+		// taken: to its place
 		if (eExitCode == SUCCESS_CODE)
 		{
 			UBehMove* pMove = CreateBehavior<UBehMove>(this);
@@ -58,6 +61,7 @@ void UBehRestore::OnReturn(EExitCode eExitCode)
 		{
 			return;
 		}
+		// there: set down, the slot's transform applied and saved
 		m_pSosed->DoRelease(m_pObject);
 		if (eExitCode == SUCCESS_CODE)
 		{

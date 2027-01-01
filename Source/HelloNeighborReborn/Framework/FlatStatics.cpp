@@ -43,27 +43,16 @@ FVector2D UFlatStatics::ScreenSize()
 	return FVector2D(ScreenSizeX(), ScreenSizeY());
 }
 
-static FIntPoint HNViewportSize()
-{
-	if (GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport)
-	{
-		const FIntPoint Size = GEngine->GameViewport->Viewport->GetSizeXY();
-		if (Size.X > 0 && Size.Y > 0)
-		{
-			return Size;
-		}
-	}
-	return GEngine ? GEngine->GetGameUserSettings()->GetScreenResolution() : FIntPoint(1280, 720);
-}
-
 float UFlatStatics::ScreenSizeX()
 {
-	return (float)HNViewportSize().X;
+	static float s_fSizeX = (float)GEngine->GetGameUserSettings()->GetScreenResolution().X;
+	return s_fSizeX;
 }
 
 float UFlatStatics::ScreenSizeY()
 {
-	return (float)HNViewportSize().Y;
+	static float s_fSizeY = (float)GEngine->GetGameUserSettings()->GetScreenResolution().Y;
+	return s_fSizeY;
 }
 
 float UFlatStatics::DiffAngle(float A, float B)
@@ -104,10 +93,12 @@ void UFlatStatics::PlaySound(UWorld* pWorld, const FSound& Sound, AFlatActor* pA
 	ASosed* pSosed;
 	if (bNotifySosed && (pSosed = ASosed::FindSosed()) != nullptr && !ALogicVolume::Check(EVolumeType::VT_NoVisible, NoiseLocation))
 	{
+		// the Neighbor does not hear what he carries
 		if (pActor && (pActor == pSosed->GetFlat(ESosedSocket::SS_Hand) || pActor == pSosed->GetFlat(ESosedSocket::SS_Belt)))
 		{
 			return;
 		}
+		// a playing stereo near the noise covers it
 		bool bHeard = true;
 		AStereo* pStereo = FindNearest<AStereo>(FString(), NoiseLocation, Cast<AStereo>(pActor));
 		if (pStereo)
@@ -122,6 +113,7 @@ void UFlatStatics::PlaySound(UWorld* pWorld, const FSound& Sound, AFlatActor* pA
 				}
 			}
 		}
+		// a playing stereo near the Neighbor: he hears nothing
 		AStereo* pSosedStereo = FindNearest<AStereo>(FString(), pSosed, Cast<AStereo>(pActor));
 		if (pSosedStereo)
 		{
@@ -148,6 +140,7 @@ void UFlatStatics::PlaySound(UWorld* pWorld, const FSound& Sound, AFlatActor* pA
 			}
 			int32 nWalls = CalcWalls(pWorld, NoiseLocation, pSosed->GetActorLocation());
 			float fDistance = FVector::Dist(NoiseLocation, pSosed->GetActorLocation());
+			// the first wall counts 100, the others 300 each
 			if (nWalls > 0)
 			{
 				fDistance += 100.0f;
@@ -218,16 +211,12 @@ bool UFlatStatics::RandBool()
 void UFlatStatics::PlayMatinee(AMatineeActor* pMatinee, ACameraActor* pCamera)
 {
 	AHuman* pHuman = AHuman::FindHuman();
-	if (!pHuman || !pMatinee || !pCamera || !Cast<APlayerController>(pHuman->GetController()))
-	{
-		return;
-	}
 	Cast<APlayerController>(pHuman->GetController())->SetViewTarget(pCamera);
 	Cast<APlayerController>(pHuman->GetController())->PlayerCameraManager->UnlockFOV();
 	Cast<APlayerController>(pHuman->GetController())->PlayerCameraManager->bEnableFading = true;
 	pHuman->GetCharacterMovement()->Deactivate();
 	pHuman->SetActorHiddenInGame(true);
-	if (UCursor* pHNCursor = UCursor::GetInstance()) pHNCursor->Hide();
+	UCursor::GetInstance()->Hide();
 	pMatinee->SetPosition(0.0f, true);
 	pMatinee->Play();
 }
@@ -235,10 +224,6 @@ void UFlatStatics::PlayMatinee(AMatineeActor* pMatinee, ACameraActor* pCamera)
 void UFlatStatics::HideMatinee(ACameraActor* pCamera, bool bMove)
 {
 	AHuman* pHuman = AHuman::FindHuman();
-	if (!pHuman || !Cast<APlayerController>(pHuman->GetController()))
-	{
-		return;
-	}
 	Cast<APlayerController>(pHuman->GetController())->SetViewTarget(pHuman);
 	if (bMove)
 	{
@@ -253,5 +238,5 @@ void UFlatStatics::HideMatinee(ACameraActor* pCamera, bool bMove)
 	Cast<APlayerController>(pHuman->GetController())->PlayerCameraManager->bEnableFading = false;
 	pHuman->GetCharacterMovement()->Activate(false);
 	pHuman->SetActorHiddenInGame(false);
-	if (UCursor* pHNCursor = UCursor::GetInstance()) pHNCursor->Show();
+	UCursor::GetInstance()->Show();
 }

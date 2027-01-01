@@ -55,6 +55,8 @@ void ABulb::PostBeginPlay()
 	}
 }
 
+// The light went off or on: after the first Tick, a change the Neighbor can notice when the player switched something
+// up the connections
 void ABulb::OffLight()
 {
 	LightOff();
@@ -148,6 +150,7 @@ void ABulb::OnReadState(FArchive& Ar)
 	}
 }
 
+// Applied to a bulb holder: screwed into it
 bool ABulb::OnApply(AActor* pActor, AFlatActor* pFlat, UPrimitiveComponent* pComponent)
 {
 	ABulbHolder* pHolder = Cast<ABulbHolder>(pFlat);
@@ -172,6 +175,7 @@ void ABulb::ChangeConnection()
 	}
 }
 
+// Whether the light reaches the Neighbor (debug: draws the lit space; nothing calls it in this build)
 bool ABulb::IsSosedInLight()
 {
 	if (!m_bTicked)
@@ -190,6 +194,7 @@ bool ABulb::IsSosedInLight()
 	FVector SosedLocation = pSosed->GetActorLocation();
 	float fRadius = 1.0f;
 
+	// the Neighbor is within the light's reach and nothing stands between them
 	if (pLight->AffectsPrimitive(pSosed->GetCapsuleComponent()))
 	{
 		FHitResult Hit;
@@ -205,6 +210,7 @@ bool ABulb::IsSosedInLight()
 	}
 	DrawDebugLine(GetWorld(), pLight->GetComponentLocation(), SosedLocation, FColor::Yellow);
 
+	// else the Neighbor sees a corner of the lit space below the light
 	if (!bLighted)
 	{
 		FVector Location = pLight->GetComponentLocation();
@@ -213,12 +219,14 @@ bool ABulb::IsSosedInLight()
 		Params.AddIgnoredActor(this);
 		if (GetWorld()->LineTraceSingleByChannel(Hit, Location, Location - FVector(0.0f, 0.0f, 10000.0f), ECC_PhysicsBody, Params))
 		{
+			// a spot light lights a square as wide as its cone at the floor
 			USpotLightComponent* pSpotLight = Cast<USpotLightComponent>(pLight);
 			if (pSpotLight)
 			{
 				fRadius = FVector::Dist(Hit.ImpactPoint, Location) * FMath::Sin(FMath::DegreesToRadians(pSpotLight->OuterConeAngle));
 			}
 
+			// the corners at the light (0-3) and at the floor (4-7)
 			FVector Points[8];
 			for (int32 i = 0; i < 2; i++)
 			{
@@ -228,6 +236,7 @@ bool ABulb::IsSosedInLight()
 				Points[i * 4 + 3] = FVector(Location.X - fRadius, Location.Y + fRadius, i == 0 ? Location.Z : Hit.ImpactPoint.Z);
 			}
 
+			// the box
 			DrawDebugLine(GetWorld(), Points[0], Points[1], FColor::Yellow, false, 10.0f);
 			DrawDebugLine(GetWorld(), Points[1], Points[2], FColor::Yellow, false, 10.0f);
 			DrawDebugLine(GetWorld(), Points[2], Points[3], FColor::Yellow, false, 10.0f);
@@ -243,6 +252,7 @@ bool ABulb::IsSosedInLight()
 			DrawDebugLine(GetWorld(), Points[2], Points[6], FColor::Yellow, false, 10.0f);
 			DrawDebugLine(GetWorld(), Points[3], Points[7], FColor::Yellow, false, 10.0f);
 
+			// a corner the Neighbor sees
 			FHitResult SosedHit;
 			FCollisionQueryParams SosedParams;
 			SosedParams.AddIgnoredActor(pSosed);
@@ -259,6 +269,7 @@ bool ABulb::IsSosedInLight()
 	return bLighted;
 }
 
+// Taken out of its holder (no longer fixed): unscrewed
 void ABulb::OnChangeMode(EFlatMode OldMode, EFlatMode NewMode)
 {
 	if (BulbHolder && OldMode == EFlatMode::FM_Fixed && NewMode != EFlatMode::FM_Fixed)

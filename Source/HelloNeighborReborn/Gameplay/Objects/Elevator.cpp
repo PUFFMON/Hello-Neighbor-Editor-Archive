@@ -37,6 +37,7 @@ void AElevator::BeginPlay()
 void AElevator::Tick(float DeltaSeconds)
 {
 	AFlatActor::Tick(DeltaSeconds);
+	// moving (doors closed)
 	if (m_nArrived == 0 && m_nDoorState == 1)
 	{
 		FVector Location = GetActorLocation();
@@ -60,6 +61,7 @@ void AElevator::Tick(float DeltaSeconds)
 			}
 		}
 	}
+	// the doors
 	if (m_nDoorState == 3)
 	{
 		m_fDoorProgress += DeltaSeconds;
@@ -160,8 +162,10 @@ void AElevator::FillNavLinks()
 				FVector vDir2 = vDoor2 - vCenter;
 				vDir2.Z = 0.0f;
 				vDir2.Normalize();
+				// a link in the elevator at the first floor's height
 				ANavLinkProxy* pLink = GetWorld()->SpawnActor<ANavLinkProxy>();
 				pLink->SetActorLocation(FVector(vCenter.X, vCenter.Y, FloorHeights[i]));
+				// its ends: the floor (300 down at most) 75 out of each floor's doors
 				const FVector vLink1 = pLink->GetActorLocation();
 				FVector vLeft = vDoor1 + vDir1 * 75.0f;
 				FHitResult Hit1;

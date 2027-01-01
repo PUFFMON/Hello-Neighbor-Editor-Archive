@@ -39,6 +39,7 @@ void UWaterComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActor
 		}
 		if (Reaction == EWaterReaction::WR_Drifting)
 		{
+			// no gravity below the surface
 			UPrimitiveComponent* pPrimitive = Cast<UPrimitiveComponent>(Cast<AFlatActor>(GetOwner())->GetRootComponent());
 			if (m_Waters.Last()->GetRootComponent()->Bounds.GetBox().Max.Z <= pPrimitive->GetBodyInstance()->GetCOMPosition().Z)
 			{
@@ -54,6 +55,7 @@ void UWaterComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActor
 		}
 		else
 		{
+			// pushed up below the surface, the deeper the more (up to half its height)
 			UPrimitiveComponent* pPrimitive = Cast<UPrimitiveComponent>(Cast<AFlatActor>(GetOwner())->GetRootComponent());
 			if (pPrimitive->GetBodyInstance()->GetCOMPosition().Z < m_Waters.Last()->GetRootComponent()->Bounds.GetBox().Max.Z)
 			{

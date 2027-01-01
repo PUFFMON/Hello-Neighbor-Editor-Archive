@@ -32,12 +32,12 @@ void UBehavior::Create()
 
 void UBehavior::Tick(float DeltaTime)
 {
-	if (m_pSosed && m_pSosed->m_pHuman && m_pHuman != m_pSosed->m_pHuman && m_pSosed->GetWorld() && m_pSosed->GetWorld()->GetNetMode() != NM_Standalone) m_pHuman = m_pSosed->m_pHuman;
 	if (!m_bStarted)
 	{
 		m_bStarted = true;
 		OnStart();
 	}
+	// a hunting Neighbor who sees the player attacks
 	if (m_pSosed->IsVisibleHuman() && m_pSosed->GetState() == ENeighborState::NS_HUNT)
 	{
 		m_pSosed->SetState(ENeighborState::NS_ATTACK);
@@ -51,6 +51,8 @@ void UBehavior::Tick(float DeltaTime)
 
 void UBehavior::Release()
 {
+	// a behavior is released (ASosed::PopBehavior) only once it ended (Finish) or was interrupted (ASosed::CutBehaviors,
+	// ASosed::PopBehavior): its parent gets the exit code
 	check(m_eExitCode != UNKNOWN_CODE);
 	if (m_pParent)
 	{
@@ -150,7 +152,6 @@ void UBehavior::Init(UBehavior* pParent)
 
 AHuman* UBehavior::GetHuman()
 {
-	if (m_pSosed && m_pSosed->m_pHuman && m_pSosed->GetWorld() && m_pSosed->GetWorld()->GetNetMode() != NM_Standalone) m_pHuman = m_pSosed->m_pHuman;
 	if (!m_pHuman)
 	{
 		m_pHuman = AHuman::FindHuman();
@@ -199,6 +200,7 @@ void UBehavior::NotifyObjectMoved(AFlatActor* pActor)
 	}
 }
 
+// (the behaviors that ended do not count)
 void UBehavior::NotifyScanChanged(bool bInterrupt)
 {
 	if ((m_eExitCode != UNKNOWN_CODE || !OnScanChanged(bInterrupt)) && m_pParent)

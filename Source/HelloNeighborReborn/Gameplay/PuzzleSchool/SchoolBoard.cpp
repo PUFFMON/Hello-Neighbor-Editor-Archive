@@ -99,6 +99,7 @@ bool ASchoolBoard::CheckSlots()
 			break;
 		}
 	}
+	// the reward is given once (it is the rifle)
 	for (TGameObjectIterator<ARifle> It; It; ++It)
 	{
 		if (It->IsActorInitialized())
@@ -119,6 +120,7 @@ void ASchoolBoard::Tick(float DeltaSeconds)
 		{
 			if (BoardZone->IsOverlappingActor(m_pHuman))
 			{
+				// the player faces the board from the drop zone's side
 				FVector vBoard = (BoardZone->Bounds.GetBox().GetCenter() - DropZone->Bounds.GetBox().GetCenter()).GetSafeNormal();
 				if ((vBoard | m_pHuman->GetActorRotation().Vector()) > 0.75f && !m_bTeacher)
 				{
@@ -142,6 +144,7 @@ void ASchoolBoard::Tick(float DeltaSeconds)
 						}
 					}
 					m_fDropTime = UFlatStatics::Random(0.25f, 0.75f);
+					// a paper from the drop zone, thrown at the board (above it)
 					FBox DropBox = DropZone->Bounds.GetBox();
 					FVector vHidden(0.0f, 0.0f, -3000.0f);
 					int32 nDrop = UFlatStatics::RandomInt(Drops.Num());
@@ -165,6 +168,7 @@ void ASchoolBoard::Tick(float DeltaSeconds)
 		}
 		else
 		{
+			// solved: the reward in front of the player
 			FVector vEyes;
 			FRotator rView;
 			m_pHuman->GetActorEyesViewPoint(vEyes, rView);
@@ -175,6 +179,7 @@ void ASchoolBoard::Tick(float DeltaSeconds)
 			GetWorld()->SpawnActor(RewardClass, &vLocation, &FRotator::ZeroRotator);
 		}
 	}
+	// the teacher, every second
 	m_fTeacherTime -= DeltaSeconds;
 	if (m_fTeacherTime <= 0.0f)
 	{
@@ -200,6 +205,7 @@ void ASchoolBoard::OnHit(AActor* pOther, const FVector& NormalImpulse, const FHi
 	UPrimitiveComponent* pPrimitive = GetPrimitiveComponent();
 	if (NormalImpulse.Size() / pPrimitive->GetBodyInstance()->GetBodyMass() >= 100.0f)
 	{
+		// knocks the magnets off the board
 		FCollisionShape Shape = FCollisionShape::MakeBox(GetPrimitiveComponent()->Bounds.GetBox().GetExtent());
 		TArray<FOverlapResult> Overlaps;
 		FCollisionQueryParams Params;

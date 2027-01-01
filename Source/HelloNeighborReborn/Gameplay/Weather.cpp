@@ -14,6 +14,7 @@
 AWeather::AWeather()
 {
 	PrimaryActorTick.bCanEverTick = true;
+	// the 5 lightings (the first 4 are picked at random)
 	Lightings.SetNum(5);
 	Lightings[0].DirLightRotation = FRotator(167.0f, -18.0f, -27.0f);
 	Lightings[0].DirLightIntencity = 0.8f;
@@ -215,11 +216,13 @@ void AWeather::ApplyLighting(int32 Index)
 	}
 	Number = Index;
 	FLightingData& Data = Lightings[Index];
+	// the lights and effects of the level (in the game world, not the editor's: as initialized as the weather)
 	bool bInitialized = IsActorInitialized();
 	for (TGameObjectIterator<ADirectionalLight> It; It; ++It)
 	{
 		if (It->IsActorInitialized() == bInitialized)
 		{
+			// (the rotation's components are taken as yaw, roll, pitch)
 			It->SetActorRotation(FRotator(Data.DirLightRotation.Yaw, Data.DirLightRotation.Roll, Data.DirLightRotation.Pitch));
 			It->GetLightComponent()->SetIntensity(Data.DirLightIntencity);
 			It->GetLightComponent()->SetLightColor(FLinearColor(Data.DirLightColor), true);
@@ -265,6 +268,7 @@ void AWeather::ApplyLighting(int32 Index)
 
 void AWeather::RestoreLevel()
 {
+	// another of the first 4 lightings
 	TArray<int32> Others;
 	for (int32 i = 0; i < 4; i++)
 	{

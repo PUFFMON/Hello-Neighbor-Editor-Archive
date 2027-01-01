@@ -16,7 +16,6 @@ UBehHunt::UBehHunt()
 {
 	m_strName = TEXT("BehHunt");
 	m_eClassType = BEH_HUNT;
-	m_bTickAlways = true;
 }
 
 void UBehHunt::OnDestroy()
@@ -29,20 +28,15 @@ void UBehHunt::OnDestroy()
 
 void UBehHunt::OnStart()
 {
-	m_fSearchEndTime = GetWorld()->GetTimeSeconds() + 35.0f;
 	ResetControlPoints();
 	Refresh();
 }
 
 void UBehHunt::OnTick(float DeltaTime)
 {
-	if (GetWorld()->GetTimeSeconds() >= m_fSearchEndTime && !m_pSosed->IsVisibleHuman())
-	{
-		m_pSosed->SetState(ENeighborState::NS_IDLE);
-		m_eExitCode = SUCCESS_CODE;
-	}
 }
 
+// The tasks changed: something to do at once (what he was doing is not interrupted here: the task is inserted)
 bool UBehHunt::OnScanChanged(bool bInterrupt)
 {
 	if (bInterrupt)
@@ -52,6 +46,13 @@ bool UBehHunt::OnScanChanged(bool bInterrupt)
 	return true;
 }
 
+// States:
+//   37 a control point (m_nStep):
+//        1 walking to it: there: turned the way it faces, a look around (2); not reached: checked all the same
+//        2 looked around: checked
+//      then the next thing to do (Refresh)
+//   52 a task (m_pCurrentTask) done, whatever its code: the control points from the start again if the task says
+//      so, the task removed, the next thing to do
 void UBehHunt::OnReturn(EExitCode eExitCode)
 {
 	if (eExitCode == BREAK_CODE)
@@ -64,6 +65,7 @@ void UBehHunt::OnReturn(EExitCode eExitCode)
 		{
 			if (eExitCode == SUCCESS_CODE)
 			{
+				// at the point: turned the way the point faces, a look around there; checked when it is done (step 2)
 				m_pSosed->SetAngle(m_pTargetControlPoint->GetActorRotation().Yaw);
 				CreateBehavior<UBehLookAround>(this);
 				m_nStep = 2;
@@ -89,6 +91,10 @@ void UBehHunt::OnReturn(EExitCode eExitCode)
 	}
 }
 
+// A sound heard (awake, or a dangerous one; else nothing): the current task again: its object inspected; else it
+// becomes the current task (what he was doing interrupted). The place: made by no one he swears and goes to where he
+// heard it; the phone: to the phone; a camera or the parrot: to where he heard it; another object: he swears and goes
+// to it (a window: to where he heard it).
 bool UBehHunt::OnListen(const FSound& Sound, const FVector& Location, AFlatActor* pActor)
 {
 	if (!m_pSosed->m_bCanSee && Sound.Category != ESoundCategory::FSC_Danger)
@@ -137,6 +143,7 @@ bool UBehHunt::OnListen(const FSound& Sound, const FVector& Location, AFlatActor
 	return true;
 }
 
+// An object he sees moved: the current task (what he was doing interrupted), the place where it stood
 bool UBehHunt::OnLook(AFlatActor* pActor)
 {
 	if (m_pSosed->m_ScanTasks[0].Num() != 0 && m_pSosed->m_ScanTasks[0][0].m_pObject == pActor)
@@ -161,7 +168,7 @@ AControlPoint* UBehHunt::GetNearestPoint()
 	FVector vLocation = m_pSosed->m_HumanTransform.GetLocation();
 	for (AControlPoint* pPoint : m_pSosed->m_ControlPoints)
 	{
-		if (IsValid(pPoint) && pPoint->m_eState == PS_POINT_NOT_VERIFIED && m_pSosed->CanReachTaskLocation(pPoint->GetActorLocation()))
+		if (pPoint->m_eState == PS_POINT_NOT_VERIFIED)
 		{
 			FVector vDelta = vLocation - pPoint->GetActorLocation();
 			float fDistance = vDelta.Size();
@@ -202,9 +209,12 @@ void UBehHunt::Refresh()
 	m_pTargetControlPoint = GetNearestPoint();
 	if (!m_pTargetControlPoint)
 	{
-		m_eExitCode = SUCCESS_CODE;
-		m_pSosed->SetState(ENeighborState::NS_IDLE);
-		return;
+		ResetControlPoints();
+		m_pTargetControlPoint = GetNearestPoint();
+		if (!m_pTargetControlPoint)
+		{
+			return;
+		}
 	}
 	m_nState = 37;
 	m_nStep = 1;

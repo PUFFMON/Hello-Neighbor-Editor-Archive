@@ -32,6 +32,8 @@ bool UBehSleep::OnListen(const FSound& Sound, const FVector& Location, AFlatActo
 	{
 		return false;
 	}
+	// heard (awake, or a dangerous sound): up. Made by no one and he sees the player: hunting from here; else hunting what
+	// he heard (made by no one: swearing)
 	if (m_pSosed->m_bCanSee || Sound.Category == ESoundCategory::FSC_Danger)
 	{
 		if (!pActor && m_pSosed->CalcHumanZone(FRotator::ZeroRotator, true) != 0)
@@ -79,6 +81,7 @@ void UBehSleep::OnTick(float DeltaTime)
 		m_fTime -= DeltaTime;
 		if (m_fTime <= 0.0f && m_pSleepAnim)
 		{
+			// time to get up
 			m_pSleepAnim->m_eExitCode = SUCCESS_CODE;
 			m_pSleepAnim = NULL;
 			m_pSosed->SetSleep(false);
@@ -103,6 +106,7 @@ void UBehSleep::OnReturn(EExitCode eExitCode)
 			m_eExitCode = FAILED_CODE;
 			return;
 		}
+		// there: lies down
 		if (m_pBed || m_pArmChair)
 		{
 			UBehAnim* pAnim;
@@ -126,6 +130,7 @@ void UBehSleep::OnReturn(EExitCode eExitCode)
 	}
 	else if (m_nState == 28)
 	{
+		// asleep: the sleep animation looping (OnTick ends it), the sleep sound
 		if (m_pBed || m_pArmChair)
 		{
 			UBehAnim* pAnim = CreateBehavior<UBehAnim>(this);
@@ -141,6 +146,7 @@ void UBehSleep::OnReturn(EExitCode eExitCode)
 	}
 	else if (m_nState == 29)
 	{
+		// up
 		if (m_pBed || m_pArmChair)
 		{
 			UBehAnim* pAnim = CreateBehavior<UBehAnim>(this);

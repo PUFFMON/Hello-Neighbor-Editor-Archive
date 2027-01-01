@@ -4,7 +4,6 @@
 #include "Gameplay/Objects/Components/ElectricComponent.h"
 #include "Gameplay/Objects/Components/FlatComponent.h"
 #include "Gameplay/Objects/Components/HelperComponent.h"
-#include "EngineUtils.h"
 
 ACamera::ACamera()
 {
@@ -46,27 +45,6 @@ void ACamera::Tick(float DeltaSeconds)
 		if (m_fTimer >= 0.14f)
 		{
 			m_fTimer = fmodf(m_fTimer, 0.14f);
-			if (GetWorld() && GetWorld()->GetNetMode() != NM_Standalone)
-			{
-				TArray<AActor*> IgnoreAll;
-				IgnoreAll.Add(this);
-				bool bSeeAny = false;
-				for (TActorIterator<AHuman> It(GetWorld()); It; ++It)
-				{
-					if (!It->GetController() || It->GetState() == 4) continue;
-					if (It->CalcVisibility(EyeLocation, m_vDirection, 2000.0f, 90.0f, 90.0f, IgnoreAll) > 0.5f)
-					{
-						bSeeAny = true;
-						if (!m_bSeeHuman)
-						{
-							PlaySound(Sound, true, true, It->GetActorLocation());
-						}
-						break;
-					}
-				}
-				m_bSeeHuman = bSeeAny;
-				return;
-			}
 			if (!m_pHuman)
 			{
 				m_pHuman = AHuman::FindHuman();
@@ -115,7 +93,7 @@ void ACamera::UpdateState()
 	{
 		MaterialOn = StaticMeshComponent->GetMaterial(1);
 	}
-	StaticMeshComponent->SetMaterial(1, (m_bForcePower || (ElectricComponent->m_bEnabled && ElectricComponent->IsGenerator())) && m_eState == CS_Hung && m_bPowered ? MaterialOn : MaterialOff);
+	StaticMeshComponent->SetMaterial(1, ElectricComponent->m_bEnabled && ElectricComponent->IsGenerator() && m_eState == CS_Hung && m_bPowered ? MaterialOn : MaterialOff);
 	if (ElectricComponent->m_bEnabled && ElectricComponent->IsGenerator() && m_eState == CS_Broken)
 	{
 		SmokeComponent->Activate();

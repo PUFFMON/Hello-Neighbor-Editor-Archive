@@ -33,6 +33,7 @@ void UBehAnim::OnTick(float DeltaTime)
 		{
 			return;
 		}
+		// played once more
 		if (--m_nCount > 0)
 		{
 			m_pSosed->GetMesh()->PlayAnimation(m_pAnimation, false);

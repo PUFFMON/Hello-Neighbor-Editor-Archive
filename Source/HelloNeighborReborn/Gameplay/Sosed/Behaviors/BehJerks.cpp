@@ -17,26 +17,22 @@ void UBehJerks::OnDestroy()
 void UBehJerks::OnStart()
 {
 	FVector vPlace;
-	bool Found = false;
-	const FVector Start = m_pSosed->GetActorLocation();
-	FCollisionQueryParams Params;
-	Params.AddIgnoredActor(m_pSosed);
-	const float HalfHeight = m_pSosed->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-	const FCollisionShape Shape = FCollisionShape::MakeCapsule(m_pSosed->GetCapsuleComponent()->GetScaledCapsuleRadius() + 15.0f, HalfHeight);
-	for (int32 Index = 0; Index < 25; ++Index)
+	float fAngle = 0.0f;
+	while (true)
 	{
-		const float Angle = FMath::DegreesToRadians((Index - 1) * 30.0f);
-		const float Radius = Index == 0 ? 0.0f : (Index <= 12 ? 150.0f : 300.0f);
-		const FVector Candidate = Start + FVector(FMath::Sin(Angle), FMath::Cos(Angle), 0.0f) * Radius;
-		if (!m_pSosed->ProjectPoint(Candidate, vPlace) ||
-			FMath::Abs(vPlace.Z + HalfHeight - Start.Z) > m_pSosed->GetCharacterMovement()->MaxStepHeight ||
-			!m_pSosed->CanReachTaskLocation(vPlace)) continue;
-		const FVector Center = vPlace + FVector(0.0f, 0.0f, HalfHeight + 3.0f);
-		if (GetWorld()->OverlapBlockingTestByChannel(Center, FQuat::Identity,
-			m_pSosed->GetCapsuleComponent()->GetCollisionObjectType(), Shape, Params)) continue;
-		Found = true; break;
+		float fDistance = FMath::FRandRange(50.0f, 1000.0f);
+		FVector vLocation = m_pSosed->GetActorLocation();
+		if (m_pSosed->ProjectPoint(FVector(FMath::Sin(fAngle) * fDistance + vLocation.X, FMath::Cos(fAngle) * fDistance + vLocation.Y, vLocation.Z), vPlace))
+		{
+			break;
+		}
+		fAngle += 15.0f;
+		if (fAngle >= 360.0f)
+		{
+			m_eExitCode = FAILED_CODE;
+			return;
+		}
 	}
-	if (!Found) { m_eExitCode = FAILED_CODE; return; }
 	UBehMove* pMove = CreateBehavior<UBehMove>(this);
 	pMove->m_vLocation = vPlace;
 	pMove->m_fYaw = 360.0f;
@@ -59,7 +55,7 @@ void UBehJerks::OnReturn(EExitCode eExitCode)
 		if (eExitCode == SUCCESS_CODE)
 		{
 			UBehAnim* pAnim = CreateBehavior<UBehAnim>(this);
-			pAnim->m_pAnimation = m_pSosed->Animations.Training2 ? m_pSosed->Animations.Training2 : m_pSosed->Animations.Training1;
+			pAnim->m_pAnimation = m_pSosed->Animations.Training2;
 			pAnim->m_nCount = 1;
 			pAnim->m_bRestore = false;
 			pAnim->m_bTickParent = true;
@@ -79,14 +75,14 @@ void UBehJerks::OnReturn(EExitCode eExitCode)
 		if (FMath::RandHelper(2) != 1)
 		{
 			UBehAnim* pAnim = CreateBehavior<UBehAnim>(this);
-			pAnim->m_pAnimation = m_pSosed->Animations.Training2 ? m_pSosed->Animations.Training2 : m_pSosed->Animations.Training1;
+			pAnim->m_pAnimation = m_pSosed->Animations.Training2;
 			pAnim->m_nCount = 1;
 			pAnim->m_bRestore = false;
 			pAnim->m_bTickParent = true;
 			return;
 		}
 		UBehAnim* pAnim = CreateBehavior<UBehAnim>(this);
-		pAnim->m_pAnimation = m_pSosed->Animations.Training1 ? m_pSosed->Animations.Training1 : m_pSosed->Animations.Training2;
+		pAnim->m_pAnimation = m_pSosed->Animations.Training1;
 		pAnim->m_nCount = 3;
 		pAnim->m_bRestore = false;
 		pAnim->m_bTickParent = true;

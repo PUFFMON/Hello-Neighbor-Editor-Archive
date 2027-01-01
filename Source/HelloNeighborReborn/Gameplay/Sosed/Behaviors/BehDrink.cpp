@@ -52,7 +52,7 @@ void UBehDrink::OnReturn(EExitCode eExitCode)
 			return;
 		}
 		UBehAnim* pAnim = CreateBehavior<UBehAnim>(this);
-		pAnim->m_pAnimation = m_pSosed->Animations.DrinkStart;
+		pAnim->m_pAnimation = m_pDrink->m_pAnimStartDrink;
 		pAnim->m_nCount = 1;
 		pAnim->m_bRestore = false;
 		m_nState = 23;
@@ -63,7 +63,7 @@ void UBehDrink::OnReturn(EExitCode eExitCode)
 		if (m_fTime <= 0.0f)
 		{
 			UBehAnim* pAnim = CreateBehavior<UBehAnim>(this);
-			pAnim->m_pAnimation = m_pSosed->Animations.DrinkEnd;
+			pAnim->m_pAnimation = m_pDrink->m_pAnimEndDrink;
 			pAnim->m_nCount = 1;
 			pAnim->m_bRestore = false;
 			if (m_pSosed->AudioComponent->Sound == m_pSosed->Sounds.Drink)
@@ -74,7 +74,7 @@ void UBehDrink::OnReturn(EExitCode eExitCode)
 			return;
 		}
 		UBehAnim* pAnim = CreateBehavior<UBehAnim>(this);
-		pAnim->m_pAnimation = m_pSosed->Animations.DrinkLoop;
+		pAnim->m_pAnimation = m_pDrink->m_pAnimLoopDrink;
 		pAnim->m_nCount = 1;
 		pAnim->m_bRestore = false;
 		pAnim->m_bTickParent = true;
@@ -84,6 +84,7 @@ void UBehDrink::OnReturn(EExitCode eExitCode)
 	}
 	if (m_nState == 24)
 	{
+		// the drink put back
 		m_pSosed->ResetAnimation();
 		CreateBehavior<UBehRestore>(this)->m_pObject = m_pDrink;
 		m_nState = 25;

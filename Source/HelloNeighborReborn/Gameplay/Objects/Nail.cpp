@@ -35,6 +35,7 @@ void ANail::Empty()
 {
 	if (Board)
 	{
+		// the board falls with its last nail
 		bool bLastNail = true;
 		for (TGameObjectIterator<ANail> It; It; ++It)
 		{

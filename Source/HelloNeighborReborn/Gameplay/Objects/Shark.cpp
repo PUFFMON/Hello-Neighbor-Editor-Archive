@@ -64,6 +64,7 @@ void AShark::Tick(float DeltaSeconds)
 		}
 		if (m_pHuman)
 		{
+			// the player over the water, and well inside it (three capsule radii) or at its height: hunted
 			const FBox WaterBox = m_pWater->GetPrimitiveComponent()->Bounds.GetBox();
 			const FBox HumanBox = m_pHuman->GetCapsuleComponent()->Bounds.GetBox();
 			const float fBorder = m_pHuman->GetCapsuleComponent()->GetScaledCapsuleRadius() * -3.0f;
@@ -77,6 +78,7 @@ void AShark::Tick(float DeltaSeconds)
 				bHunt = true;
 			}
 		}
+		// caught by the inner half of the shark's box (the player not caught already)
 		FBox SharkBox = GetPrimitiveComponent()->Bounds.GetBox();
 		SharkBox = SharkBox.ExpandBy(-SharkBox.GetSize() * 0.25f);
 		if (m_pHuman && m_pHuman->GetState() != 4 && m_pHuman->GetCapsuleComponent()->Bounds.GetBox().Intersect(SharkBox))
@@ -85,6 +87,7 @@ void AShark::Tick(float DeltaSeconds)
 		}
 		if (!m_pHuman || m_pHuman->GetState() != 4)
 		{
+			// turns to the target, the yaw alone
 			FVector vDirection = m_vTarget - GetActorLocation();
 			vDirection.Z = 0.0f;
 			vDirection.Normalize();
@@ -99,6 +102,7 @@ void AShark::Tick(float DeltaSeconds)
 			{
 				SetActorRotation(FRotator(GetActorRotation().Pitch, rTarget.Yaw, GetActorRotation().Roll));
 			}
+			// swims forward, 5 below the water's top
 			FVector vForward = GetActorRotation().Vector();
 			vForward.Z = 0.0f;
 			vForward.Normalize();
@@ -106,6 +110,7 @@ void AShark::Tick(float DeltaSeconds)
 			FVector vLocation = GetActorLocation() + vForward * fSpeed * DeltaSeconds;
 			vLocation.Z = m_pWater->GetPrimitiveComponent()->Bounds.GetBox().Max.Z - 5.0f;
 			SetActorLocation(vLocation);
+			// kept within the water (2D)
 			const FBox Water = m_pWater->GetPrimitiveComponent()->Bounds.GetBox();
 			const FVector vActor = GetActorLocation();
 			const FBox Shark = GetPrimitiveComponent()->Bounds.GetBox().ShiftBy(-vActor);
@@ -127,6 +132,7 @@ void AShark::Tick(float DeltaSeconds)
 				vInside.Y = Water.Max.Y - Shark.Max.Y;
 			}
 			SetActorLocation(vInside);
+			// a new place to swim to every 2 s (not hunting)
 			if (!bHunt)
 			{
 				m_fTime -= DeltaSeconds;

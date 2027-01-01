@@ -2,6 +2,8 @@
 #include "Gameplay/Sosed/Navigation/NavQueryFilterDynamic.h"
 #include "Gameplay/Sosed/Navigation/NavArea_Block.h"
 #include "Gameplay/Sosed/Navigation/NavArea_Door.h"
+#include "Gameplay/Sosed/Navigation/NavArea_DoorWithBucket.h"
+#include "Gameplay/Sosed/Navigation/NavArea_DoorWithChair.h"
 #include "Gameplay/Sosed/Navigation/NavArea_Elevator.h"
 #include "Gameplay/Sosed/Navigation/NavArea_Long.h"
 #include "Gameplay/Sosed/Navigation/NavArea_Mechanic.h"
@@ -9,11 +11,18 @@
 #include "Gameplay/Sosed/Navigation/NavArea_Window.h"
 #include "Gameplay/Sosed/Navigation/NavArea_WindowLong.h"
 
+// Through doors (not with a chair or a bucket on them), mechanisms, elevators, the outdoors and windows; never through blocks
 UNavQueryFilterDynamic::UNavQueryFilterDynamic()
 {
 	FNavigationFilterArea Area;
 	Area.AreaClass = UNavArea_Door::StaticClass();
 	Area.bIsExcluded = false;
+	Areas.Add(Area);
+	Area.AreaClass = UNavArea_DoorWithChair::StaticClass();
+	Area.bIsExcluded = true;
+	Areas.Add(Area);
+	Area.AreaClass = UNavArea_DoorWithBucket::StaticClass();
+	Area.bIsExcluded = true;
 	Areas.Add(Area);
 	Area.AreaClass = UNavArea_Mechanic::StaticClass();
 	Area.bIsExcluded = false;

@@ -51,11 +51,13 @@ bool ATrap::IsGrabActor(AActor* Actor) const
 	{
 		return false;
 	}
+	// the Neighbor only while he attacks
 	ASosed* pSosed = ASosed::FindSosed();
-	if (Actor == pSosed && pSosed->GetBehavior() && pSosed->GetState() != ENeighborState::NS_ATTACK)
+	if (Actor == pSosed && pSosed->GetState() != ENeighborState::NS_ATTACK)
 	{
 		return false;
 	}
+	// not what the Neighbor carries
 	for (TMap<ESosedSocket, AFlatActor*>::TConstIterator It(pSosed->m_Objects); It; ++It)
 	{
 		if (It.Value() == Actor)
@@ -69,6 +71,7 @@ bool ATrap::IsGrabActor(AActor* Actor) const
 void ATrap::SetGrabObject(AActor* Object)
 {
 	bool bNotify = true;
+	// the Neighbor let go: unnoticed
 	if (!Object && m_pGrabCharacter && m_pGrabCharacter->IsA<ASosed>())
 	{
 		bNotify = false;
@@ -85,18 +88,15 @@ void ATrap::SetGrabObject(AActor* Object)
 	}
 	else
 	{
-		AHuman* pHuman = Cast<AHuman>(Object);
-		ASosed* pSosed = Cast<ASosed>(Object);
-		if (pHuman)
+		AHuman* pHuman = AHuman::FindHuman();
+		ASosed* pSosed = ASosed::FindSosed();
+		if (Object == pHuman)
 		{
 			pHuman->MakeTrapped(this);
 		}
-		else if (pSosed)
+		else if (Object == pSosed)
 		{
-			if (pSosed->GetBehavior())
-			{
-				pSosed->GetBehavior()->InTrap(this);
-			}
+			pSosed->GetBehavior()->InTrap(this);
 			bNotify = false;
 		}
 	}

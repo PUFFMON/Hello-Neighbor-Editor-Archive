@@ -15,7 +15,8 @@ void AScenarioDream2::NotifyStart()
 	StartMatine(TEXT("DreamCity"));
 	m_pHuman->GetPlayerController()->PlayerCameraManager->UnlockFOV();
 	UCursor* pCursor = UCursor::GetInstance();
-	if (pCursor) pCursor->Hide();
+	check(pCursor);
+	pCursor->Hide();
 }
 
 void AScenarioDream2::NotifyFinish(const FString& tag)
@@ -23,7 +24,8 @@ void AScenarioDream2::NotifyFinish(const FString& tag)
 	if (tag == TEXT("DreamCity"))
 	{
 		UCursor* pCursor = UCursor::GetInstance();
-		if (pCursor) pCursor->Show();
+		check(pCursor);
+		pCursor->Show();
 		GetGameMode()->RestoreLevel();
 	}
 }

@@ -3,8 +3,6 @@
 #include "Components/CapsuleComponent.h"
 #include "NetworkingDistanceConstants.h"
 #include "Gameplay/Human/Human.h"
-#include "Gameplay/Sosed/Sosed.h"
-#include "EngineUtils.h"
 #include "Gameplay/Objects/Bulb.h"
 #include "Gameplay/Objects/Flashlight.h"
 
@@ -28,8 +26,7 @@ void UScannerComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	m_fTimer += DeltaTime;
-	const float fInterval = (GetWorld() && GetWorld()->GetNetMode() != NM_Standalone) ? FMath::Min(SensingInterval, 0.15f) : SensingInterval;
-	if (fInterval <= m_fTimer)
+	if (SensingInterval <= m_fTimer)
 	{
 		m_fTimer = 0.0f;
 		CheckHuman();
@@ -54,11 +51,14 @@ bool UScannerComponent::IsVisibleActor(AActor* pActor)
 		}
 	}
 	AFlashlight* pFlashlight = Cast<AFlashlight>(pActor);
-	if (pFlashlight && pFlashlight->IsOn())
+	if (pFlashlight && pFlashlight->GetTumblerState() == ETumblerState::TUMBLER_ON)
 	{
-		if (IsPointInSight(pFlashlight->GetBeamLocation(), true))
+		for (const FVector& Point : pFlashlight->m_Points)
 		{
-			return HasLineOfSightTo(pActor);
+			if (IsPointInSight(Point, true))
+			{
+				return HasLineOfSightTo(pActor);
+			}
 		}
 	}
 	return false;
@@ -67,19 +67,6 @@ bool UScannerComponent::IsVisibleActor(AActor* pActor)
 void UScannerComponent::CheckHuman()
 {
 	m_fPeripheralVisionCosine = FMath::Cos(FMath::DegreesToRadians(PeripheralVisionAngle));
-	if (GetWorld() && GetWorld()->GetNetMode() != NM_Standalone)
-	{
-		AHuman* pBest = nullptr; float fBest = MAX_FLT;
-		for (TActorIterator<AHuman> It(GetWorld()); It; ++It)
-		{
-			if (!It->GetController() || It->GetState() == 4) continue;
-			const float fD = FVector::DistSquared(It->GetActorLocation(), GetComponentLocation());
-			ASosed* OwnerSosed = Cast<ASosed>(GetOwner());
-			float fBias = (OwnerSosed && OwnerSosed->m_pHuman == *It) ? 0.5f : 1.0f;
-			if (fD * fBias < fBest && IsPointInSight(It->GetActorLocation(), false) && HasLineOfSightTo(*It)) { pBest = *It; fBest = fD * fBias; }
-		}
-		return;
-	}
 	AHuman* pHuman = AHuman::FindHuman();
 	if (pHuman && IsPointInSight(pHuman->GetActorLocation(), true) && HasLineOfSightTo(pHuman))
 	{
@@ -94,15 +81,18 @@ bool UScannerComponent::IsPointInSight(const FVector& Location, bool bMaySkipChe
 		return false;
 	}
 	FVector const SelfToOther = Location - GetComponentLocation();
+	// check max sight distance
 	float const SelfToOtherDistSquared = SelfToOther.SizeSquared();
 	if (SelfToOtherDistSquared > FMath::Square(SightRadius))
 	{
 		return false;
 	}
+	// may skip if more than some fraction of maxdist away (longer time to acquire)
 	if (bMaySkipChecks && (FMath::Square(FMath::FRand()) * SelfToOtherDistSquared > FMath::Square(0.4f * SightRadius)))
 	{
 		return false;
 	}
+	// check field of view
 	FVector const SelfToOtherDir = SelfToOther.GetSafeNormal();
 	FVector const MyFacingDir = GetComponentRotation().Vector();
 	return ((SelfToOtherDir | MyFacingDir) >= m_fPeripheralVisionCosine);
@@ -122,6 +112,7 @@ bool UScannerComponent::HasLineOfSightTo(AActor* Other)
 	FHitResult Hit;
 	if (GetWorld()->LineTraceSingleByChannel(Hit, ViewPoint, TargetLocation, ECC_Visibility, CollisionParms))
 	{
+		// a bulb: to one of its points
 		ABulb* pBulb = Cast<ABulb>(Other);
 		if (pBulb)
 		{
@@ -135,17 +126,36 @@ bool UScannerComponent::HasLineOfSightTo(AActor* Other)
 				}
 			}
 		}
+		// a flashlight on: to one of the points of its beam
 		AFlashlight* pFlashlight = Cast<AFlashlight>(Other);
-		if (pFlashlight && pFlashlight->IsOn())
+		if (pFlashlight && pFlashlight->GetTumblerState() == ETumblerState::TUMBLER_ON)
 		{
-			FCollisionQueryParams PointParms(NAME_LineOfSight, true, NULL);
-			PointParms.AddIgnoredActor(GetOwner());
-			if (!GetWorld()->LineTraceTestByChannel(ViewPoint, pFlashlight->GetBeamLocation(), ECC_Visibility, PointParms))
+			for (const FVector& Point : pFlashlight->m_Points)
 			{
-				return true;
+				FCollisionQueryParams PointParms(NAME_LineOfSight, true, NULL);
+				PointParms.AddIgnoredActor(GetOwner());
+				if (!GetWorld()->LineTraceTestByChannel(ViewPoint, Point, ECC_Visibility, PointParms))
+				{
+					return true;
+				}
 			}
 		}
 		return false;
+	}
+	// the player: his body or his legs have to be in sight too
+	AHuman* pHuman = Cast<AHuman>(Other);
+	if (pHuman)
+	{
+		int32 nPoints = 1;
+		if (!GetWorld()->LineTraceSingleByChannel(Hit, ViewPoint, pHuman->BodyPointForScanner->GetComponentLocation(), ECC_Visibility, CollisionParms))
+		{
+			nPoints++;
+		}
+		if (!GetWorld()->LineTraceSingleByChannel(Hit, ViewPoint, pHuman->LegsPointForScanner->GetComponentLocation(), ECC_Visibility, CollisionParms))
+		{
+			nPoints++;
+		}
+		return nPoints > 1;
 	}
 	return true;
 }

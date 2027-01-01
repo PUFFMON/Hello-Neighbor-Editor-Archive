@@ -88,6 +88,7 @@ void AWindow::BeginPlay()
 void AWindow::Tick(float DeltaSeconds)
 {
 	AFlatActor::Tick(DeltaSeconds);
+	// the objects that broke a glass part are forgotten after 0.7 seconds
 	TArray<TDoubleLinkedList<FWindowHit>::TDoubleLinkedListNode*> Removed;
 	for (TDoubleLinkedList<FWindowHit>::TDoubleLinkedListNode* pNode = m_HitActors.GetHead(); pNode; pNode = pNode->GetNextNode())
 	{
@@ -107,6 +108,8 @@ void AWindow::Tick(float DeltaSeconds)
 	}
 	if (!m_bPointsBuilt)
 	{
+		// the Neighbor's points: 60 out of the room in front of each glass part, on the floor under it (the first
+		// one must have the floor 50 to 100 under the window, else there are none)
 		m_bPointsBuilt = true;
 		ARoom* pRoom = ARoom::FindRoom(this);
 		if (pRoom)
@@ -152,6 +155,8 @@ void AWindow::Tick(float DeltaSeconds)
 	{
 		if (m_bNoLinks)
 		{
+			// a link through each glass part higher than 60, 65 to both sides at the floor (a long one when a side
+			// has no floor within 300)
 			m_bNoLinks = false;
 			for (int32 i = 0; i < m_NavLinks.Num(); i++)
 			{
@@ -216,6 +221,7 @@ void AWindow::Tick(float DeltaSeconds)
 						pLink->PointLinks[0].Left = pLink->GetRootComponent()->ComponentToWorld.Inverse().TransformPosition(HitLeft.ImpactPoint);
 						pLink->PointLinks[0].Right = pLink->GetRootComponent()->ComponentToWorld.Inverse().TransformPosition(HitRight.ImpactPoint);
 						pLink->GetRootComponent()->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepWorldTransform);
+						// a long link only down
 						if (!bLeftLong && !bRightLong)
 						{
 							pLink->PointLinks[0].Direction = ENavLinkDirection::BothWays;
@@ -245,6 +251,11 @@ void AWindow::Tick(float DeltaSeconds)
 	}
 }
 
+// Breaks a glass part or makes it whole. Broken, it is hidden and lets everything through; broken once the window is
+// initialized, a destructible of its GlassDestructibleMesh is spawned in its place and damaged fully so that it
+// shatters, and the window's sound plays (heard by the Neighbor unless he broke it). The glass parts are 0 to 2
+// (GlassMeshComponent1 to 3); whole again, a part blocks and is shown as before. Another index does nothing; the
+// part must exist
 void AWindow::SetCrashed(int32 Index, bool bCrashed, bool bBySosed)
 {
 	UStaticMeshComponent* pGlass;
@@ -285,6 +296,7 @@ void AWindow::SetCrashed(int32 Index, bool bCrashed, bool bBySosed)
 	pGlass->SetVisibility(false);
 	if (IsActorInitialized())
 	{
+		// shattered: its destructible in its place, fully damaged
 		ADestructibleActor* pDestructible = GetWorld()->SpawnActor<ADestructibleActor>(pGlass->GetComponentLocation(), pGlass->GetComponentRotation());
 		pDestructible->GetDestructibleComponent()->SetDestructibleMesh(pMesh);
 		pDestructible->GetDestructibleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
@@ -294,6 +306,9 @@ void AWindow::SetCrashed(int32 Index, bool bCrashed, bool bBySosed)
 	}
 }
 
+// Whether a glass part is broken: index 0 to 2 (bCrashed1 to bCrashed3), one of the parts in use (the first
+// GetGlassesCount() ones, which have a mesh); another one is a mistake of the caller (it is checked) and gives the
+// last part
 bool AWindow::GetCrashed(int32 index)
 {
 	check(index < GetGlassesCount());
@@ -381,6 +396,7 @@ void AWindow::OnReadState(FArchive& Ar)
 void AWindow::RefreshGameData()
 {
 	AFlatActor::RefreshGameData();
+	// the glass parts not broken at the start are whole again
 	if (!m_bSavedCrashed1[0])
 	{
 		bCrashed1 = false;

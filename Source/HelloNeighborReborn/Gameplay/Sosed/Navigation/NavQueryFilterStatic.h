@@ -1,3 +1,5 @@
+// UNavQueryFilterStatic: size 0x50 in the original build, class flags 0x20100080, config Engine
+
 #pragma once
 
 #include "HNTypes.h"
@@ -10,4 +12,5 @@ class HELLONEIGHBORREBORN_API UNavQueryFilterStatic : public UNavigationQueryFil
 
 public:
 	UNavQueryFilterStatic();
+
 };

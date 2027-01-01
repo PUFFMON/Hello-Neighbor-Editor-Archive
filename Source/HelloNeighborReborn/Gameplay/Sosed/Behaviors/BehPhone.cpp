@@ -31,6 +31,7 @@ void UBehPhone::OnReturn(EExitCode eExitCode)
 	}
 	if (m_nState == 2)
 	{
+		// the handset back on the phone
 		m_pSosed->DoRelease(m_pHandset);
 		m_pHandset->AttachToPhone();
 		m_eExitCode = SUCCESS_CODE;
@@ -42,6 +43,7 @@ void UBehPhone::OnReturn(EExitCode eExitCode)
 			m_eExitCode = FAILED_CODE;
 			return;
 		}
+		// at the phone: the handset in his hand for a second
 		CreateBehavior<UBehWait>(this)->m_fTime = 1.0f;
 		m_pSosed->TakeObject(ESosedSocket::SS_Hand, m_pHandset);
 		m_nState = 2;

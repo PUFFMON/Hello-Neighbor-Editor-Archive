@@ -1,3 +1,5 @@
+// HelloNeighborReborn: the game module of Hello Neighbor Alpha 3 (UE 4.13.1), rebuilt from the shipped game.
+
 #pragma once
 
 #include "Engine.h"

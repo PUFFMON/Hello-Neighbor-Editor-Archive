@@ -1,5 +1,4 @@
 #include "HelloNeighborReborn.h"
-#include "Matinee/MatineeActor.h"
 #include "Gameplay/Scenarios/Scenario1.h"
 #include "Framework/FlatStatics.h"
 #include "Gameplay/Human/Human.h"
@@ -28,22 +27,22 @@ void AScenario1::BeginPlay()
 
 void AScenario1::NotifyStart()
 {
-	if (m_pHuman) m_pHuman->OnActionReleased.AddUObject(this, &AScenario1::OnHumanAction);
-	if (Data.Matine1) Data.Matine1->OnStop.AddDynamic(this, &AScenario1::OnMatineeEnd);
-	if (Data.Matine2) Data.Matine2->OnStop.AddDynamic(this, &AScenario1::OnMatineeEnd);
-	if (Data.Matine3) Data.Matine3->OnStop.AddDynamic(this, &AScenario1::OnMatineeEnd);
-	if (Data.Matine4) Data.Matine4->OnStop.AddDynamic(this, &AScenario1::OnMatineeEnd);
-	if (Data.Matine5) Data.Matine5->OnStop.AddDynamic(this, &AScenario1::OnMatineeEnd);
-	if (Data.Matine6) Data.Matine6->OnStop.AddDynamic(this, &AScenario1::OnMatineeEnd);
-	if (Data.LabelCar) Data.LabelCar->SetActorHiddenInGame(true);
-	if (Data.LabelStone) Data.LabelStone->SetActorHiddenInGame(true);
-	if (Data.LabelRaven) Data.LabelRaven->SetActorHiddenInGame(true);
-	if (Data.LabelLock) Data.LabelLock->SetActorHiddenInGame(true);
-	if (Data.LabelNail) Data.LabelNail->SetActorHiddenInGame(true);
-	if (Data.TasksPaper) Data.TasksPaper->SetActorHiddenInGame(true);
-	if (Data.Raven) Data.Raven->SetActorHiddenInGame(true);
-	if (Data.Stone) Data.Stone->GetFlatComponent()->SetMode(EFlatMode::FM_Delete);
-	if (Data.Matine1 && Data.MatineCamera) UFlatStatics::PlayMatinee(Data.Matine1, Data.MatineCamera);
+	m_pHuman->OnActionReleased.AddUObject(this, &AScenario1::OnHumanAction);
+	Data.Matine1->OnStop.AddDynamic(this, &AScenario1::OnMatineeEnd);
+	Data.Matine2->OnStop.AddDynamic(this, &AScenario1::OnMatineeEnd);
+	Data.Matine3->OnStop.AddDynamic(this, &AScenario1::OnMatineeEnd);
+	Data.Matine4->OnStop.AddDynamic(this, &AScenario1::OnMatineeEnd);
+	Data.Matine5->OnStop.AddDynamic(this, &AScenario1::OnMatineeEnd);
+	Data.Matine6->OnStop.AddDynamic(this, &AScenario1::OnMatineeEnd);
+	Data.LabelCar->SetActorHiddenInGame(true);
+	Data.LabelStone->SetActorHiddenInGame(true);
+	Data.LabelRaven->SetActorHiddenInGame(true);
+	Data.LabelLock->SetActorHiddenInGame(true);
+	Data.LabelNail->SetActorHiddenInGame(true);
+	Data.TasksPaper->SetActorHiddenInGame(true);
+	Data.Raven->SetActorHiddenInGame(true);
+	Data.Stone->GetFlatComponent()->SetMode(EFlatMode::FM_Delete);
+	UFlatStatics::PlayMatinee(Data.Matine1, Data.MatineCamera);
 	m_nState = 1;
 }
 
@@ -54,7 +53,7 @@ void AScenario1::OnHumanAction(bool& bTaken)
 		if (m_nState == 2)
 		{
 			bTaken = true;
-			if (Data.LabelCar) Data.LabelCar->SetActorHiddenInGame(true);
+			Data.LabelCar->SetActorHiddenInGame(true);
 			UFlatStatics::PlayMatinee(Data.Matine2, Data.MatineCamera);
 			m_pHuman->SetFixRotation(false, 1, 0.0f);
 			m_pHuman->SetFixRotation(false, 2, 0.0f);
@@ -116,14 +115,12 @@ void AScenario1::OnMatineeEnd()
 	}
 	else if (m_nState == 17)
 	{
-		ASosed::SkipTutorial(false);
 		UGameplayStatics::OpenLevel(GetWorld(), TEXT("level_1"));
 	}
 }
 
 void AScenario1::Skip()
 {
-	ASosed::SkipTutorial(true);
 	UGameplayStatics::OpenLevel(GetWorld(), TEXT("level_1"));
 }
 
@@ -144,7 +141,7 @@ void AScenario1::Tick(float DeltaSeconds)
 	{
 		if (Data.Stone == UInventory::GetInventory(m_pHuman)->GetCurrentItem())
 		{
-			if (Data.LabelStone) Data.LabelStone->SetActorHiddenInGame(true);
+			Data.LabelStone->SetActorHiddenInGame(true);
 			UFlatStatics::PlayMatinee(Data.Matine3, Data.MatineCamera);
 			m_nState = 5;
 		}
@@ -153,7 +150,7 @@ void AScenario1::Tick(float DeltaSeconds)
 	{
 		if (!Data.Raven->Key)
 		{
-			if (Data.LabelRaven) Data.LabelRaven->SetActorHiddenInGame(true);
+			Data.LabelRaven->SetActorHiddenInGame(true);
 			m_nState = 8;
 		}
 	}
@@ -170,7 +167,7 @@ void AScenario1::Tick(float DeltaSeconds)
 		if (!Data.Lock->GetDoor())
 		{
 			m_fTime = 1.0f;
-			if (Data.LabelLock) Data.LabelLock->SetActorHiddenInGame(true);
+			Data.LabelLock->SetActorHiddenInGame(true);
 			m_nState = 12;
 		}
 	}
@@ -196,7 +193,7 @@ void AScenario1::Tick(float DeltaSeconds)
 	{
 		if (!Data.Nail->Board)
 		{
-			if (Data.LabelNail) Data.LabelNail->SetActorHiddenInGame(true);
+			Data.LabelNail->SetActorHiddenInGame(true);
 			m_nState = 11;
 		}
 	}

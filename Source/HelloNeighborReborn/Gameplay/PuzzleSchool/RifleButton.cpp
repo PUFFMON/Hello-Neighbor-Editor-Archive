@@ -26,6 +26,7 @@ void ARifleButton::BeginPlay()
 	ASwitcher::BeginPlay();
 	m_nState = 0;
 	m_pScoreboard = NULL;
+	// the score board: linked to one of the electrics the button is connected to
 	for (int32 i = 0; i < ElectricComponent->m_ConnectTo.Num(); i++)
 	{
 		for (int32 j = 0; j < ElectricComponent->m_ConnectTo[i]->ElectricComponent->m_Links.Num(); j++)
@@ -48,6 +49,7 @@ void ARifleButton::Tick(float DeltaSeconds)
 	ASwitcher::Tick(DeltaSeconds);
 	if (m_nState == 1)
 	{
+		// waits for the targets to be down
 		while (m_Cockshots.Num() > 0)
 		{
 			if (m_Cockshots[0]->IsValidLowLevel() && !m_Cockshots[0]->IsPendingKill())
@@ -63,6 +65,7 @@ void ARifleButton::Tick(float DeltaSeconds)
 			m_fTimer = 0.0f;
 			if (m_nRound >= Rounds.Num())
 			{
+				// over: the tube gives the award with the highest score the score board reached
 				m_nState = 0;
 				ElectricComponent->SetLight(false);
 				if (m_pScoreboard)
@@ -99,6 +102,7 @@ void ARifleButton::Tick(float DeltaSeconds)
 	{
 		if (m_nTarget < Rounds[m_nRound].Spawns.Num())
 		{
+			// the next target after its pause, lit and running
 			m_fTimer += DeltaSeconds;
 			if (Rounds[m_nRound].Spawns[m_nTarget].PauseTime <= m_fTimer)
 			{

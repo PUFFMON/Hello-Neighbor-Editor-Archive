@@ -1,3 +1,5 @@
+// The template functions of UFlatStatics (FindNearest)
+
 #pragma once
 
 #include "Framework/FlatStatics.h"
@@ -17,6 +19,7 @@ T* UFlatStatics::FindNearest(const FString& Tag, const FVector& Location, const 
 	}
 	for (TGameObjectIterator<T> It; It; ++It)
 	{
+		// on the level: not a held or deleted physics object, not hidden
 		if (It->IsActorInitialized() && (It->FlatComponent->Type != EFlatType::FT_Physic ||
 			((It->FlatComponent->Mode == EFlatMode::FM_Free || It->FlatComponent->Mode == EFlatMode::FM_Fixed || It->FlatComponent->Mode == EFlatMode::FM_Suspend) &&
 			!ALogicVolume::Check(EVolumeType::VT_NoVisible, *It))))

@@ -3,11 +3,13 @@
 #include "Gameplay/Human/Human.h"
 #include "Gameplay/Objects/Cupboard.h"
 #include "Gameplay/Objects/Door.h"
+#include "Gameplay/Objects/Flour.h"
 #include "Gameplay/Objects/Trap.h"
 #include "Gameplay/Objects/TV.h"
 #include "Gameplay/Objects/VideoCamera.h"
 #include "Gameplay/Objects/Window.h"
 #include "Gameplay/Objects/Components/FlatComponent.h"
+#include "Gameplay/Sosed/Behaviors/BehCheckCupboard.h"
 #include "Gameplay/Sosed/Behaviors/BehCheckDoor.h"
 #include "Gameplay/Sosed/Behaviors/BehLookAround.h"
 #include "Gameplay/Sosed/Behaviors/BehRepair.h"
@@ -42,6 +44,9 @@ void UBehCheck::OnDestroy()
 	m_pSosed->ResetAnimation();
 }
 
+// A door: checked (UBehCheckDoor, 43). A cupboard: checked (UBehCheckCupboard; the original build then sets state 4 over
+// the 41 it set for it). A window whose glasses all have their Neighbor points: to the point of the glass nearest to the
+// place (2D). Else to the place, or to the target when there is no place.
 void UBehCheck::OnStart()
 {
 	m_bFound = false;
@@ -51,6 +56,13 @@ void UBehCheck::OnStart()
 		{
 			CreateBehavior<UBehCheckDoor>(this)->m_pDoor = pDoor;
 			m_nState = 43;
+			return;
+		}
+		if (ACupboard* pCupboard = Cast<ACupboard>(m_pTarget))
+		{
+			CreateBehavior<UBehCheckCupboard>(this)->m_pCupboard = pCupboard;
+			m_nState = 41;
+			m_nState = 4;
 			return;
 		}
 		if (!m_pWindow)
@@ -95,6 +107,20 @@ void UBehCheck::OnStart()
 	m_nState = 4;
 }
 
+// States:
+//    4 there (a failed walk: failed): a window: turned along it, the check animation (40); an object with a hiding place
+//      for the player (a bed): the look under it (42); flour: on to the last point of its trail, the target forgotten
+//      (4 again); else a look around (39)
+//   39 looked around: a trap that went off: set again (UBehTrap, 48); a video camera broken by the player and still
+//      hanging: put back (AVideoCamera::SetPoint); a TV on: switched off (UBehRepair, 24; done at once); a switch changed:
+//      toggled back; done
+//   40 the window checked: heard fewer than 4 times: a trap 100 in front of it (failed when that is off the
+//      navigation) unless there is one within 80; heard more: boarded up; done
+//   42 looked under the bed: the player hiding there: caught (the take animation, 46), else the look animation (45)
+//   43 the door checked: half the time a camera 100 out of it on his side, else a trap in the doorway unless there is
+//      one within 80; done
+//   24, 41, 48 done
+//   45, 46 (no step: he stays until interrupted)
 void UBehCheck::OnReturn(EExitCode eExitCode)
 {
 	if (eExitCode == BREAK_CODE)
@@ -127,6 +153,14 @@ void UBehCheck::OnReturn(EExitCode eExitCode)
 			pAnim->m_nCount = 1;
 			pAnim->m_bRestore = false;
 			m_nState = 42;
+			return;
+		}
+		if (AFlour* pFlour = Cast<AFlour>(m_pTarget))
+		{
+			UBehMove* pMove = CreateBehavior<UBehMove>(this);
+			pMove->m_vLocation = pFlour->GetLastPoint();
+			pMove->m_fYaw = 360.0f;
+			m_pTarget = NULL;
 			return;
 		}
 		CreateBehavior<UBehLookAround>(this);

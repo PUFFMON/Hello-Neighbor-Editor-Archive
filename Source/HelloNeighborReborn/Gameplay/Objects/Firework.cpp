@@ -58,6 +58,7 @@ void AFirework::Tick(float DeltaSeconds)
 		m_fTime -= DeltaSeconds;
 		if (m_fTime <= 0.0f)
 		{
+			// the Neighbor within Radius sees it, unless something big is in between
 			ASosed* pSosed = ASosed::FindSosed();
 			if (pSosed && (pSosed->GetActorLocation() - GetCenter()).Size() < Radius)
 			{
@@ -68,7 +69,7 @@ void AFirework::Tick(float DeltaSeconds)
 				if (!GetWorld()->LineTraceSingleByChannel(Hit, GetCenter(), pSosed->GetActorLocation(), ECC_PhysicsBody, Params) ||
 					(Hit.GetActor() && !CheckHide(Hit.GetActor())))
 				{
-					if (pSosed->GetBehavior()) pSosed->GetBehavior()->NotifyEffect(ESosedEffect::SF_Firework, this);
+					pSosed->GetBehavior()->NotifyEffect(ESosedEffect::SF_Firework, this);
 				}
 			}
 			UGameplayStatics::SpawnEmitterAtLocation(GetWorld(), Explode, GetActorTransform());

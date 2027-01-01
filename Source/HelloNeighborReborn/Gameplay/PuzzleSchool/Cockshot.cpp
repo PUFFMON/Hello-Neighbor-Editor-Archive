@@ -128,6 +128,17 @@ void ACockshot::OnHit(AActor* pOther, const FVector& NormalImpulse, const FHitRe
 	}
 }
 
+// The run of a target:
+// - Enable: the target finds its button among its connections (the first ARifleButton), takes the button's back zone
+//   (MoveData.BackNumber 0: Back1Zone, else Back2Zone) and is placed under the zone's top at ShowPercent of its
+//   length, its top middle on the zone's top;
+// - state 1: it rises by its own height in ShowTime seconds;
+// - states 2 and 3: it moves at MoveData.Speed to each stay (Percent of the zone's length) and waits there (Time);
+// - state 4: it moves to HidePercent;
+// - state 5: it sinks by its height in HideTime seconds and is destroyed;
+// - state 6 (not set by the target itself): it falls back (Roll -90) in DieTime seconds and is destroyed.
+// A bullet hitting it while it runs switches it off and adds a point to the button's score board.
+// (the check line below matches the original: Cockshot.cpp:154)
 void ACockshot::Enable()
 {
 	if (m_nState == 0)
@@ -145,6 +156,7 @@ void ACockshot::Enable()
 		m_nState = 1;
 		m_Box = pZone->Bounds.GetBox();
 		m_fProgress = 0.0f;
+		// its own bounds relative to its location: its top middle goes to the zone's top
 		FBox Box = GetPrimitiveComponent()->Bounds.GetBox().ShiftBy(-GetActorLocation());
 		FVector vTop = Box.GetCenter();
 		vTop.Z = Box.Max.Z;

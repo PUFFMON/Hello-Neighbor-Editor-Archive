@@ -1,3 +1,5 @@
+// The engine's UPawnSensingComponent (4.12) under the game's name
+
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Components/HumanSensorComponent.h"
 #include "Components/PawnNoiseEmitterComponent.h"
@@ -13,7 +15,7 @@ UHumanSensorComponent::UHumanSensorComponent(const FObjectInitializer& ObjectIni
 	SightRadius = 5000.0f;
 	PeripheralVisionAngle = 90.f;
 	PeripheralVisionCosine = FMath::Cos(FMath::DegreesToRadians(PeripheralVisionAngle));
-
+	
 	SensingInterval = 0.5f;
 	HearingMaxSoundAge = 1.f;
 
@@ -28,23 +30,26 @@ UHumanSensorComponent::UHumanSensorComponent(const FObjectInitializer& ObjectIni
 	bEnableSensingUpdates = true;
 }
 
+
 void UHumanSensorComponent::SetPeripheralVisionAngle(const float NewPeripheralVisionAngle)
 {
 	PeripheralVisionAngle = NewPeripheralVisionAngle;
 	PeripheralVisionCosine = FMath::Cos(FMath::DegreesToRadians(PeripheralVisionAngle));
 }
 
+
 void UHumanSensorComponent::InitializeComponent()
 {
 	Super::InitializeComponent();
 	SetPeripheralVisionAngle(PeripheralVisionAngle);
-
+	
 	if (bEnableSensingUpdates)
 	{
-		bEnableSensingUpdates = false;
+		bEnableSensingUpdates = false; // force an update
 		SetSensingUpdatesEnabled(true);
 	}
 }
+
 
 void UHumanSensorComponent::SetSensingUpdatesEnabled(const bool bEnabled)
 {
@@ -54,6 +59,7 @@ void UHumanSensorComponent::SetSensingUpdatesEnabled(const bool bEnabled)
 
 		if (bEnabled && SensingInterval > 0.f)
 		{
+			// Stagger initial updates so all sensors do not update at the same time (to avoid hitches).
 			const float InitialDelay = (SensingInterval * FMath::SRand()) + KINDA_SMALL_NUMBER;
 			SetTimer(InitialDelay);
 		}
@@ -61,17 +67,20 @@ void UHumanSensorComponent::SetSensingUpdatesEnabled(const bool bEnabled)
 		{
 			SetTimer(0.f);
 		}
-	}
+	}	
 }
+
 
 void UHumanSensorComponent::SetTimer(const float TimeInterval)
 {
+	// Only necessary to update if we are the server
 	AActor* const Owner = GetOwner();
 	if (IsValid(Owner) && GEngine->GetNetMode(GetWorld()) < NM_Client)
 	{
 		Owner->GetWorldTimerManager().SetTimer(TimerHandle_OnTimer, this, &UHumanSensorComponent::OnTimer, TimeInterval, false);
 	}
 }
+
 
 void UHumanSensorComponent::SetSensingInterval(const float NewSensingInterval)
 {
@@ -93,16 +102,20 @@ void UHumanSensorComponent::SetSensingInterval(const float NewSensingInterval)
 
 				if (CurrentElapsed < SensingInterval)
 				{
+					// Extend lifetime by remaining time.
 					SetTimer(SensingInterval - CurrentElapsed);
 				}
 				else if (CurrentElapsed > SensingInterval)
 				{
+					// Basically fire next update, because time has already expired.
+					// Don't want to fire immediately in case an update tries to change the interval, looping endlessly.
 					SetTimer(KINDA_SMALL_NUMBER);
 				}
-			}
+			}		
 		}
 	}
 }
+
 
 void UHumanSensorComponent::OnTimer()
 {
@@ -118,9 +131,10 @@ void UHumanSensorComponent::OnTimer()
 	{
 		UpdateAISensing();
 	}
-
+	
 	SetTimer(SensingInterval);
 };
+
 
 AActor* UHumanSensorComponent::GetSensorActor() const
 {
@@ -128,6 +142,7 @@ AActor* UHumanSensorComponent::GetSensorActor() const
 	AController* Controller = Cast<AController>(SensorActor);
 	if (IsValid(Controller))
 	{
+		// In case the owner is a controller, use the controlled pawn as the sensing location.
 		SensorActor = Controller->GetPawn();
 	}
 
@@ -182,6 +197,7 @@ bool UHumanSensorComponent::CanSenseAnything() const
 			(bSeePawns && OnSeePawn.IsBound()));
 }
 
+
 void UHumanSensorComponent::UpdateAISensing()
 {
 	AActor* const Owner = GetOwner();
@@ -213,11 +229,13 @@ void UHumanSensorComponent::UpdateAISensing()
 				SensePawn(*Pawn);
 			}
 		}
-	}
+	}	
 }
+
 
 void UHumanSensorComponent::SensePawn(APawn& Pawn)
 {
+	// Visibility checks
 	bool bHasSeenPawn = false;
 	bool bHasFailedLineOfSightCheck = false;
 	if (bSeePawns && ShouldCheckVisibilityOf(&Pawn))
@@ -236,11 +254,14 @@ void UHumanSensorComponent::SensePawn(APawn& Pawn)
 		}
 	}
 
+	// Sound checks
+	// No need to 'hear' something if you've already seen it!
 	if (bHasSeenPawn)
 	{
 		return;
 	}
 
+	// Might not be able to hear or react to the sound at all...
 	if (!bHearNoises || !OnHearNoise.IsBound())
 	{
 		return;
@@ -249,6 +270,10 @@ void UHumanSensorComponent::SensePawn(APawn& Pawn)
 	const UPawnNoiseEmitterComponent* NoiseEmitterComponent = Pawn.GetPawnNoiseEmitterComponent();
 	if (NoiseEmitterComponent && ShouldCheckAudibilityOf(&Pawn))
 	{
+		// ToDo: This should all still be refactored more significantly.  There's no reason that we should have to
+		// explicitly check "local" and "remote" (i.e. Pawn-emitted and other-source-emitted) sounds separately here.
+		// The noise emitter should handle all of those details for us so the sensing component doesn't need to know about
+		// them at all!
 		if (IsNoiseRelevant(Pawn, *NoiseEmitterComponent, true) && CanHear(Pawn.GetActorLocation(), NoiseEmitterComponent->GetLastNoiseVolume(true), bHasFailedLineOfSightCheck))
 		{
 			BroadcastOnHearLocalNoise(Pawn, Pawn.GetActorLocation(), NoiseEmitterComponent->GetLastNoiseVolume(true));
@@ -259,6 +284,7 @@ void UHumanSensorComponent::SensePawn(APawn& Pawn)
 		}
 	}
 }
+
 
 void UHumanSensorComponent::BroadcastOnSeePawn(APawn& Pawn)
 {
@@ -274,6 +300,7 @@ void UHumanSensorComponent::BroadcastOnHearRemoteNoise(APawn& Instigator, const 
 {
 	OnHearNoise.Broadcast(&Instigator, Location, Volume);
 }
+
 
 bool UHumanSensorComponent::CouldSeePawn(const APawn *Other, bool bMaySkipChecks) const
 {
@@ -292,36 +319,47 @@ bool UHumanSensorComponent::CouldSeePawn(const APawn *Other, bool bMaySkipChecks
 	FVector const SensorLoc = GetSensorLocation();
 	FVector const SelfToOther = OtherLoc - SensorLoc;
 
+	// check max sight distance
 	float const SelfToOtherDistSquared = SelfToOther.SizeSquared();
 	if (SelfToOtherDistSquared > FMath::Square(SightRadius))
 	{
 		return false;
 	}
 
+	// may skip if more than some fraction of maxdist away (longer time to acquire)
 	if (bMaySkipChecks && (FMath::Square(FMath::FRand()) * SelfToOtherDistSquared > FMath::Square(0.4f * SightRadius)))
 	{
 		return false;
 	}
 
+// 	UE_LOG(LogPath, Warning, TEXT("DistanceToOtherSquared = %f, SightRadiusSquared: %f"), SelfToOtherDistSquared, FMath::Square(SightRadius));
+
+	// check field of view
 	FVector const SelfToOtherDir = SelfToOther.GetSafeNormal();
 	FVector const MyFacingDir = GetSensorRotation().Vector();
+
+// 	UE_LOG(LogPath, Warning, TEXT("DotProductFacing: %f, PeripheralVisionCosine: %f"), SelfToOtherDir | MyFacingDir, PeripheralVisionCosine);
 
 	return ((SelfToOtherDir | MyFacingDir) >= PeripheralVisionCosine);
 }
 
+
 bool UHumanSensorComponent::IsNoiseRelevant(const APawn& Pawn, const UPawnNoiseEmitterComponent& NoiseEmitterComponent, bool bSourceWithinNoiseEmitter) const
 {
+	// If sound has no volume, it's not relevant.
 	if (NoiseEmitterComponent.GetLastNoiseVolume(bSourceWithinNoiseEmitter) <= 0.f)
 	{
 		return false;
 	}
 
 	float LastNoiseTime = NoiseEmitterComponent.GetLastNoiseTime(bSourceWithinNoiseEmitter);
+	// If the sound is too old, it's not relevant.
 	if (Pawn.GetWorld()->TimeSince(LastNoiseTime) > HearingMaxSoundAge)
 	{
 		return false;
 	}
 
+	// If there's no sensor actor or sensor was created since the noise was emitted, it's irrelevant.
 	AActor* SensorActor = GetSensorActor();
 	if (!SensorActor || (LastNoiseTime < SensorActor->CreationTime))
 	{
@@ -349,12 +387,12 @@ FRotator UHumanSensorComponent::GetSensorRotation() const
 {
 	FRotator SensorRotation(FRotator::ZeroRotator);
 	const AActor* SensorActor = GetSensorActor();
-
+	
 	if (SensorActor != NULL)
 	{
 		SensorRotation = SensorActor->GetActorRotation();
 	}
-
+	
 	return SensorRotation;
 }
 
@@ -376,17 +414,21 @@ bool UHumanSensorComponent::CanHear(const FVector& NoiseLoc, float Loudness, boo
 	float const LoudnessAdjustedDistSq = (HearingLocation - NoiseLoc).SizeSquared()/(Loudness*Loudness);
 	if (LoudnessAdjustedDistSq <= FMath::Square(HearingThreshold))
 	{
+		// Hear even occluded sounds within HearingThreshold
 		return true;
 	}
 
+	// check if sound close enough to do LOS check, and LOS hasn't already failed
 	if (bFailedLOS || (LoudnessAdjustedDistSq > FMath::Square(LOSHearingThreshold)))
 	{
 		return false;
 	}
 
+	// check if sound is occluded
 	static FName NAME_CanHear = FName(TEXT("CanHear"));
 	return !Owner->GetWorld()->LineTraceTestByChannel(HearingLocation, NoiseLoc, ECC_Visibility, FCollisionQueryParams(NAME_CanHear, true, Owner));
 }
+
 
 bool UHumanSensorComponent::ShouldCheckVisibilityOf(APawn *Pawn) const
 {
@@ -408,6 +450,7 @@ bool UHumanSensorComponent::ShouldCheckVisibilityOf(APawn *Pawn) const
 
 	return true;
 }
+
 
 bool UHumanSensorComponent::ShouldCheckAudibilityOf(APawn* Pawn) const
 {

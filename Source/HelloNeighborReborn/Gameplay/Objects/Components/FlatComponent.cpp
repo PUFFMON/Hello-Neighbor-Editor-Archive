@@ -119,6 +119,7 @@ void UFlatComponent::SetMode(EFlatMode NewMode)
 	Mode = NewMode;
 	OnModeSet.Broadcast(OldMode, NewMode);
 
+	// the suspended objects resting on this one
 	TArray<AFlatActor*> Suspended;
 	if (OldMode == EFlatMode::FM_Suspend && NewMode != EFlatMode::FM_Suspend)
 	{
@@ -150,7 +151,7 @@ void UFlatComponent::SetMode(EFlatMode NewMode)
 	{
 	case EFlatMode::FM_Delete:
 	case EFlatMode::FM_Inventory:
-		if (GetFlatActor()->GetPrimitiveComponent()->Mobility != EComponentMobility::Movable) GetFlatActor()->GetPrimitiveComponent()->SetMobility(EComponentMobility::Movable);
+		check(GetFlatActor()->GetPrimitiveComponent()->Mobility == EComponentMobility::Movable);
 		GetFlatActor()->GetPrimitiveComponent()->SetSimulatePhysics(false);
 		GetFlatActor()->SetActorLocation(FVector(-999999.0f, -999999.0f, -999999.0f));
 		break;
@@ -158,13 +159,14 @@ void UFlatComponent::SetMode(EFlatMode NewMode)
 	case EFlatMode::FM_FixedNoCollision: case EFlatMode::FM_HoldNoCollision:
 		{
 			UPrimitiveComponent* pPC = GetFlatActor()->GetPrimitiveComponent();
-			if (pPC->Mobility != EComponentMobility::Movable) pPC->SetMobility(EComponentMobility::Movable);
+			check(pPC->Mobility == EComponentMobility::Movable);
 			pPC->SetSimulatePhysics(false);
 			if (Mode == EFlatMode::FM_FixedNoCollision || Mode == EFlatMode::FM_HoldNoCollision)
 			{
 				pPC->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 				pPC->SetCollisionResponseToChannel(ECC_GameTraceChannel3, ECR_Ignore);
 			}
+			// a move up and back down refreshes the overlaps
 			GetFlatActor()->SetActorLocation(GetFlatActor()->GetActorLocation() + FVector(0.0f, 0.0f, 1.0f));
 			GetFlatActor()->SetActorLocation(GetFlatActor()->GetActorLocation() - FVector(0.0f, 0.0f, 1.0f));
 		}
@@ -174,7 +176,7 @@ void UFlatComponent::SetMode(EFlatMode NewMode)
 	case EFlatMode::FM_SosedBelt:
 		{
 			UPrimitiveComponent* pPC = GetFlatActor()->GetPrimitiveComponent();
-			if (pPC->Mobility != EComponentMobility::Movable) pPC->SetMobility(EComponentMobility::Movable);
+			check(pPC->Mobility == EComponentMobility::Movable);
 			pPC->SetSimulatePhysics(false);
 			pPC->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 			pPC->SetCanEverAffectNavigation(false);

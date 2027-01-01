@@ -42,6 +42,7 @@ void ATomato::OnHit(AActor* pOther, const FVector& NormalImpulse, const FHitResu
 		{
 			return;
 		}
+		// splashes the player's eyes
 		pHuman->m_vEffectColor = FVector(1.0f, 0.7f, 0.7f);
 		pHuman->m_bEffectStarted = false;
 		pHuman->m_nEffect = 1;

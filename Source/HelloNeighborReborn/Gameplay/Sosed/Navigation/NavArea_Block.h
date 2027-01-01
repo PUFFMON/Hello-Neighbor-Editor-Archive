@@ -1,3 +1,5 @@
+// UNavArea_Block: size 0x48 in the original build, class flags 0x20300084, config Engine
+
 #pragma once
 
 #include "HNTypes.h"
@@ -11,4 +13,5 @@ class HELLONEIGHBORREBORN_API UNavArea_Block : public UNavArea
 
 public:
 	UNavArea_Block();
+
 };

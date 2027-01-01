@@ -39,6 +39,7 @@ void UBehElevator::OnTick(float DeltaTime)
 			{
 				return;
 			}
+			// at the call button: the elevator called (when it stands and has electricity), turned to its doors
 			ACaller* pCaller = FindCaller(m_pSosed->GetActorLocation());
 			if (pCaller->Elevator->IsMoving() || !pCaller->Elevator->GetElectricComponent()->IsElectricity())
 			{
@@ -60,12 +61,14 @@ void UBehElevator::OnTick(float DeltaTime)
 		m_nState = 2;
 		return;
 	case 2:
+		// waits while the elevator comes or the doors open; open: in
 		if (m_pElevator->GetElectricComponent()->IsElectricity() && (m_pElevator->IsMoving() || m_pOutDoors->IsOpening() || m_pOutDoors->IsOpen()))
 		{
 			if (!m_pOutDoors->IsOpen())
 			{
 				return;
 			}
+			// (the center of the cabin, not used)
 			m_pElevator->GetActorRotation().RotateVector(m_pElevator->LiftCenter);
 			m_nState = 4;
 			return;
@@ -73,6 +76,7 @@ void UBehElevator::OnTick(float DeltaTime)
 		m_eExitCode = FAILED_CODE;
 		return;
 	case 4:
+		// in the cabin: sent to the floor of the call button nearest to the location
 		if (m_pElevator->IsMoving())
 		{
 			if (CheckElevator() == m_pElevator)
@@ -87,6 +91,7 @@ void UBehElevator::OnTick(float DeltaTime)
 		m_nState = 6;
 		return;
 	case 6:
+		// riding: kept on the cabin's floor
 		{
 			FVector vLocation = m_pSosed->GetActorLocation();
 			vLocation.Z = m_pElevator->GetPrimitiveComponent()->Bounds.GetBox().Min.Z + m_pSosed->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
@@ -99,6 +104,7 @@ void UBehElevator::OnTick(float DeltaTime)
 		return;
 	case 7:
 		{
+			// arrived: the doors of this floor
 			AOutDoors* pDoors = FindDoors(m_pSosed->GetActorLocation());
 			if (pDoors->IsClosed() || pDoors->IsClosing())
 			{
@@ -120,6 +126,7 @@ void UBehElevator::OnTick(float DeltaTime)
 		return;
 	case 8:
 	case 9:
+		// back to riding when the elevator moves on with him; else done: the location's floor or not
 		if (m_pElevator->IsMoving() && CheckElevator() == m_pElevator)
 		{
 			m_nState = 6;

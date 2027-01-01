@@ -1,3 +1,5 @@
+// ADummy: size 0x4D0 in the original build, class flags 0x20900080, config Engine
+
 #pragma once
 
 #include "Gameplay/Objects/FlatActor.h"
@@ -17,5 +19,6 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UStaticMeshComponent* StaticMeshComponent;
+	UStaticMeshComponent* StaticMeshComponent;   // 0x4C8
+
 };

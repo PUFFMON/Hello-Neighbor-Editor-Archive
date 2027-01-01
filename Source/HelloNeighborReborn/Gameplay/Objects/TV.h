@@ -1,3 +1,5 @@
+// ATV: size 0x560 in the original build, class flags 0x20900080, config Engine
+
 #pragma once
 
 #include "Gameplay/Objects/Tumbler.h"
@@ -6,6 +8,8 @@
 class UAnimationAsset;
 class UAudioComponent;
 
+// A TV: plays its sound while on with electricity; switched on by the player, the Neighbor hears it twice a second
+// until he has looked at it
 UCLASS()
 class HELLONEIGHBORREBORN_API ATV : public ATumbler
 {
@@ -19,25 +23,27 @@ public:
 	virtual void ChangeConnection() override;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAudioComponent* AudioComponent;
+	UAudioComponent* AudioComponent;   // 0x518
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FSound Sound;
+	FSound Sound;   // 0x520
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* AnimOnOff;
+	UAnimationAsset* AnimOnOff;   // 0x530
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* AnimSit;
+	UAnimationAsset* AnimSit;   // 0x538
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* AnimRandom1;
+	UAnimationAsset* AnimRandom1;   // 0x540
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* AnimRandom2;
+	UAnimationAsset* AnimRandom2;   // 0x548
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* AnimRandom3;
+	UAnimationAsset* AnimRandom3;   // 0x550
 
-	float m_fTimer;
+	// Time to the next noise the Neighbor hears
+	float m_fTimer;   // 0x558
+
 };

@@ -17,7 +17,7 @@ void UBehCheckDoor::OnDestroy()
 
 void UBehCheckDoor::OnStart()
 {
-	if (IsValid(m_pDoor) && m_pDoor->CanNeighborUse())
+	if (m_pDoor)
 	{
 		UBehMove* pMove = CreateBehavior<UBehMove>(this);
 		pMove->m_pTarget = m_pDoor;
@@ -35,7 +35,6 @@ void UBehCheckDoor::OnReturn(EExitCode eExitCode)
 	{
 		return;
 	}
-	if (!IsValid(m_pDoor) || !m_pDoor->CanNeighborUse()) { m_eExitCode = FAILED_CODE; return; }
 	if (m_nState == 4)
 	{
 		if (eExitCode != SUCCESS_CODE)
@@ -43,7 +42,9 @@ void UBehCheckDoor::OnReturn(EExitCode eExitCode)
 			m_eExitCode = FAILED_CODE;
 			return;
 		}
+		// (the original build hands RotateTo a vector it never sets, what the door's parts gave in the build before)
 		m_pSosed->RotateTo(m_pDoor->GetActorLocation());
+		// through the door: the front side, unless he faces the other way
 		FVector vDirection = m_pDoor->GetFrontVector();
 		if ((vDirection | m_pSosed->GetActorRotation().Vector()) < 0.5f)
 		{

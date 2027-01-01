@@ -4,38 +4,26 @@
 #include "AI/Navigation/NavFilters/NavigationQueryFilter.h"
 #include "AI/Navigation/NavLinkProxy.h"
 #include "Gameplay/Objects/FlatActor.h"
-#include "Gameplay/Objects/Door.h"
-#include "EngineUtils.h"
-#include "Landscape.h"
-#include "GameFramework/WorldSettings.h"
 #include "Gameplay/Objects/Components/FlatComponent.h"
 #include "Gameplay/Sosed/SosedPathFollowingComponent.h"
+#include "Gameplay/Sosed/Behaviors/BehCleanObject.h"
+#include "Gameplay/Sosed/Behaviors/BehPushActor.h"
 #include "Gameplay/Sosed/Behaviors/Base/BehMoveForced.h"
-#include "Gameplay/Sosed/Behaviors/Base/BehMoveDir.h"
 #include "Gameplay/Sosed/Behaviors/Hunt/ControlPoint.h"
 
 UBehMoveLow::UBehMoveLow()
 	: m_pTarget(NULL)
 	, m_pPathFollowing(NULL)
-	, m_fBuildTime(0.1f)
+	, m_fBuildTime(1.0f)
 	, m_pBlockedBy(NULL)
 	, m_bNoForced(false)
 {
-	m_nQueryID = 0;
-	m_nFilter = 0;
-	m_fStuckTime = 0.0f;
-	m_bRetried = false;
-	m_fBestRemainingDistance = MAX_FLT;
-	m_nRecoveryAttempts = 0;
 	m_strName = TEXT("BehMoveLow");
 	m_eClassType = BEH_MOVELOW;
 }
 
 void UBehMoveLow::OnStart()
 {
-	ADoor* TargetDoor = Cast<ADoor>(m_pTarget);
-	if (TargetDoor && !TargetDoor->CanNeighborUse()) { m_eExitCode = FAILED_CODE; return; }
-	if (!m_pSosed->GetController() || !GetNavData(m_pSosed)) { m_eExitCode = FAILED_CODE; return; }
 	if (m_pTarget)
 	{
 		AFlatActor* pFlatActor = Cast<AFlatActor>(m_pTarget);
@@ -56,12 +44,11 @@ void UBehMoveLow::OnStart()
 	UPathFollowingComponent* pPathFollowing = NULL;
 	m_pSosed->GetController()->InitNavigationControl(pPathFollowing);
 	m_pPathFollowing = Cast<USosedPathFollowingComponent>(pPathFollowing);
-	if (!m_pPathFollowing) { m_eExitCode = FAILED_CODE; return; }
 	m_hMoveBlocked = m_pPathFollowing->OnMoveBlocked.AddUObject(this, &UBehMoveLow::OnMoveBlocked);
-	m_hPathFinished = m_pPathFollowing->OnMoveFinished.AddUObject(this, &UBehMoveLow::OnPathFinished);
+	m_hPathFinished = m_pPathFollowing->OnRequestFinished.AddUObject(this, &UBehMoveLow::OnPathFinished);
 	m_QueryFilter = m_pSosed->CreateQueryFilter(m_nFilter);
-	if (m_nFilter == 5) m_QueryFilter = m_pSosed->CreateHouseQueryFilter();
 	m_bRetried = false;
+	// the last steps the move before left, when he has not moved since
 	if (m_pSosed->m_bLowMove)
 	{
 		if ((m_pSosed->GetActorLocation() - m_pSosed->m_vLowMove).Size2D() < 5.0f)
@@ -80,24 +67,15 @@ void UBehMoveLow::OnStart()
 
 void UBehMoveLow::OnDestroy()
 {
-	m_nState = 0;
 	if (m_pPathFollowing)
 	{
-		m_pPathFollowing->OnMoveFinished.Remove(m_hPathFinished);
+		m_pPathFollowing->OnRequestFinished.Remove(m_hPathFinished);
 	}
 	if (m_pPathFollowing)
 	{
 		m_pPathFollowing->OnMoveBlocked.Remove(m_hMoveBlocked);
 	}
-	if (m_nQueryID && GetWorld() && GetWorld()->GetNavigationSystem())
-	{
-		GetWorld()->GetNavigationSystem()->AbortAsyncFindPathRequest(m_nQueryID);
-		m_nQueryID = 0;
-	}
-	if (IsValid(m_pPathFollowing) && m_RequestID.IsValid())
-	{
-		m_pPathFollowing->AbortMove(TEXT("Behavior ended"), m_RequestID, true, true);
-	}
+	m_pSosed->GetWorld()->GetNavigationSystem()->AbortAsyncFindPathRequest(m_nQueryID);
 }
 
 void UBehMoveLow::OnReturn(EExitCode eExitCode)
@@ -108,6 +86,7 @@ void UBehMoveLow::OnReturn(EExitCode eExitCode)
 	}
 	if (m_nState == 1)
 	{
+		// the last steps done: now the path
 		m_pSosed->m_bLowMove = false;
 		m_pSosed->m_vLowMove = FVector::ZeroVector;
 		m_nState = 2;
@@ -115,13 +94,14 @@ void UBehMoveLow::OnReturn(EExitCode eExitCode)
 	}
 	if (m_nState == 13)
 	{
+		// the way cleared: the path once more
 		if (eExitCode != SUCCESS_CODE)
 		{
 			m_eExitCode = FAILED_CODE;
 			return;
 		}
 		m_bRetried = true;
-		m_fBuildTime = 0.1f;
+		m_fBuildTime = 1.0f;
 		m_nState = 2;
 		return;
 	}
@@ -129,7 +109,7 @@ void UBehMoveLow::OnReturn(EExitCode eExitCode)
 	{
 		return;
 	}
-	if (eExitCode != SUCCESS_CODE) { m_eExitCode = FAILED_CODE; return; }
+	// there: turned to the point, else to the target
 	if (m_pTarget)
 	{
 		AFlatActor* pFlatActor = Cast<AFlatActor>(m_pTarget);
@@ -151,6 +131,7 @@ void UBehMoveLow::OnTick(float DeltaTime)
 		m_fBuildTime -= DeltaTime;
 		if (UNavigationSystem::IsNavigationBeingBuilt(m_pSosed->GetWorld()) && m_fBuildTime >= 0.0f)
 		{
+			// waiting for the navigation: a jump ahead every 7 seconds
 			m_fStuckTime += DeltaTime;
 			if (m_fStuckTime > 7.0f)
 			{
@@ -173,7 +154,6 @@ void UBehMoveLow::OnTick(float DeltaTime)
 			return;
 		}
 		ANavigationData* pNavData = GetNavData(m_pSosed);
-		if (!pNavData) { m_eExitCode = FAILED_CODE; return; }
 		FPathFindingQuery Query(*m_pSosed, *pNavData, m_pSosed->GetActorLocation(), m_vGoal, m_QueryFilter);
 		FNavPathQueryDelegate Delegate;
 		Delegate.BindUObject(this, &UBehMoveLow::OnFindPath);
@@ -185,78 +165,19 @@ void UBehMoveLow::OnTick(float DeltaTime)
 	{
 		return;
 	}
-	const FVector Location = m_pSosed->GetActorLocation();
-	const float HalfHeight = m_pSosed->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-	const float ArrivalRadius = FMath::Max(5.0f, m_pSosed->GetCapsuleComponent()->GetScaledCapsuleRadius() * 0.5f);
-	if ((Location - m_vGoal).Size2D() <= ArrivalRadius &&
-		FMath::Abs(Location.Z - HalfHeight - m_vGoal.Z) <= m_pSosed->GetCharacterMovement()->MaxStepHeight)
+	// stuck: the path once more, then failed
+	if (m_pSosed->GetVelocity().Size() > 5.0f)
 	{
-		Arrived(Location);
-		return;
-	}
-	if (m_pParent)
-	{
-		FVector Next = m_pPathFollowing->GetCurrentTargetLocation();
-		const FNavPathSharedPtr Route = m_pPathFollowing->GetPath();
-		if ((Next - Location).Size2D() < ArrivalRadius && Route.IsValid())
-		{
-			const int32 After = (int32)m_pPathFollowing->GetNextPathIndex() + 1;
-			if (Route->GetPathPoints().IsValidIndex(After)) Next = Route->GetPathPoints()[After].Location;
-		}
-		const FVector Direction = (Next - Location).GetSafeNormal2D();
-		FCollisionQueryParams Params;
-		Params.AddIgnoredActor(m_pSosed);
-		FHitResult Hit;
-		const float Reach = m_pSosed->GetCapsuleComponent()->GetScaledCapsuleRadius() + 100.0f;
-		if (GetWorld()->LineTraceSingleByChannel(Hit, Location, Location + Direction * Reach,
-			m_pSosed->GetCapsuleComponent()->GetCollisionObjectType(), Params))
-		{
-			if (ADoor* Door = Cast<ADoor>(Hit.GetActor()))
-			{
-				if (!Door->CanNeighborUse()) { m_eExitCode = FAILED_CODE; return; }
-				m_pParent->NotifyHit(Door);
-				if (m_eExitCode != UNKNOWN_CODE) return;
-			}
-		}
-		for (TActorIterator<ADoor> It(GetWorld()); It; ++It)
-		{
-			ADoor* Door = *It;
-			if (!Door->CanNeighborUse() || Door->m_fBlockTime > 0.0f ||
-				Door->CheckFront(Location) == Door->CheckFront(Next)) continue;
-			const FVector A = Door->GetLeftPoint(), B = Door->GetRightPoint();
-			const FVector Near = (Location - A).SizeSquared2D() < (Location - B).SizeSquared2D() ? A : B;
-			if ((Location - Near).Size2D() > m_pSosed->GetCapsuleComponent()->GetScaledCapsuleRadius() + 35.0f ||
-				FMath::Abs(Location.Z - Near.Z) > HalfHeight) continue;
-			m_pParent->NotifyHit(Door);
-			if (m_eExitCode != UNKNOWN_CODE) return;
-		}
-	}
-	const FVector CurrentLocation = m_pSosed->GetActorLocation();
-	float Remaining = (m_pPathFollowing->GetCurrentTargetLocation() - CurrentLocation).Size2D();
-	const FNavPathSharedPtr CurrentPath = m_pPathFollowing->GetPath();
-	if (CurrentPath.IsValid())
-	{
-		const TArray<FNavPathPoint>& Points = CurrentPath->GetPathPoints();
-		for (int32 i = (int32)m_pPathFollowing->GetNextPathIndex(); i + 1 < Points.Num(); ++i)
-			Remaining += (Points[i + 1].Location - Points[i].Location).Size2D();
-	}
-	if (Remaining < m_fBestRemainingDistance - 10.0f)
-	{
-		m_fBestRemainingDistance = Remaining;
 		m_fStuckTime = 0.0f;
 		return;
 	}
 	m_fStuckTime += DeltaTime;
-	if (m_fStuckTime < 1.5f)
+	if (m_fStuckTime < 2.0f)
 	{
 		return;
 	}
-	if (TryRecoverMove()) return;
 	if (!m_bRetried)
 	{
-		m_pPathFollowing->OnMoveFinished.Remove(m_hPathFinished);
-		m_pPathFollowing->AbortMove(TEXT("Rebuilding a blocked path"), m_RequestID, true, true);
-		m_hPathFinished = m_pPathFollowing->OnMoveFinished.AddUObject(this, &UBehMoveLow::OnPathFinished);
 		m_nState = 2;
 		m_bRetried = true;
 		return;
@@ -264,121 +185,19 @@ void UBehMoveLow::OnTick(float DeltaTime)
 	m_eExitCode = FAILED_CODE;
 }
 
-bool UBehMoveLow::TryRecoverMove()
-{
-	for (TActorIterator<ADoor> DoorIt(GetWorld()); DoorIt; ++DoorIt)
-	{
-		ADoor* Door = *DoorIt;
-		const FVector DL = Door->GetActorLocation(), SL = m_pSosed->GetActorLocation();
-		if (!Door->CanNeighborUse() || Door->IsLock() || (Door->GetDoorState() != EDoorState::DS_CLOSE && Door->GetDoorState() != EDoorState::DS_CLOSING)) continue;
-		if ((DL - SL).Size2D() > 170.0f || FMath::Abs(DL.Z - SL.Z) > 150.0f) continue;
-		Door->SetDoorState(EDoorState::DS_OPENING, m_pSosed, 0.0f);
-		m_fStuckTime = 0.0f;
-		return true;
-	}
-	static const bool bPortRecovery = !FParse::Param(FCommandLine::Get(), TEXT("HNNoRecover"));
-	if (!bPortRecovery || m_nRecoveryAttempts >= 5 || !IsValid(m_pPathFollowing)) return false;
-	UNavigationSystem* Nav = GetWorld()->GetNavigationSystem();
-	ANavigationData* Data = GetNavData(m_pSosed);
-	if (!Nav || !Data) return false;
-	const FVector Start = m_pSosed->GetActorLocation();
-	const float HalfHeight = m_pSosed->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-	const float Radius = m_pSosed->GetCapsuleComponent()->GetScaledCapsuleRadius();
-	FVector Forward = (m_vGoal - Start).GetSafeNormal2D();
-	if (Forward.IsNearlyZero()) return false;
-	AFlatActor* Blocker = IsValid(m_pBlockedBy) ? m_pBlockedBy : nullptr;
-	FCollisionQueryParams BlockParams;
-	BlockParams.AddIgnoredActor(m_pSosed);
-	FHitResult BlockHit;
-	const FCollisionShape Probe = FCollisionShape::MakeCapsule(FMath::Max(1.0f, Radius - 2.0f), FMath::Max(Radius, HalfHeight - 4.0f));
-	if (GetWorld()->SweepSingleByChannel(BlockHit, Start, Start + Forward * (Radius + 70.0f), FQuat::Identity,
-		m_pSosed->GetCapsuleComponent()->GetCollisionObjectType(), Probe, BlockParams))
-	{
-		Blocker = Cast<AFlatActor>(BlockHit.GetActor());
-	}
-	UE_LOG(LogTemp, Log, TEXT("Neighbor blocked: %s at %s goal=%s"), *GetNameSafe(BlockHit.GetActor() ? BlockHit.GetActor() : Blocker), *Start.ToString(), *m_vGoal.ToString());
-	if (Blocker && Blocker->FlatComponent->Type == EFlatType::FT_Physic && Blocker->FlatComponent->Mode == EFlatMode::FM_Free &&
-		Blocker->GetPrimitiveComponent() && Blocker->GetPrimitiveComponent()->IsSimulatingPhysics())
-	{
-		const FVector Push = ((Blocker->GetCenter() - Start).GetSafeNormal2D() + FVector(0.0f, 0.0f, 0.25f)).GetSafeNormal();
-		UPrimitiveComponent* Body = Blocker->GetPrimitiveComponent();
-		Body->AddImpulse(Push * Body->GetMass() * 300.0f);
-		Blocker->SetNoiseDelay(1.0f);
-		++m_nRecoveryAttempts;
-		m_nState = 2; m_fBuildTime = 0.5f;
-		m_pPathFollowing->OnMoveFinished.Remove(m_hPathFinished);
-		m_pPathFollowing->AbortMove(TEXT("Pushing a loose obstruction"), m_RequestID, true, true);
-		m_hPathFinished = m_pPathFollowing->OnMoveFinished.AddUObject(this, &UBehMoveLow::OnPathFinished);
-		return true;
-	}
-	const float Angles[] = { 60.0f, -60.0f, 90.0f, -90.0f, 135.0f, -135.0f, 180.0f };
-	FCollisionQueryParams Params;
-	Params.AddIgnoredActor(m_pSosed);
-	if (AFlatActor* Item = m_pSosed->GetFlat(ESosedSocket::SS_Hand)) Params.AddIgnoredActor(Item);
-	if (AFlatActor* Item = m_pSosed->GetFlat(ESosedSocket::SS_Belt)) Params.AddIgnoredActor(Item);
-	const FCollisionShape Shape = FCollisionShape::MakeCapsule(FMath::Max(1.0f, Radius - 2.0f), FMath::Max(Radius, HalfHeight - 4.0f));
-	FVector Best;
-	float BestScore = MAX_FLT;
-	for (float Angle : Angles)
-	{
-		const FVector Offset = Forward.RotateAngleAxis(Angle, FVector::UpVector) * (Radius * 2.0f + 70.0f);
-		FNavLocation Projected;
-		if (!Nav->ProjectPointToNavigation(Start + Offset - FVector(0.0f, 0.0f, HalfHeight), Projected,
-			FVector(40.0f, 40.0f, 60.0f), Data, m_QueryFilter)) continue;
-		const FVector Candidate = Projected.Location + FVector(0.0f, 0.0f, HalfHeight + 2.0f);
-		if (FMath::Abs(Candidate.Z - Start.Z) > m_pSosed->GetCharacterMovement()->MaxStepHeight ||
-			(Candidate - Start).Size2D() < Radius) continue;
-		FHitResult Hit;
-		if (GetWorld()->SweepSingleByChannel(Hit, Start, Candidate, FQuat::Identity,
-			m_pSosed->GetCapsuleComponent()->GetCollisionObjectType(), Shape, Params)) continue;
-		const float Score = (Candidate - m_vGoal).Size2D() + (Candidate - Start).Size2D() * 0.1f;
-		if (Score < BestScore) { Best = Candidate; BestScore = Score; }
-	}
-	{
-		AActor* Obstacle = BlockHit.GetActor();
-		if (Obstacle && BlockHit.ImpactNormal.Z < 0.3f && !Obstacle->IsA<ALandscapeProxy>() && Obstacle->GetComponentsBoundingBox().GetExtent().GetMax() < 600.0f)
-		{
-			const FBox Box = Obstacle->GetComponentsBoundingBox().ExpandBy(FVector(Radius + 35.0f, Radius + 35.0f, 0.0f));
-			const FVector Corners[4] = { FVector(Box.Min.X, Box.Min.Y, Start.Z), FVector(Box.Min.X, Box.Max.Y, Start.Z), FVector(Box.Max.X, Box.Min.Y, Start.Z), FVector(Box.Max.X, Box.Max.Y, Start.Z) };
-			for (const FVector& Corner : Corners)
-			{
-				FNavLocation Projected;
-				if (!Nav->ProjectPointToNavigation(Corner - FVector(0.0f, 0.0f, HalfHeight), Projected, FVector(60.0f, 60.0f, 80.0f), Data, m_QueryFilter)) continue;
-				const FVector Candidate = Projected.Location + FVector(0.0f, 0.0f, HalfHeight + 2.0f);
-				if (FMath::Abs(Candidate.Z - Start.Z) > m_pSosed->GetCharacterMovement()->MaxStepHeight || (Candidate - Start).Size2D() < Radius) continue;
-				FHitResult Hit;
-				if (GetWorld()->SweepSingleByChannel(Hit, Start, Candidate, FQuat::Identity, m_pSosed->GetCapsuleComponent()->GetCollisionObjectType(), Shape, Params)) continue;
-				const float Score = (Candidate - m_vGoal).Size2D() + (Candidate - Start).Size2D() * 0.1f - 200.0f;
-				if (Score < BestScore) { Best = Candidate; BestScore = Score; }
-			}
-		}
-	}
-	if (BestScore == MAX_FLT) return false;
-	++m_nRecoveryAttempts;
-	m_nState = 13;
-	m_pPathFollowing->OnMoveFinished.Remove(m_hPathFinished);
-	m_pPathFollowing->AbortMove(TEXT("Stepping around an obstruction"), m_RequestID, true, true);
-	m_hPathFinished = m_pPathFollowing->OnMoveFinished.AddUObject(this, &UBehMoveLow::OnPathFinished);
-	UBehMoveDir* StepAside = CreateBehavior<UBehMoveDir>(this);
-	StepAside->FastInit(Best, 360.0f);
-	UE_LOG(LogTemp, Log, TEXT("Neighbor recovery: sidestep from %s to %s"), *Start.ToString(), *Best.ToString());
-	return true;
-}
-
+// He hits what he goes to: there
 bool UBehMoveLow::OnHit(AActor* pActor)
 {
 	if (pActor && pActor == m_pTarget)
 	{
 		m_eExitCode = SUCCESS_CODE;
-		return true;
 	}
-	return false;
+	return true;
 }
 
 bool UBehMoveLow::FindNavPoint(const FVector& vLocation, float fMaxRadius, FVector& vResult)
 {
 	ANavigationData* pNavData = m_pSosed->GetWorld()->GetNavigationSystem()->GetNavDataForProps(m_pSosed->GetNavAgentPropertiesRef());
-	if (!pNavData) return false;
 	TArray<FVector> Points;
 	float fRadius = m_pSosed->GetCapsuleComponent()->GetScaledCapsuleRadius();
 	FNavLocation NavLocation;
@@ -393,6 +212,7 @@ bool UBehMoveLow::FindNavPoint(const FVector& vLocation, float fMaxRadius, FVect
 	{
 		fMaxRadius *= 3.0f;
 	}
+	// circles around the location, larger each time
 	for (; fRadius < fMaxRadius; fRadius += 50.0f)
 	{
 		float fAngle = 0.0f;
@@ -483,19 +303,19 @@ bool UBehMoveLow::IsObstacle(const FVector& vFrom, const FVector& vTo)
 
 void UBehMoveLow::OnFindPath(uint32 nQueryID, ENavigationQueryResult::Type Result, FNavPathSharedPtr Path)
 {
-	if (m_nState != 3 || m_eExitCode != UNKNOWN_CODE || nQueryID != m_nQueryID)
+	if (m_nState != 3)
 	{
 		return;
 	}
 	bool bPath = false;
-	m_nQueryID = 0;
-	if (Result == ENavigationQueryResult::Success && Path.IsValid() && Path->GetPathPoints().Num() > 0)
+	if (Result == ENavigationQueryResult::Success)
 	{
 		float fTolerance = m_pSosed->GetCapsuleComponent()->GetScaledCapsuleRadius() * 1.1f;
 		if (m_pTarget)
 		{
 			fTolerance += FMath::Max(m_pTarget->GetRootComponent()->Bounds.SphereRadius, m_pSosed->GetCapsuleComponent()->GetScaledCapsuleRadius() * 2.1f);
 		}
+		// the path ends at the goal, on its floor, with nothing between them
 		const FNavPathPoint& Last = Path->GetPathPoints().Last();
 		bPath = (Last.Location - m_vGoal).Size2D() < fTolerance &&
 			FMath::Abs(m_vGoal.Z - Last.Location.Z) <= m_pSosed->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * 1.5f && !IsObstacle(m_vGoal, Last.Location);
@@ -509,15 +329,13 @@ void UBehMoveLow::OnFindPath(uint32 nQueryID, ENavigationQueryResult::Type Resul
 		else
 		{
 			m_nState = 2;
-			m_fBuildTime = 0.1f;
+			m_fBuildTime = 1.0f;
 		}
 		return;
 	}
-	if (!Path.IsValid() || Path->GetPathPoints().Num() == 0) { m_eExitCode = FAILED_CODE; return; }
 	m_nState = 4;
-	m_fBestRemainingDistance = MAX_FLT;
-	m_RequestID = m_pPathFollowing->RequestMove(Path, nullptr, UPathFollowingComponent::DefaultAcceptanceRadius, false);
-	if (!m_RequestID.IsValid()) m_eExitCode = FAILED_CODE;
+	FAIMoveRequest MoveRequest;
+	m_RequestID = m_pPathFollowing->RequestMove(MoveRequest, Path);
 	m_fStuckTime = 0.0f;
 }
 
@@ -526,24 +344,25 @@ void UBehMoveLow::OnMoveBlocked(const FHitResult& Hit)
 	m_pBlockedBy = Cast<AFlatActor>(Hit.GetActor());
 }
 
-void UBehMoveLow::OnPathFinished(FAIRequestID RequestID, EPathFollowingResult::Type Result)
+void UBehMoveLow::OnPathFinished(FAIRequestID RequestID, const FPathFollowingResult& Result)
 {
-	if (m_nState != 4 || m_eExitCode != UNKNOWN_CODE || !m_RequestID.IsEquivalent(RequestID))
+	if (!m_RequestID.IsEquivalent(RequestID))
 	{
 		return;
 	}
 	FVector vLocation = m_pSosed->GetActorLocation();
-	if ((Result == EPathFollowingResult::Blocked || Result == EPathFollowingResult::OffPath) && TryRecoverMove()) return;
-	if (Result != EPathFollowingResult::Success)
+	if (!(Result.Flags & FPathFollowingResultFlags::Success))
 	{
-		if (Result != EPathFollowingResult::Aborted)
+		if (Result.Code != EPathFollowingResult::Aborted)
 		{
-			if (Result != EPathFollowingResult::Blocked || !m_pBlockedBy)
+			if (Result.Code != EPathFollowingResult::Blocked || !m_pBlockedBy)
 			{
+				// off the path: the way cleared, turned to the nearest nav link (not with the static filter)
 				if (m_nFilter != 0)
 				{
 					RotateToNavLink();
-					m_eExitCode = FAILED_CODE;
+					CreateBehavior<UBehCleanObject>(this);
+					m_nState = 13;
 					return;
 				}
 				m_eExitCode = FAILED_CODE;
@@ -553,19 +372,24 @@ void UBehMoveLow::OnPathFinished(FAIRequestID RequestID, EPathFollowingResult::T
 		else if ((m_vGoal - vLocation).Size2D() < m_pSosed->GetCapsuleComponent()->GetScaledCapsuleRadius() * 1.2f &&
 			FMath::Abs(m_vGoal.Z - vLocation.Z) < m_pSosed->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * 1.2f)
 		{
+			// aborted at the goal: as there
 			Arrived(vLocation);
 			return;
 		}
+		// something in the way: pushed away
 		if (m_pBlockedBy)
 		{
 			m_pSosed->RotateTo(m_pBlockedBy->GetActorLocation());
-			m_eExitCode = FAILED_CODE;
+			m_nState = 13;
+			CreateBehavior<UBehPushActor>(this)->m_pObject = m_pBlockedBy;
 			m_pBlockedBy = NULL;
 			return;
 		}
-		if (Result == EPathFollowingResult::Aborted)
+		// aborted by a new request of the path following itself
+		if ((Result.Flags & FPathFollowingResultFlags::UserAbort) && (Result.Flags & FPathFollowingResultFlags::NewRequest) && !(Result.Flags & FPathFollowingResultFlags::ForcedScript))
 		{
-			m_eExitCode = FAILED_CODE;
+			CreateBehavior<UBehCleanObject>(this);
+			m_nState = 13;
 			return;
 		}
 		m_eExitCode = FAILED_CODE;
@@ -576,8 +400,9 @@ void UBehMoveLow::OnPathFinished(FAIRequestID RequestID, EPathFollowingResult::T
 
 void UBehMoveLow::Arrived(const FVector& vLocation)
 {
-	m_nState = 5;
 	m_pSosed->GetController()->StopMovement();
+	m_nState = 5;
+	// short of an object's point or a control point: the last steps himself
 	AFlatActor* pFlatActor = Cast<AFlatActor>(m_pTarget);
 	if (m_pTarget && (pFlatActor ? pFlatActor->GetFlatComponent()->SosedPoints.Num() > 0 : m_pTarget->IsA<AControlPoint>()) &&
 		(vLocation - m_vLocation).Size2D() >= 5.0f)
@@ -602,8 +427,10 @@ void UBehMoveLow::Arrived(const FVector& vLocation)
 		m_eExitCode = SUCCESS_CODE;
 		return;
 	}
+	// the last mode: the way cleared, turned to the nearest nav link
 	RotateToNavLink();
-	m_eExitCode = FAILED_CODE;
+	CreateBehavior<UBehCleanObject>(this);
+	m_nState = 13;
 }
 
 void UBehMoveLow::RotateToNavLink()
@@ -636,6 +463,5 @@ bool UBehMoveLow::CheckHeight(AActor* pActor)
 
 ANavigationData* UBehMoveLow::GetNavData(ASosed* pSosed)
 {
-	UNavigationSystem* NavSys = pSosed->GetWorld()->GetNavigationSystem();
-	return NavSys ? NavSys->GetNavDataForProps(pSosed->GetNavAgentPropertiesRef()) : nullptr;
+	return pSosed->GetWorld()->GetNavigationSystem()->GetNavDataForProps(pSosed->GetNavAgentPropertiesRef());
 }

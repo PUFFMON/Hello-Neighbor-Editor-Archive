@@ -1,3 +1,5 @@
+// UBehToilet: size 0x88 in the original build, class flags 0x20100080, config Engine
+
 #pragma once
 
 #include "Gameplay/Sosed/Behaviors/Base/Behavior.h"
@@ -5,6 +7,8 @@
 
 class AToilet;
 
+// Uses the toilet for 10 seconds (the toilet sound), then washes his hands at a wash stand within 1000 when there is
+// one
 UCLASS()
 class HELLONEIGHBORREBORN_API UBehToilet : public UBehavior
 {
@@ -18,6 +22,8 @@ public:
 	virtual void OnDestroy() override;
 	virtual void OnTick(float DeltaTime) override;
 
-	AToilet* m_pToilet;
-	float m_fTime;
+	AToilet* m_pToilet;   // 0x78
+	// The time left
+	float m_fTime;   // 0x80
+
 };

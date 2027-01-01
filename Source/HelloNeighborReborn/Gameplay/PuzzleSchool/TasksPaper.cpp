@@ -38,6 +38,7 @@ void ATasksPaper::Tick(float DeltaSeconds)
 		FCanvasTileItem TileItem(FVector2D::ZeroVector, BackTexture->CreateResource(), FVector2D(12.0f, 12.0f), FLinearColor::White);
 		Canvas.DrawItem(TileItem, FVector2D::ZeroVector);
 	}
+	// the tasks one under the other, 5 apart
 	FVector2D vPosition(40.0f, 60.0f);
 	for (int32 i = 0; i < Tasks.Num(); i++)
 	{
@@ -55,6 +56,7 @@ void ATasksPaper::Tick(float DeltaSeconds)
 		Height = (Height + 5) * nLines - 5;
 		if (nLines > 1)
 		{
+			// the widest line (as the original measures them: only the last line is taken whole)
 			Width = 0;
 			int32 nStart = 0;
 			for (int32 j = 0; j < Text.Len(); j++)
@@ -83,6 +85,7 @@ void ATasksPaper::Tick(float DeltaSeconds)
 		Canvas.DrawItem(TextItem, vPosition);
 		if (Tasks.IsValidIndex(i) && Tasks[i].bCompleted)
 		{
+			// struck through: across its middle (one line) or across it
 			if (nLines == 1)
 			{
 				FCanvasLineItem LineItem(FVector2D::ZeroVector, FVector2D(Width + vPosition.X, Height * 0.5f + vPosition.Y));

@@ -10,6 +10,7 @@ UBehIntercept::UBehIntercept()
 
 void UBehIntercept::OnReturn(EExitCode eExitCode)
 {
+	// (out of a trap)
 	m_pSosed->Jump();
 	m_pSosed->SetSpeed(m_pSosed->m_eAttackSpeed);
 	m_pSosed->ResetAnimation();
@@ -17,8 +18,6 @@ void UBehIntercept::OnReturn(EExitCode eExitCode)
 
 void UBehIntercept::OnStart()
 {
-	m_vProgressLocation = m_pSosed->GetActorLocation();
-	m_fProgressTime = 0.0f;
 	if (!m_pSosed->IsTargetReachable())
 	{
 		m_eExitCode = SUCCESS_CODE;
@@ -31,20 +30,6 @@ void UBehIntercept::OnTick(float DeltaTime)
 	if (IsReleased())
 	{
 		return;
-	}
-	m_fProgressTime += DeltaTime;
-	if (m_fProgressTime >= 1.0f)
-	{
-		const FVector Location = m_pSosed->GetActorLocation();
-		if ((Location - m_vProgressLocation).Size2D() < 20.0f &&
-			(Location - m_pHuman->GetActorLocation()).Size2D() > 120.0f)
-		{
-			m_pSosed->m_fDirectChaseRetryTime = GetWorld()->GetTimeSeconds() + 5.0f;
-			m_eExitCode = FAILED_CODE;
-			return;
-		}
-		m_vProgressLocation = Location;
-		m_fProgressTime = 0.0f;
 	}
 	if (!m_pSosed->IsTargetReachable())
 	{

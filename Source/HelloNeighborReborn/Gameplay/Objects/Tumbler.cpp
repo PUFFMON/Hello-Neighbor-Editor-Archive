@@ -82,6 +82,7 @@ void ATumbler::OnAction(AActor* pActor, UPrimitiveComponent* pComponent)
 bool ATumbler::IsActionComponent(UPrimitiveComponent* pComponent)
 {
 	bool bResult = true;
+	OnIsActionComponent(pComponent, bResult);
 	return bResult;
 }
 

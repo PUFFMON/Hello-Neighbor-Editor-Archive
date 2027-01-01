@@ -23,6 +23,8 @@ void AHelloNeighborRebornGameMode::BeginPlay()
 {
 	Super::BeginPlay();
 	m_pGraphicSettings = NewObject<UGraphicSettings>();
+	// (the Google Analytics plugin the original configures is not part of the project: then there is no provider, which
+	// the original build does not check)
 	TSharedPtr<IAnalyticsProvider> Provider = FAnalytics::Get().GetDefaultConfiguredProvider();
 	if (Provider.IsValid())
 	{
@@ -65,6 +67,7 @@ void AHelloNeighborRebornGameMode::LoadGameName(const FString& Name)
 	s_LoadName = Name;
 }
 
+// Objects in the player's or the Neighbor's hands or in the inventory, or in no-visibility volumes, stay where they are
 void AHelloNeighborRebornGameMode::RestoreLevel()
 {
 	OnRestoreLevel.Broadcast();
@@ -92,6 +95,9 @@ void AHelloNeighborRebornGameMode::RestoreLevel()
 	m_nRestoreCount++;
 }
 
+// The first Tick after LoadGame reads the saved game: the number of objects, then for each its name and the state its
+// helper component wrote (the placement slots and the state of its components); the level then restores. Otherwise
+// the level restores itself when the player was caught.
 void AHelloNeighborRebornGameMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);

@@ -1,8 +1,5 @@
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Sosed/Sosed.h"
-#include "Gameplay/PuzzleSchool/Bullet.h"
-#include "Gameplay/Sosed/Behaviors/BehStun.h"
-#include "Net/UnrealNetwork.h"
 #include "AI/Navigation/NavigationSystem.h"
 #include "AI/Navigation/NavFilters/NavigationQueryFilter.h"
 #include "Kismet/GameplayStatics.h"
@@ -14,8 +11,8 @@
 #include "Gameplay/Human/Human.h"
 #include "Gameplay/Objects/Bulb.h"
 #include "Gameplay/Objects/Door.h"
-#include "EngineUtils.h"
 #include "Gameplay/Objects/Flashlight.h"
+#include "Gameplay/Objects/Flour.h"
 #include "Gameplay/Objects/Tumbler.h"
 #include "Gameplay/Objects/VideoCamera.h"
 #include "Gameplay/Objects/Window.h"
@@ -25,18 +22,20 @@
 #include "Gameplay/Objects/Components/ScannerComponent.h"
 #include "Gameplay/Sosed/SosedAIController.h"
 #include "Gameplay/Sosed/Navigation/NavQueryFilterDynamic.h"
+#include "Gameplay/Sosed/Navigation/NavQueryFilterDynamicBlock.h"
+#include "Gameplay/Sosed/Navigation/NavQueryFilterDynamicTraps.h"
 #include "Gameplay/Sosed/Navigation/NavQueryFilterStatic.h"
-#include "Gameplay/Sosed/Navigation/NavArea_Door.h"
 #include "Gameplay/Sosed/Behaviors/BehCheck.h"
 #include "Gameplay/Sosed/Behaviors/BehDemo.h"
 #include "Gameplay/Sosed/Behaviors/BehHouseWork.h"
+#include "Gameplay/Sosed/Behaviors/BehSetBucket.h"
 #include "Gameplay/Sosed/Behaviors/Attack/BehAttack.h"
 #include "Gameplay/Sosed/Behaviors/Attack/BehSetCamera.h"
 #include "Gameplay/Sosed/Behaviors/Hunt/BehHunt.h"
 #include "Gameplay/Sosed/Behaviors/Hunt/ControlPoint.h"
 
-TWeakObjectPtr<ASosed> ASosed::m_pThis;
-bool ASosed::m_bSkipTutorial = true;
+ASosed* ASosed::m_pThis = NULL;
+bool ASosed::m_bSkipTutorial = false;
 
 ASosed::ASosed()
 	: ScannerComponent(NULL)
@@ -44,9 +43,9 @@ ASosed::ASosed()
 	, m_eIdleSpeed(ESpeedCharacter::STEALUP), m_eHuntSpeed(ESpeedCharacter::WALK), m_eAttackSpeed(ESpeedCharacter::RUN)
 	, m_fParamOnOffLight(1.0f), m_fParamOnOffGenerator(1.0f), m_fParamOpenCloseDoor(0.3f), m_fParamOnOffTV(1.0f)
 	, m_fParamOpenCloseTrap(0.5f), m_fParamInOutStand(0.3f)
-	, m_pGeneralGenerator(NULL), m_nHumanZone(0), m_fSeeTime(0.0f)
+	, m_pGeneralGenerator(NULL), m_fParamDelayThrowGlue(5.0f), m_fParamMinDistanceThrowGlue(300.0f), Home(NULL), m_nHumanZone(0), m_fSeeTime(0.0f)
 	, m_eState(ENeighborState::NS_IDLE), m_fAlarm(0.0f), m_fFlyingDelay(0.0f), m_pHeadSeeObject(NULL)
-	, m_eSpeed(ESpeedCharacter::STEALUP)
+	, m_eSpeed(ESpeedCharacter::STEALUP), m_fThrowGlue(5.0f)
 {
 	bDebugBehavior = false;
 	bDebugLocation = false;
@@ -54,6 +53,7 @@ ASosed::ASosed()
 	bRenderPath = false;
 	m_bVisibleHuman = false;
 	m_bSleep = false;
+	m_bGlue = false;
 	PrimaryActorTick.bCanEverTick = true;
 	AudioComponent = CreateDefaultSubobject<UAudioComponent>(TEXT("AudioComponent"));
 	AudioComponent->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
@@ -66,6 +66,7 @@ ASosed::ASosed()
 	GetCapsuleComponent()->OnComponentHit.AddDynamic(this, &ASosed::OnHit);
 }
 
+// An object that hit him makes no noise for a while; his behaviors hear of it
 void ASosed::OnHit(UPrimitiveComponent* HitComp, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit)
 {
 	if (OtherActor)
@@ -88,23 +89,20 @@ void ASosed::OnHit(UPrimitiveComponent* HitComp, AActor* OtherActor, UPrimitiveC
 
 ASosed::~ASosed()
 {
-	if (m_pThis.Get() == this) m_pThis.Reset();
+	m_pThis = NULL;
 }
+
+// The level's Neighbor: this one when nothing has looked him up yet (there is one per level). Then: his start location
+// (Rebuild puts him back there), the player, the level restores of the game mode (Rebuild) and the reports of his
+// scanner (OnSeePawn)
 
 void ASosed::BeginPlay()
 {
-	m_pThis = this;
-	Super::BeginPlay();
-	for (TActorIterator<AActor> HangerIt(GetWorld()); HangerIt; ++HangerIt)
+	if (!m_pThis)
 	{
-		if (!HangerIt->GetClass()->GetName().Contains(TEXT("Hanger")) && !HangerIt->GetName().Contains(TEXT("Hanger"))) continue;
-		TInlineComponentArray<UPrimitiveComponent*> Prims(*HangerIt);
-		for (UPrimitiveComponent* Prim : Prims)
-		{
-			Prim->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
-			Prim->SetCanEverAffectNavigation(false);
-		}
+		m_pThis = this;
 	}
+	Super::BeginPlay();
 	m_vStartLocation = GetActorLocation();
 	m_pHuman = AHuman::FindHuman();
 	m_fStepTime = 0.0f;
@@ -124,21 +122,29 @@ void ASosed::BeginPlay()
 
 void ASosed::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	while (m_Behaviors.Num()) PopBehavior(true);
-	if (m_pThis.Get() == this) m_pThis.Reset();
 	Super::EndPlay(EndPlayReason);
 }
 
 void ASosed::Destroyed()
 {
 	Super::Destroyed();
-	if (m_pThis.Get() == this) m_pThis.Reset();
+	m_pThis = NULL;
 }
 
 void ASosed::SetupPlayerInputComponent(class UInputComponent* InputComponent)
 {
 	Super::SetupPlayerInputComponent(InputComponent);
 }
+
+// The behaviors
+//
+// m_Behaviors is a stack: the root first, the top last. Only the top ticks (it may tick its parent, m_bTickParent).
+// A behavior that ended (Finish) or was interrupted (CutBehaviors) stays until the next tick pops it; popping releases
+// it (UBehavior::Release: its parent's OnReturn gets the exit code).
+//
+// CreateBehavior<T> (Behavior.h) pushes a new behavior on top; InsertBehavior<T> puts one right after a behavior and
+// interrupts the ones after it. PopBehavior(true) interrupts the top before releasing it (Rebuild empties the stack
+// that way).
 
 void ASosed::PopBehavior(bool bBreak)
 {
@@ -161,6 +167,10 @@ void ASosed::PushBehavior(UBehavior* pBehavior)
 		m_Behaviors.Add(pBehavior);
 	}
 }
+
+// Behind pBeforeBehavior: the behaviors after it were interrupted (CutBehaviors) and are popped before the new one
+// ticks (they are released from the top down, their parents' OnReturn get BREAK_CODE); without pBeforeBehavior the
+// new one becomes the root
 
 bool ASosed::InsertBehavior(UBehavior* pBeforeBehavior, UBehavior* pBehavior)
 {
@@ -202,39 +212,20 @@ UBehavior* ASosed::GetBehavior()
 	return m_Behaviors[m_Behaviors.Num() - 1];
 }
 
-static bool IsLiveWorldS(UWorld* pWorld)
-{
-	if (!pWorld || !GEngine)
-	{
-		return false;
-	}
-	for (const FWorldContext& Context : GEngine->GetWorldContexts())
-	{
-		if (Context.World() == pWorld)
-		{
-			return true;
-		}
-	}
-	return false;
-}
-
+// The last initialized Neighbor placed in the level (not a blueprint's: their names have _C)
 ASosed* ASosed::FindSosed()
 {
-	if (m_pThis.IsValid() && !IsLiveWorldS(m_pThis->GetWorld()))
-	{
-		m_pThis.Reset();
-	}
-	if (!m_pThis.IsValid())
+	if (!m_pThis)
 	{
 		for (TGameObjectIterator<ASosed> It; It; ++It)
 		{
-			if (IsLiveWorldS(It->GetWorld()) && It->GetWorld()->IsGameWorld() && It->IsActorInitialized())
+			if (It->IsActorInitialized() && !It->GetName().Contains("_C"))
 			{
 				m_pThis = *It;
 			}
 		}
 	}
-	return m_pThis.Get();
+	return m_pThis;
 }
 
 void ASosed::SkipTutorial(bool Skip)
@@ -281,6 +272,7 @@ void ASosed::SetState(ENeighborState State)
 	OnChangeState(State);
 	if (m_eState == ENeighborState::NS_IDLE)
 	{
+		// back to idle: what he has seen does not alarm him again
 		for (TGameObjectIterator<AFlatActor> It; It; ++It)
 		{
 			if (It->IsActorInitialized() && It->HasActorBegunPlay())
@@ -318,16 +310,27 @@ void ASosed::SetSpeed(ESpeedCharacter eSpeed)
 	m_eSpeed = eSpeed;
 	if (eSpeed == ESpeedCharacter::STEALUP)
 	{
-		GetCharacterMovement()->MaxWalkSpeed = m_fStealUp;
+		GetCharacterMovement()->MaxWalkSpeed = m_bGlue ? m_fStealUp * 0.33333334f : m_fStealUp;
 	}
 	else if (eSpeed == ESpeedCharacter::WALK)
 	{
-		GetCharacterMovement()->MaxWalkSpeed = m_fWalk;
+		GetCharacterMovement()->MaxWalkSpeed = m_bGlue ? m_fWalk * 0.33333334f : m_fWalk;
 	}
 	else if (eSpeed == ESpeedCharacter::RUN)
 	{
-		GetCharacterMovement()->MaxWalkSpeed = m_fRun;
+		GetCharacterMovement()->MaxWalkSpeed = m_bGlue ? m_fRun * 0.33333334f : m_fRun;
 	}
+}
+
+void ASosed::SetGlue(bool bGlue)
+{
+	m_bGlue = bGlue;
+	SetSpeed(m_eSpeed);
+}
+
+bool ASosed::CanThrowGlue()
+{
+	return m_fThrowGlue < 0.0f && FVector::Dist(GetActorLocation(), m_pHuman->GetActorLocation()) > m_fParamMinDistanceThrowGlue;
 }
 
 FScanTask* ASosed::GetFirstScanTask()
@@ -448,6 +451,14 @@ bool ASosed::CheckScanResult(const FScanResult& Result)
 	return true;
 }
 
+// The changes seen, by type:
+//   1 a door the player went through: list 4, the doors he went through most first
+//   5, 6 a light, a trap: list 6
+//   7 a switch: list 6, the light it feeds instead when it feeds one (not when that light is in a task already)
+//   8 a footprint: list 3 (the one nearest to him when there is one already)
+//   9 a flashlight: list 0, at once
+//   others: list 5 unless near a task
+// Something new with no current task (list 0): the next thing to do at once.
 void ASosed::AddScanResults(const TArray<FScanResult>& Results)
 {
 	TArray<FScanResult> Doors;
@@ -458,7 +469,6 @@ void ASosed::AddScanResults(const TArray<FScanResult>& Results)
 		switch (Result.m_nType)
 		{
 		case 1:
-			if (!IsValid(Cast<ADoor>(Result.m_pObject)) || !Cast<ADoor>(Result.m_pObject)->CanNeighborUse()) break;
 			Doors.Add(Result);
 			if (m_ScanTasks[3].Num() == 0)
 			{
@@ -520,7 +530,7 @@ void ASosed::AddScanResults(const TArray<FScanResult>& Results)
 			break;
 		}
 	}
-	Doors.Sort([](const FScanResult& A, const FScanResult& B) { return Cast<ADoor>(A.m_pObject)->GetCountPass() < Cast<ADoor>(B.m_pObject)->GetCountPass(); });
+	Doors.Sort([](const FScanResult& A, const FScanResult& B) { return Cast<ADoor>(A.m_pObject)->m_nCountPass < Cast<ADoor>(B.m_pObject)->m_nCountPass; });
 	for (const FScanResult& Door : Doors)
 	{
 		m_ScanTasks[4].Insert(FScanTask(Door), 0);
@@ -536,6 +546,14 @@ void ASosed::AddScanResults(const TArray<FScanResult>& Results)
 	}
 }
 
+// The first task: a camera put up, a bucket set, or checked, interrupting what is on top of the behavior:
+//   no object: its place
+//   a flashlight: where it was seen
+//   a light: the switch changed that feeds it, else its points (the place above the 8th at the height of the 7th)
+//   a window: from the place heard
+//   a camera: its object, from the navigation below it when there is navigation there
+//   flour: the last footprint
+//   else: its place when it has one, else its object
 FScanTask* ASosed::StartScanTask(UBehavior* pParent)
 {
 	if (m_Behaviors.Num() < 1 || !m_Behaviors[m_Behaviors.Num() - 1])
@@ -549,8 +567,6 @@ FScanTask* ASosed::StartScanTask(UBehavior* pParent)
 		{
 			return NULL;
 		}
-		ADoor* TaskDoor = Cast<ADoor>(pTask->m_pObject);
-		if (TaskDoor && !TaskDoor->CanNeighborUse()) { RemoveScanTask(pTask); continue; }
 		if (pTask->m_nStage == 0)
 		{
 			break;
@@ -559,6 +575,12 @@ FScanTask* ASosed::StartScanTask(UBehavior* pParent)
 		{
 			UBehSetCamera* pSetCamera = ::InsertBehavior<UBehSetCamera>(pParent, pParent);
 			pSetCamera->m_vLocation = pTask->m_pObject ? pTask->m_pObject->GetActorLocation() : pTask->m_vLocation;
+			return pTask;
+		}
+		if (pTask->m_nStage == 2)
+		{
+			UBehSetBucket* pSetBucket = ::InsertBehavior<UBehSetBucket>(pParent, pParent);
+			pSetBucket->m_pDoor = Cast<ADoor>(pTask->m_pObject);
 			return pTask;
 		}
 	}
@@ -601,6 +623,11 @@ FScanTask* ASosed::StartScanTask(UBehavior* pParent)
 			pCheck->FastCheck(pCamera, NULL);
 		}
 	}
+	else if (AFlour* pFlour = Cast<AFlour>(pTask->m_pObject))
+	{
+		FVector vLocation = pFlour->GetLastPoint();
+		pCheck->FastCheck(pFlour, &vLocation);
+	}
 	else if (pTask->m_vLocation.IsZero())
 	{
 		pCheck->FastCheck(pTask->m_pObject, NULL);
@@ -629,6 +656,7 @@ void ASosed::Rebuild()
 	m_fUnseenTime = 999.0f;
 	m_fAlarm = 0.0f;
 	m_pHeadSeeObject = NULL;
+	m_fThrowGlue = m_fParamDelayThrowGlue;
 	while (m_Behaviors.Num() != 0)
 	{
 		PopBehavior(true);
@@ -661,13 +689,23 @@ void ASosed::Rebuild()
 
 void ASosed::OnSeePawn(APawn* pOtherPawn)
 {
-	if (!m_pHuman) return;
+	// not while the player hides, the Neighbor sleeps or plays the demo
 	if (m_pHuman->GetState() != 2 && m_pHuman->GetState() != 3 && m_bCanSee && m_eState != ENeighborState::NS_DEMO)
 	{
-		const bool bInSosedHome = m_pHuman->IsNeighborHome();
-		const bool bInHumanHome = m_pHuman->IsHome();
+		// the player's capsule in the Neighbor's house, in his own
+		bool bInSosedHome = false;
+		if (Home)
+		{
+			bInSosedHome = Home->OverlapComponent(m_pHuman->GetActorLocation(), m_pHuman->GetActorRotation().Quaternion(), m_pHuman->GetCapsuleComponent()->GetCollisionShape());
+		}
+		bool bInHumanHome = false;
+		if (m_pHuman->GetHome())
+		{
+			bInHumanHome = m_pHuman->GetHome()->OverlapComponent(m_pHuman->GetActorLocation(), m_pHuman->GetActorRotation().Quaternion(), m_pHuman->GetCapsuleComponent()->GetCollisionShape());
+		}
 		if (m_eState == ENeighborState::NS_IDLE)
 		{
+			// idle, he minds the player only in his house
 			if (bInHumanHome)
 			{
 				return;
@@ -679,6 +717,7 @@ void ASosed::OnSeePawn(APawn* pOtherPawn)
 		}
 		else if ((m_eState == ENeighborState::NS_HUNT || m_eState == ENeighborState::NS_ATTACK) && bInHumanHome)
 		{
+			// the player got home
 			if (m_eState != ENeighborState::NS_IDLE)
 			{
 				SetState(ENeighborState::NS_IDLE);
@@ -705,6 +744,7 @@ uint8 ASosed::CalcHumanZone(const FRotator& HeadRotation, bool bAround)
 {
 	if (m_bCanSee)
 	{
+		// hiding: what he saw when the player hid (NotifyHide)
 		const int32 nHumanState = m_pHuman->GetState();
 		if (nHumanState == 2 || nHumanState == 3)
 		{
@@ -757,16 +797,9 @@ bool ASosed::CheckCatch()
 void ASosed::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	if (m_pHuman && m_pHuman->GetState() == 4)
-	{
-		while (m_Behaviors.Num()) PopBehavior(true);
-		if (GetController()) GetController()->StopMovement();
-		GetCharacterMovement()->StopMovementImmediately();
-		ConsumeMovementInputVector();
-		return;
-	}
 
 	m_fFlyingDelay -= DeltaSeconds;
+	// the behaviors that ended
 	while (m_Behaviors.Num() != 0)
 	{
 		if (!m_Behaviors[m_Behaviors.Num() - 1]->IsReleased())
@@ -776,6 +809,7 @@ void ASosed::Tick(float DeltaSeconds)
 		PopBehavior(false);
 	}
 
+	// the root behavior of the state
 	switch (m_eState)
 	{
 	case ENeighborState::NS_IDLE:
@@ -816,7 +850,9 @@ void ASosed::Tick(float DeltaSeconds)
 		{
 			CreateBehavior<UBehAttack>(NULL);
 		}
+		// the player lost
 		m_fSeeTime -= DeltaSeconds;
+		m_fThrowGlue -= DeltaSeconds;
 		if (m_bVisibleHuman && m_fSeeTime < 0.0f)
 		{
 			m_nHumanZone = 0;
@@ -824,6 +860,7 @@ void ASosed::Tick(float DeltaSeconds)
 			m_HumanTransform = m_pHuman->GetTransform();
 			OnLostHuman.Broadcast();
 		}
+		// blinded
 		if (m_nBlindState == 1)
 		{
 			m_fBlind = FMath::Min(m_fBlind + DeltaSeconds * 3.0f, 1.0f);
@@ -870,6 +907,7 @@ void ASosed::Tick(float DeltaSeconds)
 	{
 		m_Behaviors[m_Behaviors.Num() - 1]->Tick(DeltaSeconds);
 	}
+	// the ones that tick under others too
 	for (int32 i = m_Behaviors.Num() - 2; i >= 0; i--)
 	{
 		if (m_Behaviors[i] && m_Behaviors[i]->m_bTickAlways)
@@ -878,6 +916,7 @@ void ASosed::Tick(float DeltaSeconds)
 		}
 	}
 
+	// the sound heard is forgotten
 	m_HeardSound.Time -= DeltaSeconds;
 	if (m_HeardSound.Time < 0.0f && m_HeardSound.pActor)
 	{
@@ -886,14 +925,12 @@ void ASosed::Tick(float DeltaSeconds)
 
 	if (m_pHuman && CheckCatch())
 	{
-		if (GetController()) GetController()->StopMovement();
-		GetCharacterMovement()->StopMovementImmediately();
-		ConsumeMovementInputVector();
 		m_pHuman->Die(GetActorLocation() + FVector(0.0f, 0.0f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * 0.75f));
 		SetState(ENeighborState::NS_ATTACK);
 		RotateTo(m_pHuman->GetActorLocation());
 	}
 
+	// the head looks at m_pHeadSeeObject
 	if (m_pHeadSeeObject)
 	{
 		FVector vDirection = m_pHeadSeeObject->GetActorLocation() - GetActorLocation();
@@ -901,10 +938,10 @@ void ASosed::Tick(float DeltaSeconds)
 		Head.Rotator = vDirection.Rotation() - GetActorRotation();
 	}
 
-	m_fBulletStun -= DeltaSeconds;
 	m_fStepTime += DeltaSeconds;
 	m_fUnseenTime += DeltaSeconds;
 
+	// objects thrown at him bounce back
 	FCollisionShape Shape = FCollisionShape::MakeCapsule(GetCapsuleComponent()->GetScaledCapsuleRadius(), GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
 	FCollisionQueryParams Params;
 	Params.AddIgnoredActor(this);
@@ -923,12 +960,7 @@ void ASosed::Tick(float DeltaSeconds)
 					{
 						pFlat->GetPrimitiveComponent()->SetPhysicsLinearVelocity(-pFlat->GetVelocity() * 0.3f);
 						UBehavior* pBehavior = GetBehavior();
-						if (pFlat->IsA<ABullet>() && m_fBulletStun <= 0.0f)
-						{
-							m_fBulletStun = 6.0f;
-							if (pBehavior) CreateBehavior<UBehStun>(pBehavior)->FastInit(4.0f);
-						}
-						if (pBehavior && !pBehavior->OnCrash(pFlat) && pBehavior->m_pParent)
+						if (!pBehavior->OnCrash(pFlat) && pBehavior->m_pParent)
 						{
 							pBehavior->m_pParent->NotifyCrash(pFlat);
 						}
@@ -938,6 +970,7 @@ void ASosed::Tick(float DeltaSeconds)
 		}
 	}
 
+	// the player's visibility along the head's turn, every 10 degrees
 	if (m_pHuman && m_rHeadFrom != m_rHeadTo)
 	{
 		float fMaxDelta = 0.0f;
@@ -976,6 +1009,7 @@ void ASosed::Tick(float DeltaSeconds)
 		m_rHeadFrom = m_rHeadTo;
 	}
 
+	// the changes he sees
 	m_Noises.Reset();
 	if (!m_bSleep)
 	{
@@ -1104,6 +1138,7 @@ void ASosed::OnAnimNotify(UAnimNotify* pNotify, UAnimSequenceBase* pAnimation)
 
 void ASosed::OnAnimationStep()
 {
+	// a footstep sound at most every 0.1 s, not on the landscape
 	if (m_fStepTime > 0.1f)
 	{
 		m_fStepTime = 0.0f;
@@ -1123,6 +1158,7 @@ void ASosed::OnAnimationStep()
 
 void ASosed::Listen(const FSound& Sound, const FVector& Location, AFlatActor* pActor)
 {
+	// not again so close to the last sound while he remembers it
 	if ((m_HeardSound.Location - Location).Size() >= 100.0f)
 	{
 		m_HeardSound = FHeardSound(pActor, Location, Sound, 3.0f);
@@ -1149,9 +1185,11 @@ void ASosed::NotifyHide(AActor* pPlace)
 	}
 	else
 	{
+		// he saw the player hide
 		m_nHideZone = 3;
 	}
 }
+
 
 FSharedConstNavQueryFilter ASosed::CreateQueryFilter(uint8 nMode)
 {
@@ -1166,36 +1204,14 @@ FSharedConstNavQueryFilter ASosed::CreateQueryFilter(uint8 nMode)
 	case 1:
 		FilterClass = UNavQueryFilterDynamic::StaticClass();
 		break;
+	case 3:
+		FilterClass = UNavQueryFilterDynamicTraps::StaticClass();
+		break;
 	default:
-		FilterClass = UNavQueryFilterDynamic::StaticClass();
+		FilterClass = UNavQueryFilterDynamicBlock::StaticClass();
 		break;
 	}
 	return UNavigationQueryFilter::GetQueryFilter(*pNavData, FilterClass);
-}
-
-FSharedConstNavQueryFilter ASosed::CreateHouseQueryFilter()
-{
-	const ANavigationData* Data = GetWorld()->GetNavigationSystem()->GetNavDataForProps(GetNavAgentPropertiesRef());
-	FSharedNavQueryFilter Filter = CreateQueryFilter(0)->GetCopy();
-	const int32 DoorArea = Data->GetAreaID(UNavArea_Door::StaticClass());
-	if (DoorArea >= 0) Filter->SetAreaCost((uint8)DoorArea, 1.0f);
-	return Filter;
-}
-
-bool ASosed::CanReachTaskLocation(const FVector& Location)
-{
-	if (ALogicVolume::Check(EVolumeType::VT_HumanHouse, Location) ||
-		ALogicVolume::Check(EVolumeType::VT_NoVisible, Location)) return false;
-	UNavigationSystem* Nav = GetWorld()->GetNavigationSystem();
-	ANavigationData* Data = Nav ? Nav->GetNavDataForProps(GetNavAgentPropertiesRef()) : nullptr;
-	if (!Data) return false;
-	FSharedConstNavQueryFilter Filter = CreateHouseQueryFilter();
-	FNavLocation Goal;
-	if (!Nav->ProjectPointToNavigation(Location, Goal, FVector(80.0f, 80.0f, 150.0f), Data, Filter)) return false;
-	FPathFindingQuery Query(*this, *Data, GetActorLocation(), Goal.Location, Filter);
-	Query.SetAllowPartialPaths(false);
-	const FPathFindingResult Result = Nav->FindPathSync(GetNavAgentPropertiesRef(), Query);
-	return Result.IsSuccessful() && Result.Path.IsValid() && !Result.Path->IsPartial();
 }
 
 bool ASosed::ProjectPoint(const FVector& vPoint, FVector& vResult)
@@ -1252,7 +1268,6 @@ void ASosed::SetAngle(float fYaw)
 
 bool ASosed::IsTargetReachable()
 {
-	if (!IsValid(m_pHuman) || GetWorld()->GetTimeSeconds() < m_fDirectChaseRetryTime) return false;
 	FCollisionQueryParams Params;
 	Params.AddIgnoredActor(this);
 	Params.AddIgnoredActor(m_pHuman);
@@ -1271,7 +1286,7 @@ bool ASosed::IsTargetReachable()
 	FCollisionShape Shape = FCollisionShape::MakeCapsule(GetCapsuleComponent()->GetScaledCapsuleRadius(), GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * 0.8f);
 	float fUp = GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * 0.2f;
 	FHitResult Hit;
-	if (!GetWorld()->SweepSingleByChannel(Hit, GetActorLocation() + FVector(0.0f, 0.0f, fUp), m_pHuman->GetActorLocation() + FVector(0.0f, 0.0f, fUp), FRotator::ZeroRotator.Quaternion(), GetCapsuleComponent()->GetCollisionObjectType(), Shape, Params) &&
+	if (!GetWorld()->SweepSingleByChannel(Hit, GetActorLocation() + FVector(0.0f, 0.0f, fUp), m_pHuman->GetActorLocation() + FVector(0.0f, 0.0f, fUp), FRotator::ZeroRotator.Quaternion(), ECC_PhysicsBody, Shape, Params) &&
 		!ALogicVolume::Check(EVolumeType::VT_NoVisible, m_pHuman))
 	{
 		FNavLocation NavLocation;

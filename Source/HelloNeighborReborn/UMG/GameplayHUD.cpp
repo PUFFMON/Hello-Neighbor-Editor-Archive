@@ -1,7 +1,6 @@
 #include "HelloNeighborReborn.h"
 #include "UMG/GameplayHUD.h"
 #include "Framework/GuiElements.h"
-#include "Gameplay/Human/Human.h"
 
 AGameplayHUD::AGameplayHUD(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

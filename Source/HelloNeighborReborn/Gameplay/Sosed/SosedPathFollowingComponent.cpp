@@ -14,7 +14,6 @@ void USosedPathFollowingComponent::SetMovementComponent(UNavMovementComponent* M
 void USosedPathFollowingComponent::OnActorBump(AActor* SelfActor, AActor* OtherActor, FVector NormalImpulse, const FHitResult& Hit)
 {
 	Super::OnActorBump(SelfActor, OtherActor, NormalImpulse, Hit);
-	if (Hit.bBlockingHit) OnMoveBlocked.Broadcast(Hit);
 }
 
 void USosedPathFollowingComponent::OnMoveBlockedBy(const FHitResult& BlockingImpact)

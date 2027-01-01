@@ -35,6 +35,7 @@ void ARifleTube::Tick(float DeltaSeconds)
 	{
 		if (m_Objects[i].nState == 0)
 		{
+			// into the in zone at 1000
 			float fStep = DeltaSeconds * 1000.0f;
 			FVector vPoint = InZoneBox->Bounds.GetBox().GetCenter();
 			FBox Box = m_Objects[i].pActor->GetPrimitiveComponent()->Bounds.GetBox().ShiftBy(-m_Objects[i].pActor->GetActorLocation());
@@ -51,6 +52,7 @@ void ARifleTube::Tick(float DeltaSeconds)
 		}
 		else if (m_Objects[i].nState == 1)
 		{
+			// shrinks at 10
 			float fStep = DeltaSeconds * 10.0f;
 			if (m_Objects[i].pActor->GetActorScale3D().Size() > fStep)
 			{
@@ -77,6 +79,7 @@ void ARifleTube::Tick(float DeltaSeconds)
 		}
 		else if (m_Objects[i].nState == 3)
 		{
+			// grows back to its scale at 10 and is free again
 			float fStep = DeltaSeconds * 10.0f;
 			if ((m_Objects[i].vScale - m_Objects[i].pActor->GetActorScale3D()).Size() > fStep)
 			{
@@ -103,6 +106,7 @@ void ARifleTube::Tick(float DeltaSeconds)
 		}
 		else if (m_Awards[i].nState == 1)
 		{
+			// grows to 1 at 10 and is free
 			float fStep = DeltaSeconds * 10.0f;
 			if ((FVector(1.0f, 1.0f, 1.0f) - m_Awards[i].pActor->GetActorScale3D()).Size() > fStep)
 			{
@@ -117,6 +121,7 @@ void ARifleTube::Tick(float DeltaSeconds)
 			}
 		}
 	}
+	// every half second takes the free physic objects of the danger zone
 	m_fCheckTime -= DeltaSeconds;
 	if (m_fCheckTime <= 0.0f)
 	{

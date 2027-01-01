@@ -22,6 +22,7 @@ void ADrink::BeginPlay()
 	SetHypnotic(bHypnotic);
 }
 
+
 void ADrink::SetHypnotic(bool bNewHypnotic)
 {
 	bHypnotic = bNewHypnotic;

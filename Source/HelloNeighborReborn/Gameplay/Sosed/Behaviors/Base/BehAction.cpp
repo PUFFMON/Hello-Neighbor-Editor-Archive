@@ -1,7 +1,6 @@
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Sosed/Behaviors/Base/BehAction.h"
 #include "Gameplay/Objects/Switcher.h"
-#include "Gameplay/Objects/Mechanic.h"
 #include "Gameplay/Objects/Components/ActionComponent.h"
 #include "Gameplay/Sosed/Behaviors/Base/BehAnim.h"
 #include "Gameplay/Sosed/Behaviors/Base/BehWaitChange.h"
@@ -27,6 +26,7 @@ void UBehAction::OnReturn(EExitCode eExitCode)
 		m_eExitCode = SUCCESS_CODE;
 		break;
 	case 28:
+		// the animation played: the action, then the change waited for
 		if (m_pMechanic)
 		{
 			CreateBehavior<UBehWaitChange>(this)->FastInit(m_pMechanic);

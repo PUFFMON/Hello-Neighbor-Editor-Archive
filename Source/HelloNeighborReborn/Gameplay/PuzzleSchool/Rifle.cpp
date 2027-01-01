@@ -47,6 +47,7 @@ void ARifle::Tick(float DeltaSeconds)
 	{
 		return;
 	}
+	// aims where the player looks, the pitch within 30 degrees
 	FRotator Rotation = GetActorRotation();
 	Rotation.Yaw = m_pHuman->GetControlRotation().Yaw;
 	Rotation.Pitch = m_pHuman->GetControlRotation().Pitch;
@@ -62,6 +63,7 @@ void ARifle::Tick(float DeltaSeconds)
 		Rotation.Pitch = 30.0f;
 	}
 	SetActorRotation(Rotation);
+	// shoots on the left mouse button, lets the player go on E
 	if (Cast<APlayerController>(m_pHuman->Controller)->IsInputKeyDown(EKeys::LeftMouseButton))
 	{
 		if (!m_bFire)
@@ -139,6 +141,7 @@ void ARifle::OnInteractChanged(AActor* pActor)
 	if (pCharacter && ShotDelay <= m_fShotTime)
 	{
 		m_fShotTime = 0.0f;
+		// no more than 5 bullets: the free ones go
 		if (m_Bullets.Num() > 5)
 		{
 			for (int32 i = 0; i < m_Bullets.Num(); i++)
@@ -155,6 +158,7 @@ void ARifle::OnInteractChanged(AActor* pActor)
 				}
 			}
 		}
+		// from the muzzle at 1500 to what the player aims at within 2000 (or where the player looks)
 		FVector vEyes;
 		FRotator rEyes;
 		pCharacter->GetActorEyesViewPoint(vEyes, rEyes);

@@ -16,6 +16,9 @@ AWater::AWater()
 	Mode = EWaterMode::WM_Liquid;
 }
 
+// The physics volume of the water is the one centered on it (within 50 units), off with the water; the objects in the
+// water at the start are found at the first Tick (once the level's actors are initialized), the others by overlaps;
+// restoring the level forgets them (they are found again by their overlaps)
 void AWater::BeginPlay()
 {
 	AElectric::BeginPlay();

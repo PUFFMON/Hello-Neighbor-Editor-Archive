@@ -1,5 +1,4 @@
 #include "HelloNeighborReborn.h"
-#include "EngineUtils.h"
 #include "Gameplay/Sosed/Behaviors/BehRunning.h"
 #include "Matinee/MatineeActor.h"
 #include "HelloNeighborRebornGameMode.h"
@@ -32,6 +31,9 @@ UBehRunning::UBehRunning()
 	m_strName = TEXT("BehRunning");
 }
 
+// The child done (interrupted: nothing):
+//   9 at the bed: the final animation under it (10)
+//   10 the animation over: to the end point (11); the switchers powering the garages' mechanic doors turned off
 void UBehRunning::OnReturn(EExitCode eExitCode)
 {
 	if (eExitCode == BREAK_CODE)
@@ -49,6 +51,8 @@ void UBehRunning::OnReturn(EExitCode eExitCode)
 	}
 	if (m_nState == 10)
 	{
+		// (the original build walks all the chairs here without looking at them, then deletes the null chair it kept:
+		// it crashes at this point. The crash is the only thing left out.)
 		UBehMove* pMove = CreateBehavior<UBehMove>(this);
 		int32 nCount = 0;
 		pMove->m_pTarget = m_pSosed->RunningData.EndPoint;
@@ -75,6 +79,8 @@ void UBehRunning::OnReturn(EExitCode eExitCode)
 	}
 }
 
+// The garages' mechanic doors leave the navigation alone, the keys have no code; the start matinee played with the
+// chase music, the fear off; a flashlight spawned in his hand
 void UBehRunning::OnStart()
 {
 	Cast<AHelloNeighborRebornGameMode>(GetWorld()->GetAuthGameMode())->SetAutoRestore(false);
@@ -102,6 +108,7 @@ void UBehRunning::OnStart()
 	m_pFlashlight->GetInteractiveComponent()->SetIsInteract(m_pSosed, true);
 }
 
+// The flashlight released and destroyed (also when there is none: crashes like the original)
 void UBehRunning::OnDestroy()
 {
 	m_pHuman->OnUseLockpick.Remove(m_hUseLockpick);
@@ -113,7 +120,7 @@ void UBehRunning::OnDestroy()
 	{
 		Cast<AGameplayHUD>(UGameplayStatics::GetPlayerController(GetWorld(), 0)->GetHUD())->GetRoot()->Remove(m_pFinal);
 		delete m_pFinal;
-		if (UCursor* pHNCursor = UCursor::GetInstance()) pHNCursor->Show();
+		UCursor::GetInstance()->Show();
 	}
 	m_pSosed->DoRelease(m_pFlashlight);
 	m_pFlashlight->Destroy();
@@ -146,6 +153,7 @@ void UBehRunning::OnTick(float DeltaTime)
 	}
 	else if (m_nState == 3)
 	{
+		// the garages counted by the keys data (original bug)
 		for (int32 i = 0; i < m_pSosed->RunningData.KeysData.Num(); i++)
 		{
 			if (m_pSosed->RunningData.GaragesData[i].GarageVolume->GetRootComponent()->Bounds.GetBox().IsInside(m_pHuman->GetActorLocation()))
@@ -194,6 +202,7 @@ void UBehRunning::OnTick(float DeltaTime)
 			m_nState = 13;
 		}
 	}
+	// at the bed (7, 9, 10) the player hidden in it: the music stopped, the fear back
 	if (!m_bHidden && m_nState >= 7 && m_nState <= 10 && m_nState != 8)
 	{
 		if (m_pHuman->GetState() == 3 && m_pHuman->GetHidePlace() == m_pSosed->RunningData.Bed)
@@ -241,6 +250,7 @@ void UBehRunning::OnTick(float DeltaTime)
 	}
 }
 
+// The start matinee over: the view back to the player, the Neighbor at the start point, attacking
 void UBehRunning::OnMatineeEnd()
 {
 	if (m_nState == 0)
@@ -295,7 +305,7 @@ void UBehRunning::OnApplyLockpick(ALockpick* pLockpick, ALock* pLock, bool bSucc
 		{
 			if (m_TriedKeys.Find(m_pSosed->RunningData.KeysData[m_nIndex].KeysGroup[i]) < 0)
 			{
-				m_pSosed->RunningData.KeysData[m_nIndex].KeysGroup[i]->Code = pLock->Codes[0];
+				m_pSosed->RunningData.KeysData[m_nIndex].KeysGroup[i]->Code = pLock->m_Codes[0];
 			}
 		}
 	}

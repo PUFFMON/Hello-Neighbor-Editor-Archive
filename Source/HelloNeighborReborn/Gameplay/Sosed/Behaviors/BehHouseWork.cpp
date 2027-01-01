@@ -1,5 +1,4 @@
 #include "HelloNeighborReborn.h"
-#include "EngineUtils.h"
 #include "Gameplay/Sosed/Behaviors/BehHouseWork.h"
 #include "Matinee/MatineeActor.h"
 #include "HelloNeighborRebornGameMode.h"
@@ -18,7 +17,6 @@
 #include "Gameplay/Objects/Window.h"
 #include "Gameplay/Objects/Components/FlatComponent.h"
 #include "Gameplay/Objects/Components/HelperComponent.h"
-#include "Gameplay/Sosed/Behaviors/Base/BehMove.h"
 
 #include "Gameplay/Sosed/Behaviors/BehCheck.h"
 #include "Gameplay/Sosed/Behaviors/BehDrink.h"
@@ -37,7 +35,7 @@
 #include "Gameplay/Sosed/Behaviors/Hunt/BehHunt.h"
 
 UBehHouseWork::UBehHouseWork()
-	: m_nState(0), m_nTask(0), m_pObject(nullptr), m_nTrap(-1), m_pCurrentTask(NULL)
+	: m_pCurrentTask(NULL)
 {
 	m_strName = TEXT("BehHouseWork");
 	m_eClassType = BEH_HOUSEWORK;
@@ -75,12 +73,9 @@ void UBehHouseWork::OnStart()
 
 void UBehHouseWork::OnDestroy()
 {
-	if (AHelloNeighborRebornGameMode* Mode = Cast<AHelloNeighborRebornGameMode>(GetWorld()->GetAuthGameMode())) Mode->SetAutoRestore(true);
-	if (IsValid(m_pHuman))
-	{
-		m_pHuman->SetFear(true);
-		m_pHuman->SetActorHiddenInGame(false);
-	}
+	Cast<AHelloNeighborRebornGameMode>(GetWorld()->GetAuthGameMode())->SetAutoRestore(true);
+	m_pHuman->SetFear(true);
+	m_pHuman->SetActorHiddenInGame(false);
 	m_pSosed->OnSeeHuman.Remove(m_hSeeHuman);
 	if (m_pSosed->ProtoData.HurlOut)
 	{
@@ -88,20 +83,9 @@ void UBehHouseWork::OnDestroy()
 	}
 }
 
+// The running data's volume entered by the player: UBehRunning. The player caught: the hurl out matinee.
 void UBehHouseWork::OnTick(float DeltaTime)
 {
-	if (GetWorld() && GetWorld()->GetNetMode() != NM_Standalone && m_pSosed->RunningData.ActivateVolume)
-	{
-		for (TActorIterator<AHuman> It(GetWorld()); It; ++It)
-		{
-			if (It->GetController() && m_pSosed->RunningData.ActivateVolume->GetRootComponent()->Bounds.GetBox().IsInside(It->GetActorLocation()))
-			{
-				m_pHuman = *It;
-				m_pSosed->m_pHuman = *It;
-				break;
-			}
-		}
-	}
 	if (m_pHuman)
 	{
 		if (m_pSosed->RunningData.ActivateVolume && m_pSosed->RunningData.ActivateVolume->GetRootComponent()->Bounds.GetBox().IsInside(m_pHuman->GetActorLocation()))
@@ -118,6 +102,11 @@ void UBehHouseWork::OnTick(float DeltaTime)
 	}
 }
 
+// The child done (its code does not matter):
+//   0, 7 the scan task out; the next scan task, else the next house task
+//   1 looked at the player: still yellow or red: attacking; else his place checked at walking speed (2)
+//   2 his place checked: done, hunting
+//   5 out of the stun: the next object to put back
 void UBehHouseWork::OnReturn(EExitCode eExitCode)
 {
 	if (eExitCode == BREAK_CODE)
@@ -127,9 +116,6 @@ void UBehHouseWork::OnReturn(EExitCode eExitCode)
 	switch (m_nState)
 	{
 	case 0:
-		if (eExitCode == FAILED_CODE && m_ActiveObject.IsValid())
-			m_FailedObjects.Add(m_ActiveObject, GetWorld()->GetTimeSeconds() + 60.0f);
-		m_ActiveObject.Reset();
 	case 7:
 		if (m_pCurrentTask)
 		{
@@ -168,6 +154,7 @@ void UBehHouseWork::OnReturn(EExitCode eExitCode)
 	}
 }
 
+// The scan tasks changed: something to do at once
 bool UBehHouseWork::OnScanChanged(bool bInterrupt)
 {
 	if (bInterrupt)
@@ -181,6 +168,8 @@ bool UBehHouseWork::OnScanChanged(bool bInterrupt)
 	return true;
 }
 
+// Red: attacking. At the house tasks or a scan task: green: his place checked at walking speed (2); yellow: turned to
+// him, a look for the head's concentrate time (1).
 void UBehHouseWork::OnVisibleHuman(AHuman* pHuman)
 {
 	uint8 nZone = m_pSosed->m_nHumanZone;
@@ -234,6 +223,9 @@ bool UBehHouseWork::CheckDanger()
 	return true;
 }
 
+// A sound heard (awake, or a dangerous one). An object heard before: ignored. Not seeing the player: hunting (the
+// sound handed to the hunt); made by no one: he swears (2); else the object kept to put back, the phone answered.
+// Seeing the player: done, hunting.
 bool UBehHouseWork::OnListen(const FSound& Sound, const FVector& Location, AFlatActor* pActor)
 {
 	if (m_pSosed->m_bCanSee || Sound.Category == ESoundCategory::FSC_Danger)
@@ -274,6 +266,8 @@ bool UBehHouseWork::OnCrash(AFlatActor* pActor)
 	return true;
 }
 
+// An object of the auto restore list not in its place (placement slot 1): kept to put back. At the house tasks:
+// hunting (the object handed to the hunt).
 bool UBehHouseWork::OnLook(AFlatActor* pActor)
 {
 	if (m_pSosed->ProtoData.AutoRestore.Find(pActor) >= 0 && !pActor->GetHelperComponent()->TransformPossible(1))
@@ -291,6 +285,7 @@ bool UBehHouseWork::OnLook(AFlatActor* pActor)
 	return true;
 }
 
+// A firework: stunned for its stun time (5). The other effects are handled (an object the player left) or not.
 bool UBehHouseWork::OnEffect(ESosedEffect eEffect, AActor* pActor)
 {
 	if (eEffect != ESosedEffect::SF_Firework)
@@ -303,6 +298,8 @@ bool UBehHouseWork::OnEffect(ESosedEffect eEffect, AActor* pActor)
 	return true;
 }
 
+// The hurl out matinee over (6): the next object to put back, the fear back, the view back to the player where he is,
+// the level restored
 void UBehHouseWork::OnMatineeEnd()
 {
 	if (m_nState != 6)
@@ -315,81 +312,135 @@ void UBehHouseWork::OnMatineeEnd()
 	Cast<AHelloNeighborRebornGameMode>(GetWorld()->GetAuthGameMode())->RestoreLevel();
 }
 
-AFlatActor* UBehHouseWork::FindTaskObject(UClass* Class)
-{
-	AFlatActor* Best = nullptr;
-	float Distance = MAX_FLT;
-	for (TActorIterator<AFlatActor> It(GetWorld(), Class); It; ++It)
-	{
-		AFlatActor* Object = *It;
-		UFlatComponent* Flat = Object->GetFlatComponent();
-		const float* RetryAt = m_FailedObjects.Find(Object);
-		if (!IsValid(Object) || !Object->HasActorBegunPlay() || !Flat ||
-			(RetryAt && *RetryAt > GetWorld()->GetTimeSeconds()) ||
-			(Flat->Mode != EFlatMode::FM_Fixed && Flat->Mode != EFlatMode::FM_Free)) continue;
-		const FVector Point = Flat->SosedPoints.Num() ? Flat->CalcTargetLocation(m_pSosed) : Object->GetActorLocation();
-		const float CandidateDistance = (Point - m_pSosed->GetActorLocation()).SizeSquared();
-		if (CandidateDistance < Distance && m_pSosed->CanReachTaskLocation(Point))
-		{
-			Best = Object; Distance = CandidateDistance;
-		}
-	}
-	return Best;
-}
-
+// The kinds (the type + 1 is returned): 0 a TV, 1 a drink, 2 the toilet, 3 a bath, 4 the gymnastics, 5 a wash stand,
+// 6 a bed, else an armchair; 7 none. An object of the kind not used by the idle tasks yet (AFlatActor::m_nIdleUsed) is
+// taken and marked used; all of them used: all free again, and another kind is tried.
 int32 UBehHouseWork::SelectTask()
 {
-	for (int32 Attempt = 0; Attempt < 7; ++Attempt)
+	for (int32 i = 0; i < 100; i++)
 	{
-		if (!m_TaskOrder.Num())
+		int32 nTask;
+		do
 		{
-			for (int32 Kind = 0; Kind < 7; ++Kind) m_TaskOrder.Add(Kind);
-			for (int32 Index = 6; Index > 0; --Index) m_TaskOrder.Swap(Index, FMath::RandHelper(Index + 1));
-			if (m_TaskOrder.Last() + 1 == m_nTask) m_TaskOrder.Swap(0, 6);
+			nTask = FMath::RandHelper(8);
 		}
-		const int32 Kind = m_TaskOrder.Pop();
-		AFlatActor* Object = nullptr;
-		switch (Kind)
+		while (nTask + 1 == m_nTask);
+		switch (nTask)
 		{
-		case 0: Object = FindTaskObject(ATV::StaticClass()); break;
-		case 1: Object = FindTaskObject(ADrink::StaticClass()); break;
-		case 2: Object = FindTaskObject(AToilet::StaticClass()); break;
-		case 3: Object = FindTaskObject(ABath::StaticClass()); break;
+		case 0:
+			for (TGameObjectIterator<ATV> It; It; ++It)
+			{
+				if (It->IsActorInitialized() && It->HasActorBegunPlay() && It->m_nIdleUsed == 0)
+				{
+					CreateBehavior<UBehTV>(this)->m_pTV = *It;
+					It->SetIdleUsed(1);
+					return nTask + 1;
+				}
+			}
+			for (TGameObjectIterator<ATV> It; It; ++It)
+			{
+				It->SetIdleUsed(0);
+			}
+			break;
+		case 1:
+			for (TGameObjectIterator<ADrink> It; It; ++It)
+			{
+				if (It->IsActorInitialized() && It->HasActorBegunPlay() && It->m_nIdleUsed == 0)
+				{
+					CreateBehavior<UBehDrink>(this)->m_pDrink = *It;
+					It->SetIdleUsed(1);
+					return nTask + 1;
+				}
+			}
+			for (TGameObjectIterator<ADrink> It; It; ++It)
+			{
+				It->SetIdleUsed(0);
+			}
+			break;
+		case 2:
+			for (TGameObjectIterator<AToilet> It; It; ++It)
+			{
+				if (It->IsActorInitialized() && It->HasActorBegunPlay() && It->m_nIdleUsed == 0)
+				{
+					CreateBehavior<UBehToilet>(this)->m_pToilet = *It;
+					It->SetIdleUsed(1);
+					return nTask + 1;
+				}
+			}
+			for (TGameObjectIterator<AToilet> It; It; ++It)
+			{
+				It->SetIdleUsed(0);
+			}
+			break;
+		case 3:
+			for (TGameObjectIterator<ABath> It; It; ++It)
+			{
+				if (It->IsActorInitialized() && It->HasActorBegunPlay() && It->m_nIdleUsed == 0)
+				{
+					CreateBehavior<UBehWashBody>(this)->m_pBath = *It;
+					It->SetIdleUsed(1);
+					return nTask + 1;
+				}
+			}
+			for (TGameObjectIterator<ABath> It; It; ++It)
+			{
+				It->SetIdleUsed(0);
+			}
+			break;
 		case 4:
-			if (!m_pSosed->Animations.Training1 && !m_pSosed->Animations.Training2) continue;
 			CreateBehavior<UBehJerks>(this);
-			m_ActiveObject.Reset();
-			return Kind + 1;
-		case 5: Object = FindTaskObject(AWashStand::StaticClass()); break;
+			return nTask + 1;
+		case 5:
+			for (TGameObjectIterator<AWashStand> It; It; ++It)
+			{
+				if (It->IsActorInitialized() && It->HasActorBegunPlay() && It->m_nIdleUsed == 0)
+				{
+					CreateBehavior<UBehWashHands>(this)->m_pWashStand = *It;
+					It->SetIdleUsed(1);
+					return nTask + 1;
+				}
+			}
+			for (TGameObjectIterator<AWashStand> It; It; ++It)
+			{
+				It->SetIdleUsed(0);
+			}
+			break;
 		case 6:
-			Object = FindTaskObject(ABed::StaticClass());
-			if (!Object) Object = FindTaskObject(AArmChair::StaticClass());
+			for (TGameObjectIterator<ABed> It; It; ++It)
+			{
+				if (It->IsActorInitialized() && It->HasActorBegunPlay() && It->m_nIdleUsed == 0)
+				{
+					CreateBehavior<UBehSleep>(this)->m_pBed = *It;
+					It->SetIdleUsed(1);
+					return nTask + 1;
+				}
+			}
+			for (TGameObjectIterator<ABed> It; It; ++It)
+			{
+				It->SetIdleUsed(0);
+			}
+			for (TGameObjectIterator<AArmChair> It; It; ++It)
+			{
+				if (It->IsActorInitialized() && It->HasActorBegunPlay() && It->m_nIdleUsed == 0)
+				{
+					CreateBehavior<UBehSleep>(this)->m_pArmChair = *It;
+					It->SetIdleUsed(1);
+					return nTask + 1;
+				}
+			}
+			for (TGameObjectIterator<AArmChair> It; It; ++It)
+			{
+				It->SetIdleUsed(0);
+			}
 			break;
 		}
-		if (!Object) continue;
-		m_ActiveObject = Object;
-		switch (Kind)
-		{
-		case 0: CreateBehavior<UBehTV>(this)->m_pTV = Cast<ATV>(Object); break;
-		case 1: CreateBehavior<UBehDrink>(this)->m_pDrink = Cast<ADrink>(Object); break;
-		case 2: CreateBehavior<UBehToilet>(this)->m_pToilet = Cast<AToilet>(Object); break;
-		case 3: CreateBehavior<UBehWashBody>(this)->m_pBath = Cast<ABath>(Object); break;
-		case 5: CreateBehavior<UBehWashHands>(this)->m_pWashStand = Cast<AWashStand>(Object); break;
-		case 6:
-		{
-			UBehSleep* Sleep = CreateBehavior<UBehSleep>(this);
-			Sleep->m_pBed = Cast<ABed>(Object);
-			Sleep->m_pArmChair = Cast<AArmChair>(Object);
-			break;
-		}
-		}
-		UE_LOG(LogTemp, Log, TEXT("Neighbor routine: kind=%d object=%s"), Kind + 1, *Object->GetName());
-		return Kind + 1;
 	}
-	CreateBehavior<UBehWait>(this)->m_fTime = 1.0f;
 	return 0;
 }
 
+// The ends of the lists: the objects that cannot be put back (in a hand, deleted, suspended) and the windows dropped,
+// down to an object that can. The last one heard, else the last one moved: put back (3; the phone: answered). None:
+// the house tasks (0).
 void UBehHouseWork::TryRestore()
 {
 	m_pSosed->SetSpeed(ESpeedCharacter::STEALUP);

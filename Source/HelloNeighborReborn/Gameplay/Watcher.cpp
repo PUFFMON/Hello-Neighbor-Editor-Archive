@@ -44,12 +44,13 @@ void AWatcher::Tick(float DeltaSeconds)
 			}
 			SetActorRotation(CalcRotation());
 		}
+		// over: back to the player (again every tick from then on)
 		m_fTimer -= DeltaSeconds;
 		if (m_fTimer <= 0.0f)
 		{
 			m_pCharacter = NULL;
 			GetWorld()->GetFirstPlayerController()->SetViewTarget(AHuman::FindHuman());
-			if (UCursor* pHNCursor = UCursor::GetInstance()) pHNCursor->Show();
+			UCursor::GetInstance()->Show();
 		}
 	}
 }
@@ -57,22 +58,24 @@ void AWatcher::Tick(float DeltaSeconds)
 void AWatcher::Pursue(ACharacter* pCharacter)
 {
 	m_pCharacter = pCharacter;
+	// behind the character, 100 away
 	FRotator Rotation = pCharacter->GetActorRotation();
 	Rotation.Yaw += 180.0f;
 	SetActorLocation(m_pCharacter->GetActorLocation() + Rotation.Vector() * 100.0f);
 	SetActorRotation(CalcRotation());
 	GetWorld()->GetFirstPlayerController()->SetViewTarget(this);
-	if (UCursor* pHNCursor = UCursor::GetInstance()) pHNCursor->Hide();
+	UCursor::GetInstance()->Hide();
 	m_fTimer = Time;
 	m_nState = 1;
 }
 
 void AWatcher::Pursue2(const FVector& point, ACharacter* pCharacter)
 {
+	// at the character's head, looking at the point
 	SetActorLocation(pCharacter->GetActorLocation() + FVector(0.0f, 0.0f, pCharacter->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * 1.5f));
 	SetActorRotation((point - GetActorLocation()).GetSafeNormal().ToOrientationRotator());
 	GetWorld()->GetFirstPlayerController()->SetViewTarget(this);
-	if (UCursor* pHNCursor = UCursor::GetInstance()) pHNCursor->Hide();
+	UCursor::GetInstance()->Hide();
 	m_fTimer = Time;
 	m_nState = 1;
 }
@@ -91,6 +94,7 @@ FVector AWatcher::CalcLocation()
 
 FRotator AWatcher::CalcRotation()
 {
+	// (the head is not used)
 	FVector vHead = m_pCharacter->GetMesh()->GetBoneLocation(TEXT("DEF-head"));
 	return FRotator((m_pCharacter->GetActorLocation() - GetActorLocation()).GetSafeNormal().ToOrientationRotator().Pitch, (m_pCharacter->GetActorLocation() - GetActorLocation()).GetSafeNormal().ToOrientationRotator().Yaw, 0.0f);
 }

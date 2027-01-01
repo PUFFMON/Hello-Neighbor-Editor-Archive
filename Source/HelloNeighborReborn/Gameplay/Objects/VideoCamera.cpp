@@ -60,6 +60,7 @@ void AVideoCamera::Tick(float DeltaSeconds)
 void AVideoCamera::GoToInventory(AHuman* pHuman)
 {
 	m_bTaken = true;
+	OnChangeCamera();
 }
 
 void AVideoCamera::SetPoint(const FVector& Point)
@@ -116,6 +117,8 @@ void AVideoCamera::OnHit(AActor* pOther, const FVector& NormalImpulse, const FHi
 		m_eState = CS_Broken;
 		UpdateState();
 		m_bBroken = true;
+		OnChangeCamera();
+		// it falls tilted
 		FRotator Rotation = GetActorRotation();
 		Rotation.Pitch = FMath::FRand() * 180.0f - 90.0f;
 		SetActorRotation(Rotation);

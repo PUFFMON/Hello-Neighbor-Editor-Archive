@@ -8,9 +8,10 @@
 
 ALock::ALock()
 {
+	m_bOpen = true;
+	m_pSetEditorDoor = nullptr;
 	PrimaryActorTick.bCanEverTick = false;
-	Door = nullptr;
-	m_SavedDoors[0] = m_SavedDoors[1] = nullptr;
+	m_pDoor = nullptr;
 	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticMeshComponent"));
 	StaticMeshComponent->SetCanEverAffectNavigation(false);
 	RootComponent = StaticMeshComponent;
@@ -26,20 +27,10 @@ ALock::ALock()
 void ALock::BeginPlay()
 {
 	Super::BeginPlay();
-	NormalMaterials.Empty();
-	for (const FSwapMaterial& Swap : OpenMaterials)
+	m_SavedDoors[0] = m_pDoor;
+	if (m_pSetEditorDoor)
 	{
-		NormalMaterials.Add(StaticMeshComponent->GetMaterial(Swap.Index));
-	}
-	m_SavedDoors[0] = Door;
-	SetDoor(Door);
-}
-
-void ALock::UpdateMaterials()
-{
-	for (int32 i = 0; i < OpenMaterials.Num(); i++)
-	{
-		StaticMeshComponent->SetMaterial(OpenMaterials[i].Index, Door ? (NormalMaterials.IsValidIndex(i) ? NormalMaterials[i] : nullptr) : OpenMaterials[i].Material);
+		SetDoor(m_pSetEditorDoor);
 	}
 }
 
@@ -55,8 +46,20 @@ void ALock::SetDoor(ADoor* pDoor)
 		AttacherComponent->AttachTo(nullptr);
 		FlatComponent->SetMode(EFlatMode::FM_Free);
 	}
-	Door = pDoor;
-	UpdateMaterials();
+	if (pDoor != m_pDoor)
+	{
+		if (pDoor)
+		{
+			pDoor->SetLock(true);
+		}
+		if (m_pDoor)
+		{
+			m_pDoor->SetLock(false);
+		}
+	}
+	m_pDoor = pDoor;
+	m_bOpen = pDoor == nullptr;
+	OnChange(m_bOpen);
 }
 
 void ALock::Open()
@@ -69,13 +72,13 @@ void ALock::OnTransformCheck(int32 Index, bool* pResult)
 {
 	if (pResult)
 	{
-		*pResult = Door == m_SavedDoors[Index];
+		*pResult = m_pDoor == m_SavedDoors[Index];
 	}
 }
 
 void ALock::OnTransformSave(int32 Index)
 {
-	m_SavedDoors[Index] = Door;
+	m_SavedDoors[Index] = m_pDoor;
 }
 
 void ALock::OnTransformSet(int32 Index, bool bInstant)

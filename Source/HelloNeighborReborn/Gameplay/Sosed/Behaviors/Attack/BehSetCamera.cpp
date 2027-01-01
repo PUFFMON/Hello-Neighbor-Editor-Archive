@@ -12,6 +12,11 @@ UBehSetCamera::UBehSetCamera()
 	m_strName = TEXT("BehSetCamera");
 }
 
+// The wall: the place has to be on the navigation (else failed). From above the place (two of his heights plus 100
+// over the floor below it, else over the place itself) every 15 degrees a line of 1000; the first wall hit (a component
+// without an actor, or a static component of an actor that is not a blocking volume) farther than 200 whose camera
+// spot (40 out of the wall) is 50 or more from every camera up already. He walks to 150 out of the wall (projected
+// onto the navigation when it can be). No wall: failed.
 void UBehSetCamera::OnStart()
 {
 	FVector vFloor;
@@ -20,6 +25,7 @@ void UBehSetCamera::OnStart()
 		m_eExitCode = FAILED_CODE;
 		return;
 	}
+	// the cameras up already (not taken down by the player)
 	TArray<FVector> Cameras;
 	for (TGameObjectIterator<AVideoCamera> It; It; ++It)
 	{
@@ -48,10 +54,12 @@ void UBehSetCamera::OnStart()
 		{
 			bStatic = Hit.GetComponent()->Mobility != EComponentMobility::Movable;
 		}
+		// a wall: the level geometry, or a static actor that is not a blocking volume
 		if ((!Hit.GetActor() && Hit.GetComponent()) || (Hit.GetActor() && bStatic && !Hit.GetActor()->GetClass()->IsChildOf(ABlockingVolume::StaticClass())))
 		{
 			if (vDelta.Size() > 200.0f)
 			{
+				// no camera next to the spot (40 out of the wall)
 				if (!Cameras.ContainsByPredicate([&Hit](const FVector& vCamera) { return (vCamera - (Hit.ImpactPoint + Hit.ImpactNormal * 40.0f)).Size() < 50.0f; }))
 				{
 					m_vPosition = Hit.ImpactPoint;
@@ -74,6 +82,28 @@ void UBehSetCamera::OnStart()
 	m_eExitCode = FAILED_CODE;
 }
 
+// States:
+//   45 walking to the wall: turned to it, a step back (30); the holder at the wall turned out of it, the camera 40
+//      out of the wall (fed by the general generator, looking at the place); done (no camera: failed)
+//   21 (never set) done
+// The camera's location point is reset (AFlatActor::ResetLocationPoint), so the Neighbor does not take it for a
+// changed object. The children's codes do not matter (only a break stops it).
+//
+// The holder and the camera are blueprint classes of the level: the Neighbor's blueprint spawns them (the events
+// hand them back). Both must come; without a camera the behavior fails.
+//
+// Notes on the original:
+//   - OnStart projects the place onto the navigation only to know that it is reachable: the projected point is not
+//     used, the lines start above the floor below the place (or above the place when there is no floor within 1000).
+//   - The cameras counted are the ones not taken down by the player (AVideoCamera::m_bTaken), wherever they are.
+//   - A hit is a wall when it has a component and no actor (the level geometry) or a static component of an actor
+//     that is not a blocking volume; movable components (doors, objects) are not walls.
+//   - The point he walks to is 150 out of the wall, on the navigation when it can be projected there.
+//   - m_pCamera is never set; the camera is a local here.
+//   - State 21 is handled but never set.
+//   - The holder is turned the way the wall faces (its normal), the camera is put 40 out of the wall and looks at the
+//     place (AVideoCamera::SetPoint).
+//
 void UBehSetCamera::OnReturn(EExitCode eExitCode)
 {
 	if (eExitCode == BREAK_CODE)

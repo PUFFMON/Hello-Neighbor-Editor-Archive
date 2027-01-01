@@ -1,3 +1,5 @@
+// AFloors: size 0x500 in the original build, class flags 0x20900080, config Engine
+
 #pragma once
 
 #include "Gameplay/Objects/FlatActor.h"
@@ -7,6 +9,7 @@ class AElevator;
 class UActionComponent;
 class UStaticMeshComponent;
 
+// The floor panel of an elevator: placed on the elevator (its panel delta), its four buttons call it to a floor
 UCLASS()
 class HELLONEIGHBORREBORN_API AFloors : public AFlatActor
 {
@@ -19,27 +22,28 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UStaticMeshComponent* StaticMeshComponent;
+	UStaticMeshComponent* StaticMeshComponent;   // 0x4C8
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UStaticMeshComponent* Button1Component;
+	UStaticMeshComponent* Button1Component;   // 0x4D0
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UStaticMeshComponent* Button2Component;
+	UStaticMeshComponent* Button2Component;   // 0x4D8
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UStaticMeshComponent* Button3Component;
+	UStaticMeshComponent* Button3Component;   // 0x4E0
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UStaticMeshComponent* Button4Component;
+	UStaticMeshComponent* Button4Component;   // 0x4E8
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UActionComponent* ActionComponent;
+	UActionComponent* ActionComponent;   // 0x4F0
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	AElevator* Elevator;
+	AElevator* Elevator;   // 0x4F8
 
 private:
+	// The button of a floor (0-3)
 	UStaticMeshComponent* GetButton(int32 Index)
 	{
 		if (Index == 0)
@@ -57,5 +61,6 @@ private:
 		return Button4Component;
 	}
 
+	// A button is pressed: the elevator (switched on and powered, stopped) goes to its floor
 	void OnAction(AActor* pActor, UPrimitiveComponent* pComponent);
 };

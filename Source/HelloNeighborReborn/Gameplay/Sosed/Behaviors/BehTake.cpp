@@ -63,6 +63,7 @@ void UBehTake::OnReturn(EExitCode eExitCode)
 		}
 		break;
 	case 14:
+		// at the stand: opened (and on at once to the next step)
 		if (eExitCode != SUCCESS_CODE)
 		{
 			break;
@@ -71,6 +72,7 @@ void UBehTake::OnReturn(EExitCode eExitCode)
 		CreateBehavior<UBehWaitChange>(this)->FastInit(m_pStand);
 		m_nState = 15;
 	case 15:
+		// taken, the stand closed
 		if (eExitCode != SUCCESS_CODE)
 		{
 			break;

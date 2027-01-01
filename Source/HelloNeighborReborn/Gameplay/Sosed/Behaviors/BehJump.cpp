@@ -23,6 +23,7 @@ void UBehJump::OnReturn(EExitCode eExitCode)
 {
 	if (m_nState == 19)
 	{
+		// the start animation played: the loop until the landing
 		UBehAnim* pAnim = CreateBehavior<UBehAnim>(this);
 		pAnim->m_pAnimation = m_pSosed->Animations.JumpLoop;
 		pAnim->m_nCount = -1;
@@ -34,6 +35,7 @@ void UBehJump::OnReturn(EExitCode eExitCode)
 
 void UBehJump::OnStart()
 {
+	// the floor below the location
 	FHitResult Hit;
 	FCollisionQueryParams Params;
 	Params.AddIgnoredActor(m_pSosed);
@@ -51,6 +53,7 @@ void UBehJump::OnStart()
 	pAnim->m_nCount = 1;
 	pAnim->m_bRestore = false;
 	pAnim->m_bTickParent = true;
+	// up m_fHeight, then down to the location (none when it is higher: up to it)
 	float fFallTime;
 	float fFall = m_pSosed->GetActorLocation().Z + m_fHeight - m_vLocation.Z;
 	if (fFall <= 0.0f)
@@ -93,6 +96,7 @@ void UBehJump::OnTick(float DeltaTime)
 		m_pSosed->SetActorLocation(m_vLocation);
 		m_eExitCode = SUCCESS_CODE;
 	}
+	// the window glass he flies through breaks
 	TArray<FOverlapResult> Overlaps;
 	FRotator rSosed = m_pSosed->GetActorRotation();
 	FVector vSosed = m_pSosed->GetActorLocation();

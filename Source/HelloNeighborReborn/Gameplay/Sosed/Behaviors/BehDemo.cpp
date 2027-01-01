@@ -31,11 +31,15 @@ void UBehDemo::InitTasks(const TArray<FDemoTask>& Tasks)
 	m_Tasks = Tasks;
 }
 
+// The time of a task for its behavior: the task's own when it has one (above 0), else none (the behavior's default)
 static const float* GetTime(const FDemoTask& Task)
 {
 	return Task.m_fTimeTask > 0.0f ? &Task.m_fTimeTask : NULL;
 }
 
+// A task of a type its object is not made for is a mistake of the level (checked; the behavior gets no object).
+// A wait task with an object does nothing (the demo then stays on it).
+// The tasks without an object: a wait (its time) or a look around; another one ends the demo.
 bool UBehDemo::NextTask()
 {
 	if (m_nTask >= m_Tasks.Num())
@@ -99,6 +103,7 @@ bool UBehDemo::NextTask()
 		if (pTime) pBehavior->m_fTime = *pTime;
 		break;
 	}
+	// the bath (UBehWashBody)
 	case ETypeTask::BATH:
 	{
 		ABath* pActor = Cast<ABath>(Task.m_pActor);
@@ -109,6 +114,8 @@ bool UBehDemo::NextTask()
 		if (pTime) pBehavior->m_fTime = *pTime;
 		break;
 	}
+	// the gymnastics (UBehJerks): the object is not used, but the task needs one (a task without an object is a wait
+	// or a look around only)
 	case ETypeTask::GYMNASTICS:
 	{
 		UBehJerks* pBehavior = CreateBehavior<UBehJerks>(this);
@@ -116,6 +123,8 @@ bool UBehDemo::NextTask()
 		if (pTime) pBehavior->m_fTime = *pTime;
 		break;
 	}
+	// washing the hands at a wash stand (the time: how long he washes)
+	// (UBehWashHands)
 	case ETypeTask::WASHHANDS:
 	{
 		AWashStand* pActor = Cast<AWashStand>(Task.m_pActor);
@@ -165,6 +174,7 @@ void UBehDemo::OnDestroy()
 	m_pSosed->OnSeeHuman.Remove(m_hSeeHuman);
 }
 
+// The task's behavior done (its code does not matter): the next task; none left: idle
 void UBehDemo::OnReturn(EExitCode eExitCode)
 {
 	if (eExitCode == BREAK_CODE)

@@ -35,7 +35,6 @@ ARoom::ARoom()
 void ARoom::BeginPlay()
 {
 	Super::BeginPlay();
-	m_Rooms.AddUnique(this);
 	for (int32 i = 0; i < 5; i++)
 	{
 		if (GetRegion(i)->Bounds.GetBox().GetSize().Size() <= 5.0f)
@@ -63,6 +62,7 @@ void ARoom::BeginPlay()
 				{
 					FRotator Rotation = pWindow->GetActorRotation();
 					FVector Direction = FRotator(Rotation.Pitch, Rotation.Yaw + 90.0f, Rotation.Roll).Vector();
+					// the direction out of the room
 					if ((Direction | (Box.GetCenter() - pWindow->GetCenter()).GetSafeNormal()) > 0.0f)
 					{
 						Direction = -Direction;
@@ -74,12 +74,6 @@ void ARoom::BeginPlay()
 	}
 }
 
-void ARoom::EndPlay(const EEndPlayReason::Type EndPlayReason)
-{
-	m_Rooms.Remove(this);
-	Super::EndPlay(EndPlayReason);
-}
-
 void ARoom::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -89,10 +83,6 @@ ARoom* ARoom::FindRoom(const FVector& Location)
 {
 	for (ARoom* pRoom : m_Rooms)
 	{
-		if (!IsValid(pRoom))
-		{
-			continue;
-		}
 		for (int32 i = 0; i < pRoom->GetRegionsCount(); i++)
 		{
 			if (pRoom->GetRegion(i)->Bounds.GetBox().IsInside(Location))
@@ -108,10 +98,6 @@ ARoom* ARoom::FindRoom(AWindow* pWindow)
 {
 	for (ARoom* pRoom : m_Rooms)
 	{
-		if (!IsValid(pRoom))
-		{
-			continue;
-		}
 		TArray<FRoomWindow>& Windows = pRoom->GetWindows();
 		for (int32 i = 0; i < Windows.Num(); i++)
 		{

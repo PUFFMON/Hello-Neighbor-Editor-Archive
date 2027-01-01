@@ -79,6 +79,7 @@ void AMusic::UpdateSound(USoundBase* NewSound, bool bImmediately)
 		}
 		else if (AudioComponent->Sound)
 		{
+			// the playing music fades out first
 			m_pNextSound = NewSound;
 			m_nFade = 1;
 		}
@@ -128,6 +129,7 @@ void AMusic::Tick(float DeltaSeconds)
 			m_eAmbience = ALogicVolume::Check(EVolumeType::VT_HumanHouse, m_pHuman) ? EMusicAmbience::HumanHouse : EMusicAmbience::Outside;
 		}
 	}
+	// the fades take a second
 	if (m_nFade == 1)
 	{
 		float fVolume = AudioComponent->VolumeMultiplier - DeltaSeconds;

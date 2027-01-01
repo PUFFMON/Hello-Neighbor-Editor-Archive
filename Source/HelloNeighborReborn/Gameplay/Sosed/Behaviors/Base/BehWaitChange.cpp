@@ -38,10 +38,12 @@ UBehWaitChange* UBehWaitChange::FastInit(AFlatActor* pTarget)
 	return this;
 }
 
+
 void UBehWaitChange::OnTick(float DeltaTime)
 {
 	if (pMechanic)
 	{
+		// closed once it was open, or open once it was closed
 		if ((pMechanic->IsClosed() && !m_States[0]) || (pMechanic->IsOpen() && m_States[0]))
 		{
 			m_eExitCode = SUCCESS_CODE;
@@ -56,6 +58,7 @@ void UBehWaitChange::OnTick(float DeltaTime)
 	}
 	else if (pStand)
 	{
+		// (no parts: done at once)
 		bool bSame = false;
 		for (int32 i = 0; i < m_States.Num(); i++)
 		{

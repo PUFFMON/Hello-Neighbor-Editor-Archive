@@ -24,10 +24,7 @@ void ULeftHandleComponent::InitializeComponent()
 void ULeftHandleComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
-	if (!pHuman || !pHuman->Controller)
-	{
-		return;
-	}
+	// the dropped objects stop being ignored by the capsule after their time
 	TArray<TDoubleLinkedList<FLeftHandleIgnore>::TDoubleLinkedListNode*> Removed;
 	for (TDoubleLinkedList<FLeftHandleIgnore>::TDoubleLinkedListNode* pNode = m_IgnoreActors.GetHead(); pNode; pNode = pNode->GetNextNode())
 	{
@@ -42,9 +39,11 @@ void ULeftHandleComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 	{
 		m_IgnoreActors.RemoveNode(Removed[i]);
 	}
+	// (its result is not used)
 	pHuman->GetMovementComponent()->IsFalling();
 	if (m_nState == 1)
 	{
+		// flies to under the hand at 2000
 		FBox Box = Cast<UPrimitiveComponent>(m_pTarget->GetRootComponent())->Bounds.GetBox();
 		FBox LocalBox(Box.GetCenter() - Box.GetExtent() - m_pTarget->GetActorLocation(), Box.GetCenter() + Box.GetExtent() - m_pTarget->GetActorLocation());
 		FVector vEyes;
@@ -65,6 +64,7 @@ void ULeftHandleComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 	}
 	else if (m_nState >= 2 && m_nState <= 6)
 	{
+		// held in front of the view, turning with it (the pitch eased beyond 30 degrees)
 		FVector vEyes;
 		FRotator rEyes;
 		pHuman->Controller->GetActorEyesViewPoint(vEyes, rEyes);
@@ -86,6 +86,7 @@ void ULeftHandleComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 		FVector vHold = vEyes + rEyes.Vector() * pHuman->PassiveDistance + rEyes.RotateVector(m_pTarget->FlatComponent->Handle.Location) + pHuman->Controller->GetActorUpVector() * fHeight;
 		if (m_nState == 2)
 		{
+			// rises into the hand at 800
 			if (m_fDown <= DeltaTime * 800.0f)
 			{
 				m_pTarget->SetActorLocation(vHold);
@@ -99,6 +100,7 @@ void ULeftHandleComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 		}
 		else if (m_nState == 3)
 		{
+			// bounces 3 times a second, 80 a second less high
 			float fStep = DeltaTime * 80.0f;
 			m_fBouncePhase += DeltaTime * 18.849556f;
 			if (m_fBounceHeight > fStep)
@@ -119,6 +121,7 @@ void ULeftHandleComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 		}
 		else
 		{
+			// goes down out of the view (200 a second), then into the inventory (400 a second)
 			float fStep = (m_nState == 5 ? 200.0f : 400.0f) * DeltaTime;
 			if (FMath::Abs(m_fDown) <= fStep)
 			{
@@ -151,6 +154,7 @@ void ULeftHandleComponent::HangTo(AFlatActor* pActor, bool bInstant)
 {
 	Drop(false, -1);
 	m_pTarget = pActor;
+	// held, the capsule ignores it (not just for a moment)
 	for (TDoubleLinkedList<FLeftHandleIgnore>::TDoubleLinkedListNode* pNode = m_IgnoreActors.GetHead(); pNode; pNode = pNode->GetNextNode())
 	{
 		if (pNode->GetValue().pActor == pActor)
@@ -187,6 +191,7 @@ void ULeftHandleComponent::Drop(bool bInventory, int32 Slot)
 		m_nSlot = Slot;
 		return;
 	}
+	// upright and still, in front of the player
 	m_pTarget->SetActorRotation(FRotator(0.0f, m_pTarget->GetActorRotation().Yaw, 0.0f));
 	m_pTarget->GetPrimitiveComponent()->UpdateBounds();
 	m_pTarget->GetPrimitiveComponent()->SetPhysicsLinearVelocity(FVector::ZeroVector);
@@ -205,6 +210,7 @@ void ULeftHandleComponent::Drop(bool bInventory, int32 Slot)
 	Params.AddIgnoredActor(m_pTarget);
 	Params.AddIgnoredActor(pHuman);
 	FVector vLocation;
+	// against what is aimed at within ActiveDistance: on it (or under it), else beside it
 	bool bHit = GetWorld()->LineTraceSingleByChannel(Hit, vEyes, vEyes + rEyes.Vector() * pHuman->ActiveDistance, ECC_PhysicsBody, Params);
 	if (bHit && (Hit.ImpactNormal | FVector(0.0f, 0.0f, 1.0f)) > 0.75f)
 	{
@@ -226,6 +232,7 @@ void ULeftHandleComponent::Drop(bool bInventory, int32 Slot)
 	}
 	else if (GetWorld()->LineTraceSingleByChannel(Hit, vEyes, vEyes + rEyes.Vector() * pHuman->PassiveDistance, ECC_PhysicsBody, Params))
 	{
+		// in front of what is within PassiveDistance
 		float fRadius = m_pTarget->GetPrimitiveComponent()->Bounds.GetBox().GetExtent().Size2D();
 		vLocation = Hit.Location - rEyes.Vector() - fRadius;
 	}
@@ -237,6 +244,7 @@ void ULeftHandleComponent::Drop(bool bInventory, int32 Slot)
 	m_pTarget->FlatComponent->m_ePendingMode = EFlatMode::FM_Free;
 	m_pTarget->FlatComponent->m_fPendingModeTime = 0.05f;
 	m_nState = 0;
+	// the capsule ignores it for a moment more
 	bool bIgnored = false;
 	for (TDoubleLinkedList<FLeftHandleIgnore>::TDoubleLinkedListNode* pNode = m_IgnoreActors.GetHead(); pNode; pNode = pNode->GetNextNode())
 	{

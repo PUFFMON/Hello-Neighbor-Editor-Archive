@@ -144,6 +144,7 @@ void AParrot::Tick(float DeltaSeconds)
 				m_nCroaks = 0;
 			}
 		}
+		// turns round when the player is behind it
 		FVector vToHuman = m_pHuman->GetActorLocation() - vHead;
 		vToHuman.Z = 0.0f;
 		vToHuman.Normalize();

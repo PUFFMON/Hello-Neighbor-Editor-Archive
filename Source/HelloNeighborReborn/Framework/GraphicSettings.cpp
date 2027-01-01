@@ -22,6 +22,7 @@ TEnumAsByte<EQualityGraphics> UGraphicSettings::GetAntiAliasingQuality() const
 
 FIntPoint UGraphicSettings::GetDesiredScreen() const
 {
+	// the resolution (the desktop's in windowed fullscreen) at the resolution quality
 	FIntPoint Resolution = m_pSettings->GetScreenResolution();
 	FIntPoint Desktop = m_pSettings->GetDesktopResolution();
 	if (m_pSettings->GetFullscreenMode() == EWindowMode::WindowedFullscreen)

@@ -1,7 +1,6 @@
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Scenarios/Scenario2.h"
 #include "Matinee/InterpData.h"
-#include "Matinee/MatineeActor.h"
 #include "HelloNeighborRebornGameMode.h"
 #include "Framework/FlatStatics.h"
 #include "Gameplay/Human/Human.h"
@@ -130,6 +129,7 @@ void AScenario2::OnMatineeEnd()
 			Data.HideObjects[i]->SetActorHiddenInGame(false);
 		}
 		UFlatStatics::HideMatinee(Data.MatineCamera, false);
+		// standing at the point before the cupboard, looking its way
 		m_pHuman->SetActorLocation(Data.PreCupboardPoint->GetActorLocation() + FVector(0.0f, 0.0f, m_pHuman->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()));
 		m_pHuman->GetCharacterMovement()->Velocity = FVector::ZeroVector;
 		m_pHuman->GetCharacterMovement()->Deactivate();
@@ -139,6 +139,7 @@ void AScenario2::OnMatineeEnd()
 		Data.MatineCupboard->Play();
 		m_nState = 6;
 		m_fTime = 1.0f;
+		// the Neighbor walks by: to the point before the cupboard, a look around, out at the exit point
 		m_pSosed->SetState(ENeighborState::NS_TUTORIAL);
 		TArray<FDemoTask> Tasks;
 		FDemoTask Task;
@@ -218,6 +219,7 @@ void AScenario2::Tick(float DeltaSeconds)
 	}
 	else if (m_nSosedState == 3)
 	{
+		// (nothing sets 3) the behavior is not kept: its exit code is read through a null pointer
 		UBehavior* pBehavior = NULL;
 		m_pSosed->GetBehavior();
 		if (pBehavior->m_eExitCode != UNKNOWN_CODE)
@@ -234,6 +236,7 @@ void AScenario2::Tick(float DeltaSeconds)
 		}
 		else if (m_nState != 12)
 		{
+			// caught while hiding: the objects back at their places, the cupboard closed again, the Neighbor gone
 			UInventory* pInventory = UInventory::GetInventory(m_pHuman);
 			AFlatActor* pItem = pInventory->Retrieve(NULL);
 			if (pItem)

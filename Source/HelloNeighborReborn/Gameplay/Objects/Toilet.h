@@ -1,3 +1,5 @@
+// AToilet: size 0x4F0 in the original build, class flags 0x20900080, config Engine
+
 #pragma once
 
 #include "Gameplay/Objects/FlatActor.h"
@@ -15,14 +17,16 @@ public:
 	AToilet();
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly)
-	UStaticMeshComponent* StaticMeshComponent;
+	UStaticMeshComponent* StaticMeshComponent;   // 0x4C8
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* AnimToiletStart;
+	UAnimationAsset* AnimToiletStart;   // 0x4D0
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* AnimToiletLoop;
+	UAnimationAsset* AnimToiletLoop;   // 0x4D8
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* AnimToiletEnd;
+	UAnimationAsset* AnimToiletEnd;   // 0x4E0
+
+
 };

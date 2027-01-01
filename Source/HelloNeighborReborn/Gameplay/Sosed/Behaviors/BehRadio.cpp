@@ -39,6 +39,7 @@ void UBehRadio::OnReturn(EExitCode eExitCode)
 		return;
 	}
 	m_pSosed->RotateTo(m_pRadio->GetActorLocation());
+	// away from its place: carried back
 	if ((m_pRadio->m_StartTransform.GetLocation() - m_pRadio->GetActorLocation()).Size() >= 10.0f)
 	{
 		m_pSosed->TakeObject(ESosedSocket::SS_Hand, m_pRadio);

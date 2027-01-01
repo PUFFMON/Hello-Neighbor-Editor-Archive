@@ -3,19 +3,16 @@
 #include "Framework/FlatStatics.h"
 #include "Gameplay/Human/Human.h"
 #include "Gameplay/Objects/Door.h"
-#include "Gameplay/Objects/Components/ApplyComponent.h"
 #include "Gameplay/Objects/Components/FlatComponent.h"
 #include "Gameplay/Objects/Components/HelperComponent.h"
-#include "Gameplay/Sosed/Sosed.h"
 
 ABucket::ABucket()
-	: Door(nullptr)
+	: m_pDoor(nullptr)
+	, m_fLastSpeed(0.0f)
 {
-	trueDoor[0] = trueDoor[1] = nullptr;
 	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticMeshComponent"));
 	RootComponent = StaticMeshComponent;
-	ApplyComponent = CreateDefaultSubobject<UApplyComponent>(TEXT("ApplyComponent"));
-	ApplyComponent->OnApply.BindUObject(this, &ABucket::OnApply);
+	StaticMeshComponent->SetCanEverAffectNavigation(false);
 	HelperComponent->OnTransformSave.AddUObject(this, &ABucket::OnTransformSave);
 	HelperComponent->OnTransformSet.AddUObject(this, &ABucket::OnTransformSet);
 	HelperComponent->OnTransformCheck.AddUObject(this, &ABucket::OnTransformCheck);
@@ -27,53 +24,44 @@ ABucket::ABucket()
 void ABucket::BeginPlay()
 {
 	Super::BeginPlay();
-	trueDoor[0] = Door;
+	trueDoor[0] = m_pDoor;
 }
 
+void ABucket::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	const float fSpeed = GetVelocity().Size();
+	if (fSpeed <= 50.0f)
+	{
+		// it stopped: off the door
+		if (m_pDoor && m_fLastSpeed > 50.0f)
+		{
+			m_pDoor->SetBucket(nullptr);
+		}
+	}
+	else if (m_pDoor)
+	{
+		// moving: off the door when the player is in sight within 200
+		AHuman* pHuman = AHuman::FindHuman();
+		FCollisionQueryParams Params;
+		Params.AddIgnoredActor(this);
+		const FVector vStart = GetActorLocation();
+		FHitResult Hit;
+		if (GetWorld()->LineTraceSingleByChannel(Hit, vStart, pHuman->GetActorLocation(), ECC_Visibility, Params) &&
+			Hit.GetActor() == pHuman && (vStart - Hit.ImpactPoint).Size() < 200.0f)
+		{
+			m_pDoor->SetBucket(nullptr);
+		}
+	}
+	m_fLastSpeed = fSpeed;
+}
+
+// Into the inventory: off the door
 void ABucket::GoToInventory(AHuman* pHuman)
 {
-	Door = nullptr;
-}
-
-bool ABucket::OnApply(AActor* pActor, AFlatActor* pFlat, UPrimitiveComponent* pComponent)
-{
-	ADoor* pDoor = Cast<ADoor>(pFlat);
-	if (!pDoor || pDoor->GetDoorState() != EDoorState::DS_CLOSE || !pActor)
+	if (m_pDoor)
 	{
-		return false;
-	}
-	const bool bFront = pDoor->CheckFront(pActor->GetActorLocation());
-	if (pDoor->bFrontal ? !bFront : bFront)
-	{
-		return false;
-	}
-	SetDoor(pDoor);
-	return true;
-}
-
-void ABucket::SetDoor(ADoor* pDoor)
-{
-	Door = pDoor;
-	if (!pDoor)
-	{
-		return;
-	}
-	FTransform Delta(DoorDelta.Rotation, DoorDelta.Location);
-	if (pDoor->bFrontal)
-	{
-		Delta = Delta * FTransform(FRotator(0.0f, 180.0f, 0.0f));
-	}
-	SetActorTransform(Delta * pDoor->GetActorTransform());
-	FlatComponent->SetMode(EFlatMode::FM_Fixed);
-}
-
-void ABucket::Fall(AHuman* pHuman)
-{
-	Door = nullptr;
-	FlatComponent->SetMode(EFlatMode::FM_Free);
-	if (pHuman)
-	{
-		pHuman->OnBucketFall();
+		m_pDoor->SetBucket(nullptr);
 	}
 }
 
@@ -81,18 +69,18 @@ void ABucket::OnTransformCheck(int32 Index, bool* pResult)
 {
 	if (pResult)
 	{
-		*pResult = Door == trueDoor[Index];
+		*pResult = m_pDoor == trueDoor[Index];
 	}
 }
 
 void ABucket::OnTransformSave(int32 Index)
 {
-	trueDoor[Index] = Door;
+	trueDoor[Index] = m_pDoor;
 }
 
 void ABucket::OnTransformSet(int32 Index, bool bInstant)
 {
-	SetDoor(trueDoor[Index]);
+	m_pDoor = trueDoor[Index];
 }
 
 void ABucket::OnWriteState(FArchive& Ar)
@@ -114,6 +102,14 @@ void ABucket::OnReadState(FArchive& Ar)
 	{
 		FString Name;
 		Ar << Name;
-		trueDoor[i] = Name.Len() > 0 ? Cast<ADoor>(UFlatStatics::FindActor(Name)) : nullptr;
+		if (Name.Len() > 0)
+		{
+			trueDoor[i] = Cast<ADoor>(UFlatStatics::FindActor(Name));
+			check(trueDoor[i] != NULL);
+		}
+		else
+		{
+			trueDoor[i] = nullptr;
+		}
 	}
 }

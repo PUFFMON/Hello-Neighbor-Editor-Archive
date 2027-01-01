@@ -1,102 +1,68 @@
 #include "HelloNeighborReborn.h"
 #include "Gameplay/Objects/Cupboard.h"
+#include "Kismet/GameplayStatics.h"
 #include "Gameplay/Human/Human.h"
 #include "Gameplay/Objects/Components/ActionComponent.h"
 
 ACupboard::ACupboard()
-	: Part1DeltaCloseRotation(FRotator::ZeroRotator)
-	, Part2DeltaCloseRotation(FRotator::ZeroRotator)
-	, m_nHideState(0)
-	, m_fHideAlpha(1.0f)
+	: m_eState(EDoorState::DS_CLOSE)
 {
-	m_bHidden[0] = m_bHidden[1] = false;
-	PrimaryActorTick.bCanEverTick = true;
-	ActionComponent->OnAction.Unbind();
-	ActionComponent->OnAction.BindUObject(this, &ACupboard::OnCupboardAction);
+	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Casing"));
+	RootComponent = StaticMeshComponent;
+	ActionComponent = CreateDefaultSubobject<UActionComponent>(TEXT("ActionComponent"));
+	ActionComponent->OnAction.BindUObject(this, &ACupboard::OnAction);
 }
 
 void ACupboard::BeginPlay()
 {
 	Super::BeginPlay();
-	m_bHidden[0] = m_nHideState != 0;
-	m_bHidden[1] = m_nHideState != 0;
-	m_nHideState = 0;
-}
-
-void ACupboard::OnCupboardAction(AActor* pActor, UPrimitiveComponent* pComponent)
-{
-	AHuman* pHuman = Cast<AHuman>(pActor);
-	if (!pHuman || pHuman->GetState() != 0)
-	{
-		return;
-	}
-	FVector vTo = pHuman->GetActorLocation() - GetActorLocation();
-	vTo.Z = 0.0f;
-	vTo = vTo.GetSafeNormal();
-	const FVector vFront = FRotator(0.0f, GetActorRotation().Yaw + 90.0f, 0.0f).Vector();
-	if (FMath::Acos(FVector::DotProduct(vTo, vFront)) <= PI / 4.0f)
-	{
-		pHuman->CupboardHide(this);
-	}
 }
 
 void ACupboard::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	if (m_nHideState != 1 && m_nHideState != 2)
-	{
-		return;
-	}
-	const float fTime = FMath::Max(Part1Data.OpenTime, KINDA_SMALL_NUMBER);
-	if (m_nHideState == 1)
-	{
-		m_fHideAlpha -= DeltaSeconds / fTime;
-		if (m_fHideAlpha <= 0.0f)
-		{
-			m_fHideAlpha = 0.0f;
-			m_nHideState = 3;
-		}
-	}
-	else
-	{
-		m_fHideAlpha += DeltaSeconds / fTime;
-		if (m_fHideAlpha >= 1.0f)
-		{
-			m_fHideAlpha = 1.0f;
-			m_nHideState = 0;
-		}
-	}
-	for (int32 i = 0; i < FMath::Min(GetPartsCount(), 2); i++)
-	{
-		const FRotator& Close = i == 0 ? Part1DeltaCloseRotation : Part2DeltaCloseRotation;
-		const FRotator R = ((m_rStartRotation[i] + Close) * (1.0f - m_fHideAlpha) + (m_rStartRotation[i] + GetPartData(i)->DeltaRotation) * m_fHideAlpha).Clamp();
-		GetPart(i)->SetRelativeRotation(R);
-	}
 }
 
-EDoorState ACupboard::GetDoorState()
+void ACupboard::RefreshGameData()
 {
-	switch (m_nHideState)
+	SetDoorState(EDoorState::DS_CLOSING);
+}
+
+void ACupboard::OnAction(AActor* pActor, UPrimitiveComponent* pComponent)
+{
+	if (IsActionComponent(pComponent))
 	{
-	case 1: return EDoorState::DS_CLOSING;
-	case 2: return EDoorState::DS_OPENING;
-	case 3: return EDoorState::DS_CLOSE;
-	default: return IsOpen() ? EDoorState::DS_OPEN : (IsClosed() ? EDoorState::DS_CLOSE : EDoorState::DS_OPENING);
+		AHuman* pHuman = Cast<AHuman>(pActor);
+		if (pHuman && pHuman->m_nHideState == 0)
+		{
+			pHuman->CupboardHide(this);
+		}
+		OnEventAction(pActor, pComponent);
 	}
 }
 
 void ACupboard::SetDoorState(EDoorState State)
 {
-	if (State == EDoorState::DS_CLOSING || State == EDoorState::DS_CLOSE)
+	if (m_eState == State)
 	{
-		m_nHideState = 1;
+		return;
 	}
-	else if (m_nHideState != 0)
+	m_eState = State;
+	OnChangeDoorState(State);
+	switch (m_eState)
 	{
-		m_nHideState = 2;
+	case EDoorState::DS_CLOSING:
+		UGameplayStatics::PlaySoundAtLocation(GetWorld(), m_SoundClose.Sound, GetActorLocation());
+		break;
+	case EDoorState::DS_OPENING:
+		UGameplayStatics::PlaySoundAtLocation(GetWorld(), m_SoundOpen.Sound, GetActorLocation());
+		break;
 	}
-	else
-	{
-		Open();
-	}
+}
+
+bool ACupboard::IsActionComponent(UPrimitiveComponent* pComponent)
+{
+	bool bResult = true;
+	OnIsActionComponent(pComponent, bResult);
+	return bResult;
 }

@@ -1,3 +1,5 @@
+// Enums and structs of the HelloNeighborReborn module, from the original's reflection data (sizes in comments).
+
 #pragma once
 
 #include "HNTypes.generated.h"
@@ -68,19 +70,13 @@ enum EControlPointState
 	PS_POINT_VERIFIED,
 };
 
+UENUM(BlueprintType)
 enum class EDoorState : uint8
 {
 	DS_OPEN,
 	DS_CLOSING,
 	DS_CLOSE,
 	DS_OPENING,
-};
-
-UENUM(BlueprintType)
-enum class EMoveMode : uint8
-{
-	MM_Static,
-	MM_Dynamic,
 };
 
 UENUM(BlueprintType)
@@ -114,6 +110,14 @@ enum class EFlatType : uint8
 	FT_Physic,
 	FT_Static,
 	FT_Movable,
+};
+
+UENUM(BlueprintType)
+enum class EGlueState : uint8
+{
+	GS_DRY,
+	GS_SCALED,
+	GS_DESTROY,
 };
 
 UENUM(BlueprintType)
@@ -154,6 +158,7 @@ enum class EMantrapHost : uint8
 	MH_Sosed,
 	MH_Human,
 };
+
 
 UENUM(BlueprintType)
 enum class EMovingState : uint8
@@ -316,80 +321,94 @@ enum class EWaterReaction : uint8
 };
 
 USTRUCT(BlueprintType)
-struct FCockshotStay
+struct FCockshotStay   // size 0x8
 {
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float Time;
+	float Time;   // 0x0
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float Percent;
+	float Percent;   // 0x4
+
 };
 
 USTRUCT(BlueprintType)
-struct FCockshotMoveData
+struct FCockshotMoveData   // size 0x20
 {
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float Speed;
+	float Speed;   // 0x0
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float ShowPercent;
+	float ShowPercent;   // 0x4
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float HidePercent;
+	float HidePercent;   // 0x8
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	int32 BackNumber;
+	int32 BackNumber;   // 0xC
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	TArray<FCockshotStay> Stays;
+	TArray<FCockshotStay> Stays;   // 0x10
+
 };
 
 USTRUCT(BlueprintType)
-struct FDemoTask
+struct FDemoTask   // size 0x10
 {
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	AActor* m_pActor;
+	AActor* m_pActor;   // 0x0
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float m_fTimeTask;
+	float m_fTimeTask;   // 0x8
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	ETypeTask m_eType;
+	ETypeTask m_eType;   // 0xC
+
 };
 
+// The fear of the player (the Neighbor near in his room): what shows it and where it is at, size 0x58
 USTRUCT(BlueprintType)
 struct FFearParams
 {
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UMaterial* PostProcessMaterial;
+	UMaterial* PostProcessMaterial;   // 0x0
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float MinDistance;
+	float MinDistance;   // 0x8
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float MaxDistance;
+	float MaxDistance;   // 0xC
 
-	float m_fFear;
-	FRotator m_rShakeTarget;
-	FRotator m_rShake;
-	FRotator m_rUnused;
-	float m_fShakeTime;
-	float m_fSound;
-	ADoor* m_pSosedDoor;
-	bool m_bFear;
+	// The fear when the Neighbor is at a door of the player's room
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	float DoorFear;   // 0x10
+
+	// The fear (0..1) shown by the post process and a camera shake (to a random rotation, 0.03 seconds each), the fear
+	// the Neighbor-near sounds follow
+	float m_fFear;   // 0x14
+	FRotator m_rShakeTarget;   // 0x18
+	FRotator m_rShake;   // 0x24
+	// Never set or read
+	FRotator m_rUnused;   // 0x30
+	float m_fShakeTime;   // 0x3C
+	float m_fSound;   // 0x40
+	// The door the Neighbor is at (its Bound box)
+	ADoor* m_pSosedDoor;   // 0x48
+	// The fear is on (off during the hurl out matinee)
+	bool m_bFear;   // 0x50
 
 	FFearParams()
 		: PostProcessMaterial(nullptr)
 		, MinDistance(400.0f)
 		, MaxDistance(800.0f)
+		, DoorFear(0.3f)
 		, m_fShakeTime(-1.0f)
 		, m_fSound(0.0f)
 		, m_pSosedDoor(nullptr)
@@ -399,36 +418,36 @@ struct FFearParams
 };
 
 USTRUCT(BlueprintType)
-struct FFlatHandleData
+struct FFlatHandleData   // size 0x58
 {
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FRotator Rotation;
+	FRotator Rotation;   // 0x0
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FVector Location;
+	FVector Location;   // 0xC
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FString SosedSocket;
+	FString SosedSocket;   // 0x18
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FName HumanSocket;
+	FName HumanSocket;   // 0x28
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	bool IsTwoHands;
+	bool IsTwoHands;   // 0x30 mask 0xFF
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimSequence* AnimPickFinish;
+	UAnimSequence* AnimPickFinish;   // 0x38
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimSequence* AnimHolding;
+	UAnimSequence* AnimHolding;   // 0x40
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimSequence* AnimPrepareThrow;
+	UAnimSequence* AnimPrepareThrow;   // 0x48
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimSequence* AnimThrow;
+	UAnimSequence* AnimThrow;   // 0x50
 
 	FFlatHandleData()
 		: SosedSocket(TEXT("stool"))
@@ -443,35 +462,36 @@ struct FFlatHandleData
 };
 
 USTRUCT(BlueprintType)
-struct FHeadData
+struct FHeadData   // size 0x2C
 {
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float GreenDistance;
+	float GreenDistance;   // 0x0
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float YellowDistance;
+	float YellowDistance;   // 0x4
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float RedDistance;
+	float RedDistance;   // 0x8
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float AngleWidth;
+	float AngleWidth;   // 0xC
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float AngleHeight;
+	float AngleHeight;   // 0x10
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float LoudDistance;
+	float LoudDistance;   // 0x14
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float SilentDistance;
+	float SilentDistance;   // 0x18
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float ConcentrateTime;
+	float ConcentrateTime;   // 0x1C
 
-	FRotator Rotator;
+	// The head's rotation relative to the body (ASosed::GetHeadRotator; the head looks at ASosed::m_pHeadSeeObject)
+	FRotator Rotator;   // 0x20
 
 	FHeadData()
 		: GreenDistance(6000.0f)
@@ -488,174 +508,179 @@ struct FHeadData
 };
 
 USTRUCT(BlueprintType)
-struct FLightingData
+struct FLightingData   // size 0xB8
 {
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FRotator DirLightRotation;
+	FRotator DirLightRotation;   // 0x0
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float DirLightIntencity;
+	float DirLightIntencity;   // 0xC
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FColor DirLightColor;
+	FColor DirLightColor;   // 0x10
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float DirLightTemperature;
+	float DirLightTemperature;   // 0x14
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	bool DirLightBloom;
+	bool DirLightBloom;   // 0x18 mask 0xFF
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float SkyLightIntencity;
+	float SkyLightIntencity;   // 0x1C
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FColor SkyLightColor;
+	FColor SkyLightColor;   // 0x20
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	bool SkySphereBySunPosition;
+	bool SkySphereBySunPosition;   // 0x24 mask 0xFF
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float SkySphereSunBrightness;
+	float SkySphereSunBrightness;   // 0x28
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float SkySphereCloudSpeed;
+	float SkySphereCloudSpeed;   // 0x2C
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float SkySphereCloudOpacity;
+	float SkySphereCloudOpacity;   // 0x30
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float SkySphereStarsBrightness;
+	float SkySphereStarsBrightness;   // 0x34
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float SkySphereSunHeight;
+	float SkySphereSunHeight;   // 0x38
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float SkySphereHorizonFalloff;
+	float SkySphereHorizonFalloff;   // 0x3C
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FLinearColor SkySphereZenitColor;
+	FLinearColor SkySphereZenitColor;   // 0x40
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FLinearColor SkySphereHorizonColor;
+	FLinearColor SkySphereHorizonColor;   // 0x50
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FLinearColor SkySphereCloudColor;
+	FLinearColor SkySphereCloudColor;   // 0x60
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FLinearColor SkySphereOverallColor;
+	FLinearColor SkySphereOverallColor;   // 0x70
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float AtmoSunMultiplier;
+	float AtmoSunMultiplier;   // 0x80
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float AtmoFogMultiplier;
+	float AtmoFogMultiplier;   // 0x84
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float AtmoDensityMultiplier;
+	float AtmoDensityMultiplier;   // 0x88
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float AtmoDensityOffset;
+	float AtmoDensityOffset;   // 0x8C
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float AtmoDistanceScale;
+	float AtmoDistanceScale;   // 0x90
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float AtmoAltitudeScale;
+	float AtmoAltitudeScale;   // 0x94
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float AtmoDistanceOffset;
+	float AtmoDistanceOffset;   // 0x98
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float AtmoGroundOffset;
+	float AtmoGroundOffset;   // 0x9C
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float AtmoStartDistance;
+	float AtmoStartDistance;   // 0xA0
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float AtmoSunDiscScale;
+	float AtmoSunDiscScale;   // 0xA4
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float AtmoDefaultBrightness;
+	float AtmoDefaultBrightness;   // 0xA8
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FColor AtmoDefaultLightColor;
+	FColor AtmoDefaultLightColor;   // 0xAC
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float WindStrength;
+	float WindStrength;   // 0xB0
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float WindSpeed;
+	float WindSpeed;   // 0xB4
+
 };
 
 USTRUCT(BlueprintType)
-struct FLocrot
+struct FLocrot   // size 0x18
 {
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FVector Location;
+	FVector Location;   // 0x0
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FRotator Rotation;
+	FRotator Rotation;   // 0xC
+
 };
 
 USTRUCT(BlueprintType)
-struct FPaperDropData
+struct FPaperDropData   // size 0x10
 {
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	TSubclassOf<AChildPapep> Class;
+	TSubclassOf<AChildPapep> Class;   // 0x0
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float Speed;
+	float Speed;   // 0x8
+
 };
 
 USTRUCT(BlueprintType)
-struct FPaperTask
+struct FPaperTask   // size 0x20
 {
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FText String;
+	FText String;   // 0x0
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	bool bCompleted;
+	bool bCompleted;   // 0x18 mask 0xFF
+
 };
 
 USTRUCT(BlueprintType)
-struct FParrotAnimations
+struct FParrotAnimations   // size 0x30
 {
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* RandIdle1;
+	UAnimationAsset* RandIdle1;   // 0x0
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* RandIdle2;
+	UAnimationAsset* RandIdle2;   // 0x8
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* RandIdle3;
+	UAnimationAsset* RandIdle3;   // 0x10
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* Idle;
+	UAnimationAsset* Idle;   // 0x18
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* Croaks;
+	UAnimationAsset* Croaks;   // 0x20
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* Seen;
+	UAnimationAsset* Seen;   // 0x28
+
 };
 
 USTRUCT(BlueprintType)
-struct FPhysicsProperties
+struct FPhysicsProperties   // size 0x1
 {
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	bool bCanBeMagnetted;
+	bool bCanBeMagnetted;   // 0x0 mask 0xFF
 
 	FPhysicsProperties()
 		: bCanBeMagnetted(false)
@@ -664,480 +689,485 @@ struct FPhysicsProperties
 };
 
 USTRUCT(BlueprintType)
-struct FProtoData
+struct FProtoData   // size 0x38
 {
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	AFlatActor* SleepObject;
+	AFlatActor* SleepObject;   // 0x0
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float SleepTime;
+	float SleepTime;   // 0x8
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	ADrink* Drink;
+	ADrink* Drink;   // 0x10
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	TArray<AFlatActor*> AutoRestore;
+	TArray<AFlatActor*> AutoRestore;   // 0x18
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	AMatineeActor* HurlOut;
+	AMatineeActor* HurlOut;   // 0x28
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	ACameraActor* MatineeCamera;
+	ACameraActor* MatineeCamera;   // 0x30
+
 };
 
 USTRUCT(BlueprintType)
-struct FRoundAward
+struct FRoundAward   // size 0x10
 {
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	int32 MinScore;
+	int32 MinScore;   // 0x0
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	TSubclassOf<AFlatActor> AwardClass;
+	TSubclassOf<AFlatActor> AwardClass;   // 0x8
+
 };
 
 USTRUCT(BlueprintType)
-struct FRoundSpawn
+struct FRoundSpawn   // size 0x30
 {
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float PauseTime;
+	float PauseTime;   // 0x0
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FCockshotMoveData MoveData;
+	FCockshotMoveData MoveData;   // 0x8
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	TSubclassOf<ACockshot> CockshotClass;
+	TSubclassOf<ACockshot> CockshotClass;   // 0x28
+
 };
 
 USTRUCT(BlueprintType)
-struct FRoundData
+struct FRoundData   // size 0x10
 {
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	TArray<FRoundSpawn> Spawns;
+	TArray<FRoundSpawn> Spawns;   // 0x0
+
 };
 
 USTRUCT(BlueprintType)
-struct FRunningGarageData
+struct FRunningGarageData   // size 0x20
 {
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	APoint* GaragePoint;
+	APoint* GaragePoint;   // 0x0
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	ALogicVolume* GarageVolume;
+	ALogicVolume* GarageVolume;   // 0x8
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float GarageTime;
+	float GarageTime;   // 0x10
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	AMechanic* MechanicDoor;
+	AMechanic* MechanicDoor;   // 0x18
+
 };
 
 USTRUCT(BlueprintType)
-struct FRunningKeyData
+struct FRunningKeyData   // size 0x30
 {
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	APoint* KeysPoint;
+	APoint* KeysPoint;   // 0x0
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float KeysTime;
+	float KeysTime;   // 0x8
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	ALogicVolume* KeysVolume;
+	ALogicVolume* KeysVolume;   // 0x10
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	TArray<ALockpick*> KeysGroup;
+	TArray<ALockpick*> KeysGroup;   // 0x18
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	ADoor* Door;
+	ADoor* Door;   // 0x28
+
 };
 
 USTRUCT(BlueprintType)
-struct FRunningData
+struct FRunningData   // size 0x90
 {
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	ALogicVolume* ActivateVolume;
+	ALogicVolume* ActivateVolume;   // 0x0
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	APoint* StartPoint;
+	APoint* StartPoint;   // 0x8
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	TArray<FRunningKeyData> KeysData;
+	TArray<FRunningKeyData> KeysData;   // 0x10
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	TArray<FRunningGarageData> GaragesData;
+	TArray<FRunningGarageData> GaragesData;   // 0x20
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	TSubclassOf<AFlashlight> FlashlightClass;
+	TSubclassOf<AFlashlight> FlashlightClass;   // 0x30
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	APoint* BedPoint;
+	APoint* BedPoint;   // 0x38
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	ALogicVolume* BedVolume;
+	ALogicVolume* BedVolume;   // 0x40
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float BedTime;
+	float BedTime;   // 0x48
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	ABed* Bed;
+	ABed* Bed;   // 0x50
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	APoint* EndPoint;
+	APoint* EndPoint;   // 0x58
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	APoint* PlayerStartPoint;
+	APoint* PlayerStartPoint;   // 0x60
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	USoundCue* Music;
+	USoundCue* Music;   // 0x68
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	ADoor* Exit;
+	ADoor* Exit;   // 0x70
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UTexture2D* FinalTexture;
+	UTexture2D* FinalTexture;   // 0x78
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	AMatineeActor* StartMatinee;
+	AMatineeActor* StartMatinee;   // 0x80
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	ACameraActor* MatineeCamera;
+	ACameraActor* MatineeCamera;   // 0x88
+
 };
 
 USTRUCT(BlueprintType)
-struct FScenario1Data
+struct FScenario1Data   // size 0xC0
 {
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	AMatineeActor* Matine1;
+	AMatineeActor* Matine1;   // 0x0
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	AMatineeActor* Matine2;
+	AMatineeActor* Matine2;   // 0x8
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	AMatineeActor* Matine3;
+	AMatineeActor* Matine3;   // 0x10
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	AMatineeActor* Matine4;
+	AMatineeActor* Matine4;   // 0x18
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	AMatineeActor* Matine5;
+	AMatineeActor* Matine5;   // 0x20
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	AMatineeActor* Matine6;
+	AMatineeActor* Matine6;   // 0x28
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	ACameraActor* MatineCamera;
+	ACameraActor* MatineCamera;   // 0x30
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	ALabel* LabelCar;
+	ALabel* LabelCar;   // 0x38
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	ALabel* LabelStone;
+	ALabel* LabelStone;   // 0x40
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	ALabel* LabelRaven;
+	ALabel* LabelRaven;   // 0x48
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	ALabel* LabelLock;
+	ALabel* LabelLock;   // 0x50
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	ALabel* LabelNail;
+	ALabel* LabelNail;   // 0x58
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	AVolume* VolumeStone;
+	AVolume* VolumeStone;   // 0x60
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	AVolume* VolumeHouse;
+	AVolume* VolumeHouse;   // 0x68
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	ATasksPaper* TasksPaper;
+	ATasksPaper* TasksPaper;   // 0x70
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	AFlatActor* Stone;
+	AFlatActor* Stone;   // 0x78
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	ARaven* Raven;
+	ARaven* Raven;   // 0x80
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	ALockpick* Key;
+	ALockpick* Key;   // 0x88
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	ALock* Lock;
+	ALock* Lock;   // 0x90
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	ANailpuller* Crowbar;
+	ANailpuller* Crowbar;   // 0x98
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	ANail* Nail;
+	ANail* Nail;   // 0xA0
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	ADoor* Door;
+	ADoor* Door;   // 0xA8
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	TArray<AFlatActor*> MoveThings;
+	TArray<AFlatActor*> MoveThings;   // 0xB0
+
 };
 
 USTRUCT(BlueprintType)
-struct FScenario2Data
+struct FScenario2Data   // size 0xA0
 {
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	AMatineeActor* Matine1;
+	AMatineeActor* Matine1;   // 0x0
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	AMatineeActor* Matine2;
+	AMatineeActor* Matine2;   // 0x8
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	AMatineeActor* Matine2Part2;
+	AMatineeActor* Matine2Part2;   // 0x10
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	AMatineeActor* Matine3;
+	AMatineeActor* Matine3;   // 0x18
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	AMatineeActor* MatineTease;
+	AMatineeActor* MatineTease;   // 0x20
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	AMatineeActor* MatineCupboard;
+	AMatineeActor* MatineCupboard;   // 0x28
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	AMatineeActor* MatineEye;
+	AMatineeActor* MatineEye;   // 0x30
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	ACameraActor* MatineCamera;
+	ACameraActor* MatineCamera;   // 0x38
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	TArray<AFlatActor*> HideObjects;
+	TArray<AFlatActor*> HideObjects;   // 0x40
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	ADoor* CupboardDoor;
+	ADoor* CupboardDoor;   // 0x50
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	AVolume* VolumeEye;
+	AVolume* VolumeEye;   // 0x58
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	AVolume* VolumeAttack;
+	AVolume* VolumeAttack;   // 0x60
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	AVolume* VolumeWalking;
+	AVolume* VolumeWalking;   // 0x68
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	ACupboard* Cupboard;
+	ACupboard* Cupboard;   // 0x70
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	APoint* PreCupboardPoint;
+	APoint* PreCupboardPoint;   // 0x78
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	APoint* CheckPoint;
+	APoint* CheckPoint;   // 0x80
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	APoint* ExitPoint;
+	APoint* ExitPoint;   // 0x88
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	ALabel* LabelRun;
+	ALabel* LabelRun;   // 0x90
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	AMatineeActor* MatineeHurlOut;
+	AMatineeActor* MatineeHurlOut;   // 0x98
+
 };
 
 USTRUCT(BlueprintType)
-struct FSosedAnimations
+struct FSosedAnimations   // size 0xC8
 {
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	TSubclassOf<UAnimInstance> BaseBlueprintClass;
+	TSubclassOf<UAnimInstance> BaseBlueprintClass;   // 0x0
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* OpenDoor;
+	UAnimationAsset* OpenDoor;   // 0x8
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* CloseDoor;
+	UAnimationAsset* PushActor;   // 0x10
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* JumpStart;
+	UAnimationAsset* JumpStart;   // 0x18
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* JumpLoop;
+	UAnimationAsset* JumpLoop;   // 0x20
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* JumpEnd;
+	UAnimationAsset* JumpEnd;   // 0x28
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* Choke;
+	UAnimationAsset* Choke;   // 0x30
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* Training1;
+	UAnimationAsset* Training1;   // 0x38
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* Training2;
+	UAnimationAsset* Training2;   // 0x40
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* PourFlowers;
+	UAnimationAsset* PourFlowers;   // 0x48
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* FloorAction;
+	UAnimationAsset* FloorAction;   // 0x50
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* FloorMove;
+	UAnimationAsset* FloorMove;   // 0x58
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* FloorStart;
+	UAnimationAsset* FloorStart;   // 0x60
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* OpenDoubleDoor;
+	UAnimationAsset* OpenDoubleDoor;   // 0x68
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* BedLookStart;
+	UAnimationAsset* BedLookStart;   // 0x70
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* BedLookTake;
+	UAnimationAsset* BedLookTake;   // 0x78
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* BedLook;
+	UAnimationAsset* BedLook;   // 0x80
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* KnockDoor;
+	UAnimationAsset* KnockDoor;   // 0x88
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* SlipAndFall;
+	UAnimationAsset* SlipAndFall;   // 0x90
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* Slipping;
+	UAnimationAsset* Slipping;   // 0x98
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* LookAround;
+	UAnimationAsset* LookAround;   // 0xA0
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* CountTime;
+	UAnimationAsset* CountTime;   // 0xA8
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* DrinkStart;
+	UAnimationAsset* WindowCheck;   // 0xB0
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* DrinkLoop;
+	UAnimationAsset* Afraid;   // 0xB8
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* DrinkEnd;
+	UAnimationAsset* FinalUnderBed;   // 0xC0
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* WindowCheck;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* Afraid;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UAnimationAsset* FinalUnderBed;
 };
 
 USTRUCT(BlueprintType)
-struct FSosedPoint
+struct FSosedPoint   // size 0x20
 {
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float DeltaRotationYaw;
+	float DeltaRotationYaw;   // 0x0
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FVector DeltaLocation;
+	FVector DeltaLocation;   // 0x4
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FString AnimName;
+	FString AnimName;   // 0x10
+
 };
 
 USTRUCT(BlueprintType)
-struct FSosedSounds
+struct FSosedSounds   // size 0x28
 {
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	USoundCue* Toilet;
+	USoundCue* Toilet;   // 0x0
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	USoundCue* Sleep;
+	USoundCue* Sleep;   // 0x8
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	USoundCue* Drink;
+	USoundCue* Drink;   // 0x10
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	USoundCue* SwearSound;
+	USoundCue* SwearSound;   // 0x18
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	USoundCue* StepSound;
+	USoundCue* StepSound;   // 0x20
+
 };
 
 USTRUCT(BlueprintType)
-struct FSosedTraps
+struct FSosedTraps   // size 0x40
 {
 	GENERATED_BODY()
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly)
-	TSubclassOf<AMantrap> MantrapClass;
+	TSubclassOf<AMantrap> MantrapClass;   // 0x0
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly)
-	TSubclassOf<ABanana> BananaClass;
+	TSubclassOf<ABanana> BananaClass;   // 0x8
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly)
-	TSubclassOf<ACamera> CameraClass;
+	TSubclassOf<ACamera> CameraClass;   // 0x10
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly)
-	TSubclassOf<ABucket> BucketClass;
+	TSubclassOf<ABucket> BucketClass;   // 0x18
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly)
-	TSubclassOf<AChair> ChairClass;
+	TSubclassOf<AChair> ChairClass;   // 0x20
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly)
-	TArray<TSubclassOf<AFlatActor>> BarricadeClasses;
+	TArray<TSubclassOf<AFlatActor>> BarricadeClasses;   // 0x28
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly)
-	TSubclassOf<ATomato> TomatoClass;
+	TSubclassOf<ATomato> TomatoClass;   // 0x38
+
 };
 
 USTRUCT(BlueprintType)
-struct FSound
+struct FSound   // size 0x10
 {
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	ESoundCategory Category;
+	ESoundCategory Category;   // 0x0
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	USoundCue* Sound;
+	USoundCue* Sound;   // 0x8
+
 };
 
 USTRUCT(BlueprintType)
-struct FStandPart
+struct FStandPart   // size 0x40
 {
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FVector DeltaLocation;
+	FVector DeltaLocation;   // 0x0
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FRotator DeltaRotation;
+	FRotator DeltaRotation;   // 0xC
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	float OpenTime;
+	float OpenTime;   // 0x18
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FSound OpenSound;
+	FSound OpenSound;   // 0x20
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FSound CloseSound;
+	FSound CloseSound;   // 0x30
 
 	FStandPart()
 		: OpenTime(0.5f)
@@ -1146,36 +1176,46 @@ struct FStandPart
 };
 
 USTRUCT(BlueprintType)
-struct FSwapMaterial
+struct FSwapMaterial   // size 0x10
 {
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	int32 Index;
+	int32 index;   // 0x0
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	UMaterialInterface* Material;
+	UMaterialInterface* Material;   // 0x8
+
 };
 
+// A change the Neighbor sees (AFlatActor::ScanNoise, ALocationPoint::ScanNoise), size 0x28
+USTRUCT()
 struct FScanResult
 {
-	float m_fLoudness;
-	FVector m_vLocation;
+	GENERATED_BODY()
+
+	float m_fLoudness;   // 0x0
+	FVector m_vLocation;   // 0x4
 
 	UPROPERTY()
-	AFlatActor* m_pObject;
+	AFlatActor* m_pObject;   // 0x10
 
-	int32 m_nType;
-	FVector m_vObjectLocation;
+	// 1 a door, 5 a video camera, 6 a trap, 7 a TV, a switcher or a radio, 8 a footprint, 9 a flashlight, 0 the others
+	int32 m_nType;   // 0x18
+	// Where the object was when seen
+	FVector m_vObjectLocation;   // 0x1C
 
 	FScanResult();
+	// Where the change is: its location, else the object's
 	FVector GetLocation() const;
 };
 
+// What the Neighbor goes on to do about a change he saw (ASosed::m_ScanTasks), size 0x30
 struct FScanTask : public FScanResult
 {
-	int32 m_nStage;
-	bool m_bResetPoints;
+	// 0 go and check it, 1 look around there, 2 check the door
+	int32 m_nStage;   // 0x28
+	bool m_bResetPoints;   // 0x2C
 
 	explicit FScanTask(const FScanResult& Result)
 		: FScanResult(Result)

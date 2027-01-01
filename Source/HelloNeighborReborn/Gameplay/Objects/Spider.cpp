@@ -70,6 +70,7 @@ void ASpider::Tick(float DeltaSeconds)
 	{
 		if (m_pStand)
 		{
+			// its part (or any part) opened: it jumps at the player when he is near
 			bool bOpen = false;
 			if (m_nPart >= 0 && (m_pStand->m_eStates[m_nPart] == SPS_OPENING || m_pStand->m_eStates[m_nPart] == SPS_OPEN))
 			{
@@ -110,7 +111,8 @@ void ASpider::Tick(float DeltaSeconds)
 		}
 		else
 		{
-			FVector Direction = m_pHuman->GetCameraRotation().Vector();
+			// on the player's face: it falls off
+			FVector Direction = m_pHuman->Controller->GetControlRotation().Vector();
 			float fRadius = m_pHuman->GetCapsuleComponent()->GetScaledCapsuleRadius();
 			SetActorLocation(m_pHuman->Camera->GetComponentLocation() + Direction * fRadius * 1.2f);
 			m_nState = 1;

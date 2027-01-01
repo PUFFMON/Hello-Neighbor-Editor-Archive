@@ -1,7 +1,6 @@
 #include "HelloNeighborReborn.h"
 #include "Framework/GuiElements.h"
 #include "GameFramework/GameUserSettings.h"
-#include "GenericPlatform/GenericApplication.h"
 #include "Scalability.h"
 #include "DynamicRHI.h"
 #include "HelloNeighborRebornGameMode.h"
@@ -30,13 +29,13 @@ FGuiText::FGuiText()
 {
 }
 
+// AHUD::DrawText centers the text on the screen center plus the position
 void FGuiText::OnDraw(AHUD* HUD)
 {
 	FLinearColor DrawColor = Color;
 	DrawColor.A = pParent ? pParent->fOpacity * fOpacity : fOpacity;
 	const FLinearColor TextColor = DrawColor.ToFColor(true);
-	const FVector2D vTopLeft = GetAbsolute() + GetMin();
-	HUD->DrawText(strText, TextColor, vTopLeft.X, vTopLeft.Y, pFont, 1.0f, false);
+	HUD->DrawText(strText, TextColor, GetAbsoluteX() - UFlatStatics::ScreenSizeX() * 0.5f, GetAbsoluteY() - UFlatStatics::ScreenSizeY() * 0.5f, pFont, 1.0f, false);
 }
 
 FVector2D FGuiText::OnGetMin() const
@@ -156,85 +155,17 @@ void FGuiButton::OnDraw(AHUD* HUD)
 {
 	if (!pNormalTexture || !pPressedTexture)
 	{
-		const bool bStyled = !vPad.IsZero() || fMinWidth > 0.0f;
-		const float fAlpha = pParent ? pParent->fOpacity * fOpacity : fOpacity;
-		if (!bStyled)
-		{
-			const FVector2D vMin = pText->GetAbsolute() + pText->GetMin();
-			FLinearColor DrawColor = nState == 1 ? PressedColor : NormalColor;
-			DrawColor.A = fAlpha;
-			const FVector2D vRect = pText->GetSize();
-			HUD->DrawRect(DrawColor, vMin.X, vMin.Y, vRect.X, vRect.Y);
-			return;
-		}
-		bool bHover = false;
-		float fMouseX, fMouseY;
-		if (HUD->PlayerOwner && HUD->PlayerOwner->GetMousePosition(fMouseX, fMouseY))
-		{
-			bHover = IsCursorOver(FVector2D(fMouseX, fMouseY));
-		}
-		const FVector2D vMin = GetAbsolute() + GetMin();
-		const FVector2D vRect = GetSize();
-		FLinearColor DrawColor = nState == 1 ? PressedColor : (bHover && HoverColor.A > 0.0f ? HoverColor : NormalColor);
-		DrawColor.A *= fAlpha;
+		const FVector2D vMin = pText->GetAbsolute() + pText->GetMin();
+		FLinearColor DrawColor = nState == 1 ? PressedColor : NormalColor;
+		DrawColor.A = pParent ? pParent->fOpacity * fOpacity : fOpacity;
+		const FVector2D vRect = pText->GetSize();
 		HUD->DrawRect(DrawColor, vMin.X, vMin.Y, vRect.X, vRect.Y);
-		if ((bHover || nState == 1) && AccentColor.A > 0.0f)
-		{
-			FLinearColor Bar = AccentColor;
-			Bar.A *= fAlpha;
-			HUD->DrawRect(Bar, vMin.X, vMin.Y, 4.0f, vRect.Y);
-		}
-		pText->Color = bHover || nState == 1 ? FColor::White : FColor(205, 205, 210);
 	}
 }
 
-FVector2D FGuiButton::OnGetMin() const
-{
-	if (vPad.IsZero() && fMinWidth <= 0.0f)
-	{
-		return FGuiNode::OnGetMin();
-	}
-	const FVector2D vCenter = pImage->vPosition + pText->vPosition;
-	const FVector2D vHalf = pText->CalcStringSize() * 0.5f;
-	return vCenter - FVector2D(FMath::Max(vHalf.X + vPad.X, fMinWidth * 0.5f), vHalf.Y + vPad.Y);
-}
-
-FVector2D FGuiButton::OnGetMax() const
-{
-	if (vPad.IsZero() && fMinWidth <= 0.0f)
-	{
-		return FGuiNode::OnGetMax();
-	}
-	const FVector2D vCenter = pImage->vPosition + pText->vPosition;
-	const FVector2D vHalf = pText->CalcStringSize() * 0.5f;
-	return vCenter + FVector2D(FMath::Max(vHalf.X + vPad.X, fMinWidth * 0.5f), vHalf.Y + vPad.Y);
-}
-
-void FGuiButton::SetMenuStyle(float MinWidth)
-{
-	vPad = FVector2D(24.0f, 9.0f);
-	fMinWidth = MinWidth;
-	fOpacity = 1.0f;
-	NormalColor = HNMenuStyle::Button;
-	HoverColor = HNMenuStyle::Hover;
-	PressedColor = HNMenuStyle::Pressed;
-	AccentColor = HNMenuStyle::Accent;
-}
-
-void HNMenuStyle::DrawWindow(AHUD* HUD, const FVector2D& Min, const FVector2D& Size, const FString& Title, UFont* TitleFont)
-{
-	HUD->DrawRect(Edge, Min.X - 1.0f, Min.Y - 1.0f, Size.X + 2.0f, Size.Y + 2.0f);
-	HUD->DrawRect(Panel, Min.X, Min.Y, Size.X, Size.Y);
-	HUD->DrawRect(Accent, Min.X, Min.Y, Size.X, 3.0f);
-	if (Title.Len() > 0)
-	{
-		float fWidth = 0.0f, fHeight = 0.0f;
-		HUD->GetTextSize(Title, fWidth, fHeight, TitleFont, 1.0f);
-		HUD->DrawText(Title, FLinearColor(0.93f, 0.93f, 0.95f, 1.0f), Min.X + (Size.X - fWidth) * 0.5f, Min.Y - fHeight - 14.0f, TitleFont, 1.0f, false);
-		HUD->DrawRect(Accent, Min.X + Size.X * 0.5f - 30.0f, Min.Y - 10.0f, 60.0f, 2.0f);
-	}
-}
-
+// The left mouse button's events of this tick (AGestMgr): pressed over the button: pressed (the events used up);
+// pressed: released over it: clicked, released elsewhere or held outside: normal again (the events used up); clicked:
+// normal again
 void FGuiButton::OnTick(float DeltaTime)
 {
 	if (nState == 0)
@@ -290,18 +221,22 @@ FGuiInventory::FGuiInventory()
 		switch (i)
 		{
 		case 0:
+			// top
 			pSlots[0]->vPosition.X = pBackground->GetMinX() * 0.5f + pBackground->GetMaxX() * 0.5f;
 			pSlots[0]->vPosition.Y = pBackground->GetMinY() + 40.0f;
 			break;
 		case 1:
+			// left
 			pSlots[1]->vPosition.Y = pBackground->GetMinY() * 0.5f + pBackground->GetMaxY() * 0.5f;
 			pSlots[1]->vPosition.X = pBackground->GetMinX() + 40.0f;
 			break;
 		case 2:
+			// right
 			pSlots[2]->vPosition.Y = pBackground->GetMinY() * 0.5f + pBackground->GetMaxY() * 0.5f;
 			pSlots[2]->vPosition.X = pBackground->GetMaxX() - 40.0f;
 			break;
 		default:
+			// bottom
 			pSlots[i]->vPosition.X = pBackground->GetMinX() * 0.5f + pBackground->GetMaxX() * 0.5f;
 			pSlots[i]->vPosition.Y = pBackground->GetMaxY() - 40.0f;
 			break;
@@ -347,6 +282,7 @@ void FGuiInventory::OnTick(float DeltaTime)
 			nSelectState = 2;
 		}
 	}
+	// the icons follow the inventory when it changed
 	if (Items.Num() == pInventoryComponent->items.Num())
 	{
 		bool bChanged = false;
@@ -374,6 +310,7 @@ void FGuiInventory::OnTick(float DeltaTime)
 		else
 		{
 			pIcons[i]->SetTexture(pInventoryComponent->items[i]->FlatComponent->ItemIcon);
+			// the icon is centered on its slot
 			pIcons[i]->vPosition = -pIcons[i]->GetCenter();
 		}
 	}
@@ -394,6 +331,7 @@ FGuiMap::FGuiMap()
 	pFloor2->SetTexture(Cast<UTexture>(pTexture));
 	pFloor2->FixBounds();
 	pFloor2->SetScale(0.3f);
+	// placed by the first floor's bounds
 	pFloor2->vPosition = FVector2D(-(pFloor1->GetMinX() * pFloor2->vScale.X), -(pFloor1->GetMinY() * pFloor2->vScale.Y));
 	pFloor2->bVisible = false;
 	pHuman = NULL;
@@ -416,6 +354,7 @@ FGuiMap::~FGuiMap()
 {
 }
 
+// The house is 2948 wide on the floor maps, its corner at (2416, 4088)
 void FGuiMap::OnTick(float DeltaTime)
 {
 	if (!pHuman)
@@ -494,6 +433,8 @@ void FGuiWindow::OnTick(float DeltaTime)
 {
 }
 
+// 700 x 500 in the middle of the screen, more opaque as the pause menu; the buttons one under the other with the same
+// space between them
 FGuiWindowMain::FGuiWindowMain(UFont* NormalFont, UFont* SmallFont, bool Pause)
 	: FGuiWindow(false)
 	, bPause(Pause)
@@ -515,8 +456,10 @@ FGuiWindowMain::FGuiWindowMain(UFont* NormalFont, UFont* SmallFont, bool Pause)
 	{
 		Buttons[i] = new FGuiButton();
 		Buttons[i]->pText->pFont = pNormalFont;
+		Buttons[i]->PressedColor = FColor(96, 96, 96);
+		Buttons[i]->NormalColor = FColor(128, 128, 128);
 		Buttons[i]->pText->Color = FColor::White;
-		Buttons[i]->SetMenuStyle(340.0f);
+		Buttons[i]->fOpacity = 0.5f;
 	}
 	int32 nButton = 0;
 	if (bPause)
@@ -567,9 +510,15 @@ FGuiWindowMain::~FGuiWindowMain()
 
 void FGuiWindowMain::OnDraw(AHUD* HUD)
 {
-	HNMenuStyle::DrawWindow(HUD, GetMin() + GetAbsolute(), GetSize(), bPause ? TEXT("PAUSED") : TEXT("MAIN MENU"), pNormalFont);
+	const uint8 nColor = bPause ? 0 : 16;
+	const FLinearColor DrawColor = FColor(nColor, nColor, nColor, (uint8)(fOpacity * 255.0f));
+	const FVector2D vRect = GetSize();
+	const FVector2D vMin = GetMin() + GetAbsolute();
+	HUD->DrawRect(DrawColor, vMin.X, vMin.Y, vRect.X, vRect.Y);
 }
 
+// A clicked button: New Game / Load hide the window, the level opens the next tick (a new game deletes the saved game
+// first); Exit quits; Settings opens the settings window on top; Resume closes the window
 void FGuiWindowMain::OnTick(float DeltaTime)
 {
 	if (nAction == 1)
@@ -611,6 +560,7 @@ void FGuiWindowMain::OnTick(float DeltaTime)
 	}
 }
 
+// Like the main window: the note at the top, the buttons (quality, resolution, fullscreen, back) under it
 FGuiWindowSettings::FGuiWindowSettings(UFont* NormalFont, UFont* SmallFont, bool Pause)
 	: FGuiWindow(false)
 	, bPause(Pause)
@@ -631,8 +581,10 @@ FGuiWindowSettings::FGuiWindowSettings(UFont* NormalFont, UFont* SmallFont, bool
 	{
 		Buttons[i] = new FGuiButton();
 		Buttons[i]->pText->pFont = NormalFont;
+		Buttons[i]->PressedColor = FColor(96, 96, 96);
+		Buttons[i]->NormalColor = FColor(128, 128, 128);
 		Buttons[i]->pText->Color = FColor::White;
-		Buttons[i]->SetMenuStyle(420.0f);
+		Buttons[i]->fOpacity = 0.5f;
 	}
 	pQuality = Buttons[0];
 	pResolution = Buttons[1];
@@ -667,9 +619,18 @@ FGuiWindowSettings::~FGuiWindowSettings()
 
 void FGuiWindowSettings::OnDraw(AHUD* HUD)
 {
-	HNMenuStyle::DrawWindow(HUD, GetMin() + GetAbsolute(), GetSize(), TEXT("SETTINGS"), pBack ? pBack->pText->pFont : nullptr);
+	const uint8 nColor = bPause ? 0 : 16;
+	const FLinearColor DrawColor = FColor(nColor, nColor, nColor, (uint8)(fOpacity * 255.0f));
+	const FVector2D vRect = GetSize();
+	const FVector2D vMin = GetMin() + GetAbsolute();
+	HUD->DrawRect(DrawColor, vMin.X, vMin.Y, vRect.X, vRect.Y);
 }
 
+// A clicked button:
+//   Resolution: the next resolution of the display (at least 800 x 600) above the current one, else the smallest one
+//   Fullscreen: on or off
+//   Quality: the next single quality level (low, medium, high, epic, low...)
+//   Back: the quality levels saved and applied, the settings saved; the window closed
 void FGuiWindowSettings::OnTick(float DeltaTime)
 {
 	if (pResolution->nState == 2)
@@ -708,15 +669,7 @@ void FGuiWindowSettings::OnTick(float DeltaTime)
 	}
 	else if (pFullscreen->nState == 2)
 	{
-		{
-			UGameUserSettings* pSettings = GEngine->GetGameUserSettings();
-			FDisplayMetrics Metrics;
-			FDisplayMetrics::GetDisplayMetrics(Metrics);
-			const bool bToFullscreen = pSettings->GetFullscreenMode() != EWindowMode::Fullscreen;
-			pSettings->SetFullscreenMode(bToFullscreen ? EWindowMode::Fullscreen : EWindowMode::Windowed);
-			pSettings->SetScreenResolution(bToFullscreen ? FIntPoint(Metrics.PrimaryDisplayWidth, Metrics.PrimaryDisplayHeight) : FIntPoint((Metrics.PrimaryDisplayWidth * 4) / 5, (Metrics.PrimaryDisplayHeight * 4) / 5));
-			pSettings->ApplySettings(false);
-		}
+		GEngine->GetGameUserSettings()->SetFullscreenMode(GEngine->GetGameUserSettings()->GetFullscreenMode() == EWindowMode::Fullscreen ? EWindowMode::Windowed : EWindowMode::Fullscreen);
 		UpdateButtons();
 	}
 	else if (pQuality->nState == 2)
@@ -734,11 +687,11 @@ void FGuiWindowSettings::OnTick(float DeltaTime)
 		Scalability::SaveState(GGameUserSettingsIni);
 		Scalability::SetQualityLevels(GEngine->GetGameUserSettings()->ScalabilityQuality);
 		GEngine->GetGameUserSettings()->SaveSettings();
-		GEngine->GetGameUserSettings()->ApplySettings(false);
 		nState = 1;
 	}
 }
 
+// The quality shown is the texture quality
 void FGuiWindowSettings::UpdateButtons()
 {
 	pResolution->pText->SetText(TEXT("Resolution: ") + FString::FromInt(GEngine->GetGameUserSettings()->GetScreenResolution().X) + TEXT("x") + FString::FromInt(GEngine->GetGameUserSettings()->GetScreenResolution().Y));
@@ -803,14 +756,12 @@ void FGuiPanel::Draw(AHUD* HUD)
 	}
 }
 
+// The closed windows are deleted from the lowest (original bug: with two of them closed in the same tick the second
+// index is off by one)
 void FGuiPanel::Tick(float DeltaTime)
 {
 	TArray<int32> Closed;
 	const int32 nTop = Windows.Num() - 1;
-	for (FGuiWindow* pWindow : Windows)
-	{
-		pWindow->vPosition = UFlatStatics::ScreenCenter() - pWindow->GetCenter();
-	}
 	for (int32 i = nTop; i >= 0; i--)
 	{
 		if (Windows[i]->nState == 1)

@@ -49,6 +49,7 @@ void APortalWall::Tick(float DeltaSeconds)
 		return;
 	}
 
+	// the camera behind ToWall renders while the player is near one of the walls
 	if (FVector::Dist(GetRootComponent()->Bounds.GetBox().GetCenter(), m_pHuman->GetActorLocation()) < 300.0f ||
 		FVector::Dist(ToWall->GetRootComponent()->Bounds.GetBox().GetCenter(), m_pHuman->GetActorLocation()) < 300.0f)
 	{
@@ -66,6 +67,7 @@ void APortalWall::Tick(float DeltaSeconds)
 		Camera = nullptr;
 	}
 
+	// the player touching the wall comes out at ToWall
 	FVector Location = m_pHuman->GetActorLocation();
 	FBox Box = GetRootComponent()->Bounds.GetBox();
 	FVector Point;

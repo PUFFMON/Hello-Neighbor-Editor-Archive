@@ -3,17 +3,15 @@
 #include "Kismet/GameplayStatics.h"
 #include "Gameplay/Objects/Chair.h"
 #include "Gameplay/Objects/Door.h"
+#include "Gameplay/Sosed/Behaviors/BehPushActor.h"
 #include "Gameplay/Sosed/Behaviors/Base/BehAnim.h"
 #include "Gameplay/Sosed/Behaviors/Base/BehMoveDir.h"
-#include "Animation/AnimSingleNodeInstance.h"
 
 UBehDoor::UBehDoor()
 	: m_pDoor(NULL)
 	, m_nTries(0)
 	, m_fTime(0.0f)
 	, m_nKnocks(0)
-	, m_bDoorActionApplied(false)
-	, m_pDoorAnimation(nullptr)
 {
 	m_strName = TEXT("BehDoor");
 }
@@ -25,11 +23,7 @@ bool UBehDoor::IsStoppable()
 
 void UBehDoor::OnStart()
 {
-	if (!IsValid(m_pDoor) || !m_pDoor->CanNeighborUse())
-	{
-		m_eExitCode = FAILED_CODE;
-		return;
-	}
+	m_pSosed->RotateTo(m_pDoor->GetActorLocation());
 	const FVector vLeft = m_pDoor->GetLeftPoint();
 	const FVector vRight = m_pDoor->GetRightPoint();
 	if ((m_pSosed->GetActorLocation() - vLeft).Size2D() <= (m_pSosed->GetActorLocation() - vRight).Size2D())
@@ -42,49 +36,26 @@ void UBehDoor::OnStart()
 		m_vNear = vRight;
 		m_vFar = vLeft;
 	}
-	Begin();
-}
-
-void UBehDoor::Begin()
-{
-	const FVector vLocation = m_pSosed->GetActorLocation();
-	if ((vLocation - m_vNear).Size2D() > 60.0f)
+	const bool bFront = m_pDoor->CheckFront(m_pSosed->GetActorLocation());
+	if (!m_pDoor->GetBlockChair())
 	{
-		UBehMoveDir* pMove = CreateBehavior<UBehMoveDir>(this);
-		pMove->m_vLocation = m_vNear;
-		pMove->m_fYaw = 360.0f;
-		m_nState = 49;
-		return;
+		StartOpen();
 	}
-	m_pSosed->RotateTo((m_vNear + m_vFar) * 0.5f);
-	m_bDoorActionApplied = false;
-	if (m_pDoor->GetBlockChair() && !m_pDoor->CheckFront(vLocation))
+	else if (!bFront)
 	{
-		const FVector vDir = (vLocation - m_vNear).GetSafeNormal();
-		const float fRadius = m_pSosed->GetCapsuleComponent()->GetScaledCapsuleRadius();
-		m_pSosed->SetActorLocation(m_vNear + vDir * fRadius * 1.5f);
+		// the chair on the other side: he knocks
 		UBehAnim* pAnim = CreateBehavior<UBehAnim>(this);
-		pAnim->m_pAnimation = m_pSosed->Animations.KnockDoor;
+		pAnim->m_pAnimation = m_pDoor->m_pAnimKnock;
 		pAnim->m_nCount = 1;
 		pAnim->m_bRestore = false;
-		m_nState = 47;
-		UGameplayStatics::PlaySoundAtLocation(GetWorld(), m_pDoor->CantOpenSound.Sound, m_pDoor->GetActorLocation());
-		return;
+		m_nState = 51;
+		UGameplayStatics::PlaySoundAtLocation(GetWorld(), m_pDoor->m_SoundDontOpen.Sound, m_pDoor->GetActorLocation());
 	}
-	if (m_pDoor->GetDoorState() == EDoorState::DS_OPEN || m_pDoor->GetDoorState() == EDoorState::DS_OPENING)
+	else
 	{
-		WalkThrough();
-		return;
+		CreateBehavior<UBehPushActor>(this)->m_pObject = m_pDoor->GetBlockChair();
+		m_nState = 31;
 	}
-	UBehAnim* pAnim = CreateBehavior<UBehAnim>(this);
-	pAnim->m_pAnimation = m_pSosed->Animations.OpenDoor;
-	pAnim->m_nCount = 1;
-	pAnim->m_bRestore = true;
-	pAnim->m_bTickParent = true;
-	m_pDoorAnimation = pAnim->m_pAnimation;
-	m_nTries++;
-	m_nState = 15;
-	m_fTime = 0.0f;
 }
 
 void UBehDoor::OnDestroy()
@@ -92,17 +63,45 @@ void UBehDoor::OnDestroy()
 	m_pSosed->ResetAnimation();
 }
 
-void UBehDoor::StartClose()
+void UBehDoor::StartOpen()
 {
-	m_pSosed->RotateTo((m_vNear + m_vFar) * 0.5f);
-	m_bDoorActionApplied = false;
+	m_pSosed->RotateTo(m_pDoor->GetActorLocation());
+	if ((m_pSosed->GetActorLocation() - m_vNear).Size2D() > 10.0f)
+	{
+		UBehMoveDir* pMove = CreateBehavior<UBehMoveDir>(this);
+		pMove->m_vLocation = m_vNear;
+		pMove->m_fYaw = 360.0f;
+		m_nState = 49;
+		return;
+	}
+	const bool bFront = m_pDoor->CheckFront(m_pSosed->GetActorLocation());
 	UBehAnim* pAnim = CreateBehavior<UBehAnim>(this);
-	pAnim->m_pAnimation = m_pSosed->Animations.CloseDoor;
+	pAnim->m_pAnimation = bFront ? m_pDoor->m_pAnimFrontOpen : m_pDoor->m_pAnimBackOpen;
 	pAnim->m_nCount = 1;
 	pAnim->m_bRestore = true;
-	pAnim->m_bTickParent = true;
-	m_pDoorAnimation = pAnim->m_pAnimation;
-	m_nState = 16;
+	m_nTries++;
+	m_nState = 18;
+	m_fTime = 0.0f;
+}
+
+void UBehDoor::StartClose()
+{
+	m_pSosed->RotateTo(m_pDoor->GetActorLocation());
+	if ((m_pSosed->GetActorLocation() - m_vNear).Size2D() > 10.0f)
+	{
+		UBehMoveDir* pMove = CreateBehavior<UBehMoveDir>(this);
+		pMove->m_vLocation = m_vNear;
+		pMove->m_fYaw = 360.0f;
+		m_nState = 49;
+		return;
+	}
+	const bool bFront = m_pDoor->CheckFront(m_pSosed->GetActorLocation());
+	UBehAnim* pAnim = CreateBehavior<UBehAnim>(this);
+	pAnim->m_pAnimation = bFront ? m_pDoor->m_pAnimFrontClose : m_pDoor->m_pAnimBackClose;
+	pAnim->m_nCount = 1;
+	pAnim->m_bRestore = true;
+	m_nState = 25;
+	m_fTime = 0.0f;
 }
 
 void UBehDoor::WalkThrough()
@@ -113,44 +112,57 @@ void UBehDoor::WalkThrough()
 	m_nState = 4;
 }
 
+// Waiting for the door: open: through; closing for over 2 seconds or closed: again (closed on the other side after 2
+// tries: he knocks, up to 10 times); opening for over a second: closed back and tried again
 void UBehDoor::OnTick(float DeltaTime)
 {
-	if (!IsValid(m_pDoor)) { m_eExitCode = FAILED_CODE; return; }
-	if (m_nState == 15 || m_nState == 16)
+	if (m_nState != 2)
 	{
-		UpdateDoorAnimationAction();
+		return;
 	}
-}
-
-void UBehDoor::ApplyDoorAction(bool bOpen)
-{
-	if (m_bDoorActionApplied || !IsValid(m_pDoor)) return;
-	m_bDoorActionApplied = true;
-	if (bOpen)
+	switch (m_pDoor->GetDoorState())
 	{
-		if (AChair* pChair = m_pDoor->GetBlockChair())
+	case EDoorState::DS_OPEN:
+		WalkThrough();
+		break;
+	case EDoorState::DS_CLOSING:
+		m_fTime += DeltaTime;
+		if (m_fTime > 2.0f)
 		{
-			m_pDoor->SetBlockChair(nullptr);
-			if (UPrimitiveComponent* pPrimitive = pChair->GetPrimitiveComponent())
-			{
-				pPrimitive->SetSimulatePhysics(true);
-			}
+			StartOpen();
 		}
-		m_pDoor->SetDoorState(EDoorState::DS_OPENING, m_pSosed, 0.0f);
-	}
-	else if (m_pDoor->GetDoorState() != EDoorState::DS_CLOSE)
+		break;
+	case EDoorState::DS_CLOSE:
 	{
-		m_pDoor->SetDoorState(EDoorState::DS_CLOSING, m_pSosed, 0.0f);
+		const bool bFront = m_pDoor->CheckFront(m_pSosed->GetActorLocation());
+		if (m_nTries > 2 && !bFront)
+		{
+			if (m_nTries < 10)
+			{
+				UBehAnim* pAnim = CreateBehavior<UBehAnim>(this);
+				pAnim->m_pAnimation = m_pDoor->m_pAnimKnock;
+				pAnim->m_nCount = 1;
+				pAnim->m_bRestore = true;
+				m_nTries++;
+				m_fTime = 0.0f;
+			}
+			else
+			{
+				m_eExitCode = FAILED_CODE;
+			}
+			break;
+		}
+		StartOpen();
+		break;
 	}
-}
-
-void UBehDoor::UpdateDoorAnimationAction()
-{
-	if (m_bDoorActionApplied || !m_pDoorAnimation) return;
-	UAnimSingleNodeInstance* Instance = m_pSosed->GetMesh()->GetSingleNodeInstance();
-	if (!Instance || Instance->GetCurrentAsset() != m_pDoorAnimation || Instance->GetLength() <= 0.0f) return;
-	if (Instance->GetCurrentTime() >= Instance->GetLength() * 0.5f)
-		ApplyDoorAction(m_nState == 15);
+	case EDoorState::DS_OPENING:
+		m_fTime += DeltaTime;
+		if (m_fTime > 1.0f)
+		{
+			StartClose();
+		}
+		break;
+	}
 }
 
 void UBehDoor::OnReturn(EExitCode eExitCode)
@@ -161,84 +173,108 @@ void UBehDoor::OnReturn(EExitCode eExitCode)
 	}
 	switch (m_nState)
 	{
-	case 49:
-		if (eExitCode != SUCCESS_CODE)
-		{
-			if ((m_pSosed->GetActorLocation() - m_vNear).Size2D() > 170.0f) { m_eExitCode = FAILED_CODE; return; }
-			m_vNear = m_pSosed->GetActorLocation();
-		}
-		Begin();
-		return;
-	case 15:
-		ApplyDoorAction(true);
-		WalkThrough();
-		return;
 	case 4:
-		StartClose();
-		return;
-	case 16:
-		ApplyDoorAction(false);
+		if (m_pSosed->m_eState != ENeighborState::NS_ATTACK)
+		{
+			// through: the door closed behind him
+			m_pSosed->SetActorLocation(FVector(m_vFar.X, m_vFar.Y, m_pSosed->GetActorLocation().Z));
+			m_pSosed->RotateTo(m_pDoor->GetActorLocation());
+			const bool bFront = m_pDoor->CheckFront(m_pSosed->GetActorLocation());
+			UBehAnim* pAnim = CreateBehavior<UBehAnim>(this);
+			pAnim->m_pAnimation = bFront ? m_pDoor->m_pAnimFrontClose : m_pDoor->m_pAnimBackClose;
+			pAnim->m_nCount = 1;
+			pAnim->m_bRestore = true;
+			m_nState = 19;
+			return;
+		}
+	case 19:
 		m_eExitCode = SUCCESS_CODE;
 		return;
-	case 47:
+	case 25:
+	case 31:
+	case 49:
+		StartOpen();
+		return;
+	case 51:
 	{
 		m_nKnocks++;
-		if (!m_pDoor->GetBlockChair() || m_pDoor->CheckFront(m_pSosed->GetActorLocation()))
+		const bool bFront = m_pDoor->CheckFront(m_pSosed->GetActorLocation());
+		if (!m_pDoor->GetBlockChair() || bFront)
 		{
-			ApplyDoorAction(true);
-			WalkThrough();
+			m_nState = 2;
 			return;
 		}
-		if (m_nKnocks < 3)
+		if (m_nKnocks < 3 || m_pDoor->GetDoorState() != EDoorState::DS_OPEN)
 		{
 			UBehAnim* pAnim = CreateBehavior<UBehAnim>(this);
-			pAnim->m_pAnimation = m_pSosed->Animations.KnockDoor;
+			pAnim->m_pAnimation = m_pDoor->m_pAnimKnock;
 			pAnim->m_nCount = 1;
 			pAnim->m_bRestore = false;
-			m_nState = 47;
+			m_nState = 51;
 			return;
 		}
-		if (AChair* pChair = m_pDoor->GetBlockChair())
-		{
-			m_pDoor->SetBlockChair(nullptr);
-			if (UPrimitiveComponent* pPrimitive = pChair->GetPrimitiveComponent())
-			{
-				pPrimitive->SetSimulatePhysics(true);
-				FVector vDir = (pChair->GetActorLocation() - m_pSosed->GetActorLocation()).GetSafeNormal();
-				pPrimitive->AddImpulse(vDir * 1000.0f);
-			}
-		}
-		m_bDoorActionApplied = false;
-		ApplyDoorAction(true);
+	}
+	case 18:
 		WalkThrough();
 		return;
-	}
 	}
 }
 
 bool UBehDoor::OnAnimNotify(UAnimNotify* pNotify, UAnimSequenceBase* pAnimation)
 {
-	if (!IsValid(m_pDoor))
+	if (m_nState == 18)
 	{
+		if (pAnimation == m_pDoor->m_pAnimFrontOpen || pAnimation == m_pDoor->m_pAnimBackOpen)
+		{
+			if (m_pDoor->GetDoorState() == EDoorState::DS_CLOSING || m_pDoor->GetDoorState() == EDoorState::DS_CLOSE)
+			{
+				// the more he tried the harder
+				const float fForce = m_nTries > 4 ? (float)(m_nTries - 1) * m_pDoor->GetDefaultForce() : 0.0f;
+				m_pDoor->SetDoorState(EDoorState::DS_OPENING, m_pSosed, fForce);
+				if (m_pDoor->IsLock())
+				{
+					m_eExitCode = FAILED_CODE;
+					m_nState = 24;
+					return true;
+				}
+			}
+			else
+			{
+				if (m_pDoor->GetDoorState() != EDoorState::DS_OPENING)
+				{
+					m_eExitCode = FAILED_CODE;
+					return true;
+				}
+				m_pDoor->SetDoorState(EDoorState::DS_CLOSING, m_pSosed, 0.0f);
+			}
+			m_nState = 2;
+		}
 		return true;
 	}
-	if (pAnimation == m_pSosed->Animations.OpenDoor)
+	if (pAnimation == m_pDoor->m_pAnimFrontClose || pAnimation == m_pDoor->m_pAnimBackClose)
 	{
-		if (m_nState == 15)
+		if ((m_nState == 19 && m_pDoor->GetDoorState() == EDoorState::DS_OPEN) || m_nState == 25)
 		{
-			ApplyDoorAction(true);
+			m_pDoor->SetDoorState(EDoorState::DS_CLOSING, m_pSosed, 0.0f);
 		}
 	}
-	else if (pAnimation == m_pSosed->Animations.CloseDoor)
+	else if (pAnimation == m_pDoor->m_pAnimKnock)
 	{
-		if (m_nState == 16)
+		UGameplayStatics::PlaySoundAtLocation(GetWorld(), m_pDoor->m_SoundKnock.Sound, m_pDoor->GetActorLocation());
+		if (m_nState == 51)
 		{
-			ApplyDoorAction(false);
+			if (m_nKnocks < 3)
+			{
+				return true;
+			}
+			// the third knock throws the chair off, the door flies open
+			m_pDoor->SetBlockChair(nullptr);
+			m_pDoor->SetDoorState(EDoorState::DS_OPENING, m_pSosed, m_pDoor->GetDefaultForce() * 20.0f);
 		}
-	}
-	else if (pAnimation == m_pSosed->Animations.KnockDoor)
-	{
-		UGameplayStatics::PlaySoundAtLocation(GetWorld(), m_pDoor->KnockSound.Sound, m_pDoor->GetActorLocation());
+		else
+		{
+			m_pDoor->SetDoorState(EDoorState::DS_OPENING, m_pSosed, (float)(m_nTries - 1) * m_pDoor->GetDefaultForce());
+		}
 	}
 	return true;
 }

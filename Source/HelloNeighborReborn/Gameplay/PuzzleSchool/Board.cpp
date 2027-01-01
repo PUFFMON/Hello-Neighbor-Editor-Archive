@@ -19,19 +19,6 @@ ABoard::ABoard()
 	HelperComponent->OnWriteState.AddUObject(this, &ABoard::OnWriteState);
 	HelperComponent->OnReadState.AddUObject(this, &ABoard::OnReadState);
 	FlatComponent->Type = EFlatType::FT_Physic;
-	FlatComponent->OnModeChanged.AddUObject(this, &ABoard::OnModeChanged);
-}
-
-void ABoard::OnModeChanged(EFlatMode OldMode, EFlatMode NewMode)
-{
-	if (Door && (NewMode == EFlatMode::FM_Free || NewMode == EFlatMode::FM_HumanHand ||
-		NewMode == EFlatMode::FM_SosedHand || NewMode == EFlatMode::FM_Inventory))
-	{
-		ADoor* PreviousDoor = Door;
-		Door = nullptr;
-		AttacherComponent->AttachTo(nullptr);
-		PreviousDoor->UpdateNavLinks();
-	}
 }
 
 void ABoard::BeginPlay()
@@ -60,7 +47,6 @@ void ABoard::OnTransformSave(int32 Index)
 
 void ABoard::OnTransformSet(int32 Index, bool bInstant)
 {
-	ADoor* PreviousDoor = Door;
 	Door = trueDoor[Index];
 	if (Door)
 	{
@@ -72,8 +58,6 @@ void ABoard::OnTransformSet(int32 Index, bool bInstant)
 		AttacherComponent->AttachTo(nullptr);
 		FlatComponent->SetMode(EFlatMode::FM_Free);
 	}
-	if (PreviousDoor) PreviousDoor->UpdateNavLinks();
-	if (Door) Door->UpdateNavLinks();
 }
 
 void ABoard::OnWriteState(FArchive& Ar)
